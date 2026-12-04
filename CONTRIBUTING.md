@@ -33,5 +33,4 @@ the examples in `config/`.
 
 Maintainers can list their own private strings (host names, addresses) in a gitignored
 `CLAUDE.local.md` between `<!-- denylist:start -->` and `<!-- denylist:end -->`; the git hooks
-then refuse any commit that contains them. CI does the same with the `SM_PRIVATE_DENYLIST`
-repository secret.
+then refuse any commit that contains them. The list stays on their computer.

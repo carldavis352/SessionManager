@@ -19,12 +19,11 @@ test('parseDenylist reads only the marked block, skipping comments and blanks', 
   assert.deepEqual(parseDenylist('no markers here'), []);
 });
 
-test('loadDenylist merges the local file and the environment', () => {
+test('loadDenylist reads the local file, and nothing without one', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sm-check-'));
   writeFileSync(join(dir, 'CLAUDE.local.md'), md);
-  const list = loadDenylist({ SM_PRIVATE_DENYLIST: 'other-host\nmy-laptop\n' }, dir);
-  assert.deepEqual(list.sort(), ['10.1.2.3', 'my-laptop', 'other-host']);
-  assert.deepEqual(loadDenylist({}, mkdtempSync(join(tmpdir(), 'sm-empty-'))), []);
+  assert.deepEqual(loadDenylist(dir), ['my-laptop', '10.1.2.3']);
+  assert.deepEqual(loadDenylist(mkdtempSync(join(tmpdir(), 'sm-empty-'))), []);
 });
 
 test('findHits is case-insensitive and reports line numbers', () => {

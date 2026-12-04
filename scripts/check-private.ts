@@ -1,17 +1,15 @@
 // Refuses personal details (host names, addresses, private names) in what would be published.
 //
-// The denylist is never committed. It is read from, in order:
-//   - the lines between `<!-- denylist:start -->` and `<!-- denylist:end -->` in CLAUDE.local.md
-//     (gitignored; each maintainer keeps their own), and
-//   - the SM_PRIVATE_DENYLIST environment variable (one entry per line; CI reads it from a secret).
-// With no denylist at all the check passes with a notice, so contributors are never blocked.
+// The denylist is never committed and never leaves your computer: it is the lines between
+// `<!-- denylist:start -->` and `<!-- denylist:end -->` in CLAUDE.local.md (gitignored; each
+// maintainer keeps their own). Without one the check passes with a notice.
 //
 // Usage:
 //   node scripts/check-private.ts             every tracked file
 //   node scripts/check-private.ts --staged    the staged version of each staged file (pre-commit)
 //   node scripts/check-private.ts --message F the commit message in file F (commit-msg)
 //   node scripts/check-private.ts --stdin     text on stdin (a PR body, release notes)
-//   node scripts/check-private.ts --range A..B commit messages and author lines in a range (CI)
+//   node scripts/check-private.ts --range A..B commit messages and author lines in a range
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -31,12 +29,9 @@ function splitEntries(text: string): string[] {
     .filter(line => line && !line.startsWith('#'));
 }
 
-export function loadDenylist(env: NodeJS.ProcessEnv = process.env, dir = root): string[] {
-  const entries = new Set<string>();
+export function loadDenylist(dir = root): string[] {
   const local = join(dir, 'CLAUDE.local.md');
-  if (existsSync(local)) for (const e of parseDenylist(readFileSync(local, 'utf8'))) entries.add(e);
-  if (env.SM_PRIVATE_DENYLIST) for (const e of splitEntries(env.SM_PRIVATE_DENYLIST)) entries.add(e);
-  return [...entries];
+  return existsSync(local) ? [...new Set(parseDenylist(readFileSync(local, 'utf8')))] : [];
 }
 
 export interface Hit {
@@ -84,7 +79,7 @@ function scanFiles(paths: string[], read: (path: string) => Buffer, denylist: st
 function main(argv: string[]): number {
   const denylist = loadDenylist();
   if (denylist.length === 0) {
-    console.log('check-private: no denylist (CLAUDE.local.md or SM_PRIVATE_DENYLIST); skipped.');
+    console.log('check-private: no denylist in CLAUDE.local.md; skipped.');
     return 0;
   }
   const [mode, arg = ''] = argv;
