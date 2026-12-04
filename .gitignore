@@ -155,3 +155,26 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ---- Session Manager: personal and local files (never commit) ----
+# Private notes for AI assistants working in this checkout (denylist, local paths)
+CLAUDE.local.md
+AGENTS.local.md
+# Your own configuration; copy config/*.example.json and fill in
+manager.json
+worker.json
+config/*.json
+!config/*.example.json
+# Runtime data, databases, logs
+data/
+*.db
+*.db-shm
+*.db-wal
+# Machine-specific deployment scripts and notes
+deploy/local/
+# Raw screenshots before review
+docs/.screenshots-raw/
+# Build output
+web/dist/
+installer/output/
+.playwright-mcp/
