@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuse personal details in staged files (denylist in CLAUDE.local.md or SM_PRIVATE_DENYLIST).
+exec node scripts/check-private.ts --staged

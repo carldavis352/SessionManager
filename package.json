@@ -1,0 +1,21 @@
+{
+  "name": "session-manager",
+  "version": "0.0.0-development",
+  "description": "One dashboard for AI coding sessions (Claude Code, Codex, Grok, Antigravity, Hermes) on all your computers.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check:private": "node scripts/check-private.ts",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.2"
+  }
+}

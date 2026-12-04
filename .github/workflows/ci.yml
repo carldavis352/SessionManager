@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The maintainer's private denylist comes from a repository secret; without it this step only notes it was skipped.
+      - name: No personal details in files
+        env:
+          SM_PRIVATE_DENYLIST: ${{ secrets.SM_PRIVATE_DENYLIST }}
+        run: node scripts/check-private.ts
+      - name: No personal details in commits, and conventional commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          SM_PRIVATE_DENYLIST: ${{ secrets.SM_PRIVATE_DENYLIST }}
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: |
+          node scripts/check-private.ts --range "$RANGE"
+          for sha in $(git rev-list --no-merges "$RANGE"); do
+            git log -1 --format=%B "$sha" > /tmp/msg
+            node scripts/check-commit-msg.ts /tmp/msg || { echo "in commit $sha"; exit 1; }
+          done
+      - name: No personal details in the pull request text
+        if: github.event_name == 'pull_request'
+        env:
+          SM_PRIVATE_DENYLIST: ${{ secrets.SM_PRIVATE_DENYLIST }}
+          PR_TEXT: ${{ github.event.pull_request.title }}
+
+            ${{ github.event.pull_request.body }}
+        run: printf '%s' "$PR_TEXT" | node scripts/check-private.ts --stdin
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

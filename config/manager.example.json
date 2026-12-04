@@ -1,0 +1,6 @@
+{
+  "host": "127.0.0.1",
+  "port": 7400,
+  "workerToken": "<made by `session-manager init`>",
+  "dashboardToken": "<made by `session-manager init`>"
+}

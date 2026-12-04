@@ -1,0 +1,5 @@
+{
+  "managerUrl": "ws://manager.example.ts.net:7400/worker",
+  "token": "<worker token from the manager>",
+  "roots": ["~/github"]
+}
