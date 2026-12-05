@@ -62,3 +62,29 @@ test('a snapshot replaces the output held before it', async () => {
   assert.deepEqual(socket.sent, [{ type: 'snapshot', sessionId: 's1', data: 'fresh', end: 3 }]);
   box.close();
 });
+
+test('a large reply waits while the link is backed up, and what follows waits behind it in order', async () => {
+  const socket = fakeSocket();
+  const box = new Outbox(socket, () => undefined, { highWater: 100, lowWater: 50, checkMs: 5 });
+  socket.bufferedAmount = 500;
+  const big = 'x'.repeat(10_000);
+  box.send({ type: 'reply', requestId: 'r1', ok: true, text: big });
+  box.send({ type: 'activity', sessionId: 's1', at: 'now' });
+  assert.equal(socket.sent.length, 0, 'nothing overtakes the waiting reply');
+  assert.equal(box.waiting, 2);
+  socket.bufferedAmount = 0;
+  await wait(20);
+  assert.deepEqual(socket.sent.map(m => m.type), ['reply', 'activity']);
+  box.close();
+});
+
+test('a line that keeps growing gives the link up instead of holding without end', () => {
+  const socket = fakeSocket();
+  let gaveUp = 0;
+  const box = new Outbox(socket, () => undefined, { highWater: 100, lineMax: 50_000 }, () => { gaveUp++; });
+  socket.bufferedAmount = 500;
+  for (let i = 0; i < 10; i++) box.send({ type: 'reply', requestId: `r${i}`, ok: true, text: 'x'.repeat(10_000) });
+  assert.equal(gaveUp, 1);
+  assert.equal(box.waiting, 0);
+  box.close();
+});

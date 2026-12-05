@@ -123,3 +123,44 @@ test('a name DNS does not know yet is looked up in Tailscale', async () => {
   assert.equal(address, '100.64.0.10');
   await assert.rejects(new Promise((resolve, reject) => lookup('elsewhere.example.ts.net', {}, (err, addr) => (err ? reject(err) : resolve(addr)))));
 });
+
+test('pongs sent unasked do not keep a link alive that never answers our pings', async () => {
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0, autoPong: false });
+  await new Promise<void>(resolve => wss.once('listening', () => resolve()));
+  const url = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}/worker`;
+  let connections = 0;
+  const timers: ReturnType<typeof setInterval>[] = [];
+  wss.on('connection', ws => {
+    connections++;
+    // Never answers a ping, but keeps sending pongs of its own.
+    timers.push(setInterval(() => ws.pong(Buffer.from('unasked')), 10));
+  });
+  const logs: string[] = [];
+  const c = new ManagerConnection({ url, token: 't', hello: async () => hello, onMessage: () => {}, log: l => logs.push(l), heartbeatMs: 50, minBackoffMs: 10 });
+  try {
+    c.start();
+    await until(() => connections >= 2, 3_000);
+    assert.ok(logs.some(l => /Disconnected/.test(l)), 'the silent link was dropped and dialled again');
+  } finally {
+    c.stop();
+    for (const t of timers) clearInterval(t);
+    await new Promise<void>(resolve => { for (const ws of wss.clients) ws.terminate(); wss.close(() => resolve()); });
+  }
+});
+
+test('a manager that answers our pings keeps the link', async () => {
+  const s = await server();
+  let connections = 0;
+  s.wss.on('connection', () => { connections++; });
+  const c = new ManagerConnection({ url: s.url, token: 't', hello: async () => hello, onMessage: () => {}, log: () => {}, heartbeatMs: 30 });
+  try {
+    c.start();
+    await until(() => c.connected);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal(connections, 1);
+    assert.ok(c.connected);
+  } finally {
+    c.stop();
+    await s.close();
+  }
+});

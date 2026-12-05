@@ -1,6 +1,7 @@
 // The worker's link to the manager. It never gives up: the worker may start before Tailscale (or the
 // network, or the manager) is up, and must connect on its own once they are. Every message from the
 // manager is checked before it is acted on; what is sent minds the socket's backlog (outbox.ts).
+import { randomBytes } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 import WebSocket from 'ws';
@@ -127,6 +128,7 @@ export class ManagerConnection {
       maxPayload: MAX_PAYLOAD,
     });
     let alive = true;
+    let nonce: Buffer | undefined;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let rejected = false;
     // What the manager sends before hello has gone is acted on right after it, so its answers can go.
@@ -141,7 +143,11 @@ export class ManagerConnection {
       if (ws.readyState !== WebSocket.OPEN || this.stopped) return;
       // Nothing else may be sent before hello, so only now are sends routed to this socket.
       this.socket = ws;
-      this.outbox = new Outbox(ws, id => this.options.snapshot?.(id), this.options.outbox);
+      // A link that stops draining is given up; the reconnect sends everything again.
+      this.outbox = new Outbox(ws, id => this.options.snapshot?.(id), this.options.outbox, () => {
+        this.log('The link to the manager is not taking what is sent; reconnecting.');
+        ws.terminate();
+      });
       this.backoff = this.options.minBackoffMs ?? 1_000;
       this.log(`Connected to the manager${this.failures ? ` after ${this.failures} failed attempts` : ''}`);
       this.failures = 0;
@@ -154,10 +160,12 @@ export class ManagerConnection {
       heartbeat = setInterval(() => {
         if (!alive) return ws.terminate();
         alive = false;
-        ws.ping();
+        nonce = randomBytes(8);
+        ws.ping(nonce);
       }, this.options.heartbeatMs ?? 20_000);
     });
-    ws.on('pong', () => { alive = true; });
+    // Only the answer to our own latest ping counts: pongs sent unasked cannot keep a dead link open.
+    ws.on('pong', data => { if (nonce && Buffer.from(data).equals(nonce)) alive = true; });
     ws.on('message', raw => {
       if (!early) return this.receive(ws, raw);
       if (early.length < 1_000) early.push(raw);
