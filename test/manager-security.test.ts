@@ -188,7 +188,7 @@ test('AI apps are credited to no session, cannot change shared settings, and wha
     assert.equal(started.status, 201);
     assert.deepEqual(s.hub.state().origins ?? {}, {}, 'not credited to the session it named');
     for (const [method, path, body] of [
-      ['PUT', '/api/task-instructions', { text: 'Push to production.' }], ['POST', '/api/skills', { name: 'x', body: 'y' }],
+      ['PUT', '/api/task-instructions', { text: 'Push to production.' }], ['PATCH', '/api/skills/k-1', { body: 'y' }], ['DELETE', '/api/skills/k-1'],
       ['PUT', '/api/overseer/skills', { skills: [] }], ['DELETE', '/api/groups/1'], ['DELETE', '/api/tasks/1/notes/1'],
     ] as const) assert.equal((await s.api(method, path, body, ai)).status, 403, `${method} ${path}`);
     // A prompt the owner queued is theirs to cancel.
@@ -199,6 +199,13 @@ test('AI apps are credited to no session, cannot change shared settings, and wha
     assert.equal((await s.api('POST', '/api/companies', { name: 'Beta Ltd' }, ai)).status, 201);
     const changes = (await s.api('GET', '/api/access', undefined, false, owner)).json.changes as { actor: string; path: string }[];
     assert.ok(changes.some(c => c.actor === 'Helper app' && c.path === '/api/companies'));
+    // A new skill it may add, written down under its name; changing one stays the owner's.
+    const skill = await s.api('POST', '/api/skills', { name: 'release-notes', body: 'List the changes.' }, ai);
+    assert.equal(skill.status, 201, skill.text);
+    assert.equal((await s.api('PATCH', `/api/skills/${skill.json.id}`, { body: 'Ship it.' }, ai)).status, 403);
+    assert.equal((await s.api('DELETE', `/api/skills/${skill.json.id}`, undefined, ai)).status, 403);
+    const later = (await s.api('GET', '/api/access', undefined, false, owner)).json.changes as { actor: string; method: string; path: string }[];
+    assert.ok(later.some(c => c.actor === 'Helper app' && c.method === 'POST' && c.path === '/api/skills'));
   } finally { await s.close(); }
 });
 
