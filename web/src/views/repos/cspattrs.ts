@@ -32,7 +32,15 @@ const restyle = (styles: [Styled, string][]) => { for (const [el, css] of styles
 const handles = (el: Element, html: string) =>
   rewritesMarkup({ connected: el.isConnected, inEditor: inEditor(el), styled: STYLED.test(html), contextual: CONTEXTUAL.test(el.localName) });
 
+let installed = false;
+
+/**
+ * Installed only where it is needed: once the editor loads, or the terminal falls back to drawing
+ * with the DOM (its rows' colours are style attributes). Until then nothing in the page is touched.
+ */
 export function installAttrShim(): void {
+  if (installed) return;
+  installed = true;
   const setAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
     if (String(name).toLowerCase() === 'style' && (this instanceof HTMLElement || this instanceof SVGElement)

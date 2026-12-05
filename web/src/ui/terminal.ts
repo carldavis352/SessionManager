@@ -14,6 +14,7 @@ import { send } from '../app/socket.ts';
 import { copyText } from '../lib/copy.ts';
 import { nav } from '../app/nav.ts';
 import { touchScroll } from './termtouch.ts';
+import { installAttrShim } from '../views/repos/cspattrs.ts';
 import { isQueryReply } from '../../../src/shared/termqueries.ts';
 import { cleanPaste } from '../logic/keys.ts';
 
@@ -41,11 +42,13 @@ function useWebgl(): void {
       // The GPU took it back (a driver reset, too many contexts): the DOM renderer carries on.
       webgl.dispose();
       renderer = 'dom';
+      installAttrShim();
     });
     term.loadAddon(webgl);
     renderer = 'webgl';
   } catch {
     renderer = 'dom';
+    installAttrShim();
   }
 }
 useWebgl();
