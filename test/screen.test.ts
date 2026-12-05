@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SCREEN_TAIL, plainScreen, screenQuestion, waitingForKey } from '../src/shared/screen.ts';
+import { SCREEN_TAIL, dropErased, plainScreen, screenQuestion, waitingForKey } from '../src/shared/screen.ts';
 
 test('what a CLI waits on is read from its screen', () => {
   const claude = 'Bash command\n  rm -rf build\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don\'t ask again for rm commands\n   3. No, and tell Claude what to do differently (esc)';
@@ -80,4 +80,18 @@ test('the question on screen and its numbered choices, for answering from a phon
   // Only the last run numbered from 1 counts; a lone "1." is not a choice.
   assert.deepEqual(screenQuestion(['1. Old', '2. Older', 'Pick one', '› 1. Trust and continue', '  2. Back']).options.map(o => o.label), ['Trust and continue', 'Back']);
   assert.deepEqual(screenQuestion(['Steps:', '1. Build it']).options, []);
+});
+
+test('a question a CLI erased when it redrew its frame no longer counts, however little was drawn in its place', () => {
+  const question = ' Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No (esc)\r\n';
+  // Ink erases the frame before (each line, moving up), then draws the new one where it began.
+  const erase = (n: number) => `${'\x1b[2K\x1b[1A'.repeat(n - 1)}\x1b[2K\x1b[G`;
+  const drawn = `● Reading files\r\n${question}`;
+  assert.equal(waitingForKey(plainScreen(drawn)), 'an approval');
+  assert.equal(waitingForKey(plainScreen(`${drawn}${erase(4)}● Ran it\r\n`)), undefined);
+  assert.match(plainScreen(`${drawn}${erase(4)}● Ran it\r\n`), /^● Reading files\n\s*● Ran it$/);
+  // Drawn again after being erased: still asking.
+  assert.equal(waitingForKey(plainScreen(`${drawn}${erase(4)}${question}`)), 'an approval');
+  assert.equal(dropErased('no erasing here'), 'no erasing here');
+  assert.equal(dropErased('progress 10%\r\x1b[2Kprogress 20%'), 'progress 20%', 'a line erased where it is');
 });

@@ -39,6 +39,8 @@ export interface HubOptions {
   askEveryMs?: number;
   /** How long a terminal must have been quiet before it is read for a question. Default 300 ms. */
   askQuietMs?: number;
+  /** How long after keys typed into a session that asks something it is read again, drawn or not. Default 1.5 seconds. */
+  askSettleMs?: number;
   /** How many times one session is told to carry on. Default 10. */
   keepGoingMax?: number;
   /** How long a restarted session's CLI is given to end before it is started again. Default 1.5 seconds. */

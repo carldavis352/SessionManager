@@ -101,6 +101,7 @@ export class Hub {
 
     this.dashboards.work = () => this.tasks.board();
     this.asking.onAnswered = id => this.prompts.release(id);
+    this.dashboards.onTyped.push(id => this.asking.typed(id));
     this.workers.onMessages.push((id, before) => this.taskWatch.onMessages(id, before), (id, before) => this.artifacts.onMessages(id, before),
       (id, _before, added) => this.ai.summaries.noteMessages(id, added));
     this.workers.onHello.push((deviceId, link) => {
