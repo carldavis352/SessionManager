@@ -6,7 +6,7 @@ import type { DashboardState } from './dashboard.ts';
 import type { DeviceInfo } from './devices.ts';
 import type { BrowseListing, DocFile, FolderListing } from './files.ts';
 import type { RepoAnswer, RepoAsk, RepoInfo } from './repos.ts';
-import type { ProviderName, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
+import type { PromptSource, ProviderName, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
 import type { BoardWork, Work } from './work.ts';
 
 /** A worker's answer to a manager request that carries a requestId. */
@@ -37,18 +37,39 @@ export interface WorkerReply {
   cut?: boolean;
 }
 
+/**
+ * How far a session's streams have got on the worker: `messages`, the number of conversation
+ * messages it has handed over (WorkerMessage `messages`' upTo); `output`, the characters of
+ * terminal output (`output`'s end). Sent with hello so that, after a reconnect, the manager asks
+ * (`resend`) only for what it lacks instead of being sent everything again.
+ */
+export interface SessionHead {
+  messages: number;
+  output: number;
+}
+
 /** Worker to manager. */
 export type WorkerMessage =
-  | { type: 'hello'; device: DeviceInfo; sessions: SessionInfo[] }
+  | { type: 'hello'; device: DeviceInfo; sessions: SessionInfo[]; heads?: Record<string, SessionHead> }
   /** Device details changed (e.g. Tailscale came up after connecting, or a CLI was installed). */
   | { type: 'device'; device: DeviceInfo }
   | { type: 'session'; session: SessionInfo }
   /** A found (external) session ended long enough ago that the worker dropped it. */
   | { type: 'gone'; sessionId: string }
-  | { type: 'output'; sessionId: string; data: string }
-  | { type: 'snapshot'; sessionId: string; data: string }
-  /** steps: those taken after the last message sent before these (not with replace), before the first of these. */
-  | { type: 'messages'; sessionId: string; messages: ChatMessage[]; replace?: boolean; steps?: ToolStep[] }
+  /** end: the session's output position (SessionHead.output) after this chunk. */
+  | { type: 'output'; sessionId: string; data: string; end?: number }
+  /** A bounded tail of the terminal (cut where the screen was last cleared), drawn from scratch. end: as for output. */
+  | { type: 'snapshot'; sessionId: string; data: string; end?: number }
+  /**
+   * steps: those taken after the last message sent before these (not with replace), before the first of these.
+   * upTo: the session's message count (SessionHead.messages) once these are added.
+   */
+  | { type: 'messages'; sessionId: string; messages: ChatMessage[]; replace?: boolean; steps?: ToolStep[]; upTo?: number }
+  /**
+   * A session showed activity: sent at most every few seconds per session, and on a change of
+   * busy, in place of the whole session. `at` is its lastActivityAt.
+   */
+  | { type: 'activity'; sessionId: string; at: string; busy?: boolean }
   /** A file a page has open (a `read` with `watch`) changed on disk; path and file as the page named them. */
   | { type: 'fileChanged'; path: string; file: string }
   /** The map agy's conversations are read with no longer fits (agy was updated): a sample to work out a new one from. */
@@ -59,9 +80,16 @@ export type WorkerMessage =
 export type ManagerMessage =
   | ({ type: 'start'; requestId: string } & StartRequest)
   | { type: 'input'; sessionId: string; data: string }
-  | { type: 'prompt'; requestId: string; sessionId: string; text: string }
+  /** source: who typed it (see PromptSource); a worker treats a prompt without one as from a tool. */
+  | { type: 'prompt'; requestId: string; sessionId: string; text: string; source?: PromptSource }
   | { type: 'resize'; sessionId: string; cols: number; rows: number }
   | { type: 'redraw'; sessionId: string }
+  /**
+   * After a reconnect: what the manager lacks of a session (see SessionHead). messagesAfter: the
+   * messages after that count (all of them, with replace, when the worker no longer has them);
+   * snapshot: a fresh terminal snapshot.
+   */
+  | { type: 'resend'; sessionId: string; messagesAfter?: number; snapshot?: boolean }
   | { type: 'stop'; requestId: string; sessionId: string }
   /** session lets a worker that lost its state file adopt the session again. */
   | { type: 'resume'; requestId: string; sessionId: string; session?: SessionInfo }

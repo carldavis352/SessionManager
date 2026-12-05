@@ -68,7 +68,7 @@ test('maps from outside are checked for shape', () => {
 // ---- A home with agy's files in it -------------------------------------------------------
 
 function agyHomeDir() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-agy-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-agy-')));
   const home = join(base, 'home');
   mkdirSync(agyConversations(home), { recursive: true });
   mkdirSync(join(agyHome(home), 'cache'), { recursive: true });

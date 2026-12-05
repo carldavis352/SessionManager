@@ -207,3 +207,18 @@ test('names are made safe where they are used: IDs, tmux names, file names', () 
   // What sanitizing makes is always a name the protocol takes.
   for (const [name] of cases) assert.equal(checkManagerMessage({ type: 'file', requestId: 'r', sessionId: 's-1', name: sanitizeFileName(name), data: '' }, 'message'), undefined, name);
 });
+
+test('reconnect heads, activity and resend are checked', () => {
+  const good: unknown[] = [
+    { type: 'hello', device, sessions: [session], heads: { 's-1': { messages: 12, output: 40_000 } } },
+    { type: 'activity', sessionId: 's-1', at: '2026-12-04T09:00:02Z', busy: true },
+    { type: 'output', sessionId: 's-1', data: 'x', end: 41 },
+    { type: 'messages', sessionId: 's-1', messages: [], upTo: 3 },
+  ];
+  for (const m of good) assert.equal(checkWorkerMessage(m, 'message'), undefined, JSON.stringify(m).slice(0, 80));
+  assert.match(checkWorkerMessage({ type: 'hello', device, sessions: [], heads: { a: { messages: -1, output: 0 } } }, 'message')!, /messages/);
+  assert.match(checkWorkerMessage({ type: 'activity', sessionId: 's-1' }, 'message')!, /at/);
+  assert.equal(checkManagerMessage({ type: 'resend', sessionId: 's-1', messagesAfter: 4, snapshot: true }, 'message'), undefined);
+  assert.equal(checkManagerMessage({ type: 'resend', sessionId: 's-1' }, 'message'), undefined);
+  assert.match(checkManagerMessage({ type: 'resend', sessionId: 's-1', messagesAfter: 1.5 }, 'message')!, /messagesAfter/);
+});
