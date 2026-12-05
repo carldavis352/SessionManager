@@ -23,6 +23,7 @@ import { readingRoutes } from './http/routes/reading.ts';
 import { repoRoutes } from './http/routes/repos.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
 import { workRoutes } from './http/routes/work.ts';
+import type { RemoteAccess } from './remote/index.ts';
 import { StaticFiles } from './http/static.ts';
 import { attachSockets } from './ws/sockets.ts';
 
@@ -33,6 +34,8 @@ export interface ServerOptions {
   webDir?: string;
   /** The names this manager answers to (Host); default: this machine's, localhost and loopback. */
   hosts?: Hosts;
+  /** Remote access (experimental): its owner routes here, and the router its tools call in-process. */
+  remote?: RemoteAccess;
 }
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -64,6 +67,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);
   pairingRoutes(router);
+  options.remote?.mount(router);
   const files = new StaticFiles(options.webDir ?? join(projectRoot, 'web', 'dist'));
   const hosts = options.hosts ?? new Hosts();
 
