@@ -15,11 +15,11 @@ export function workRoutes(router: Router): void {
   // Renaming, moving and the commit email (which changes git settings on the devices) are the owner's.
   router.patch('/api/companies/:id', async r => r.hub.tasks.updateCompany(r.params[0]!, await r.body()), { scope: 'owner' });
   router.delete('/api/companies/:id', r => { r.hub.tasks.deleteCompany(r.params[0]!); return ok; }, { scope: 'owner' });
-  router.post('/api/companies/:id/repos', async r => r.hub.tasks.fileCompanyRepos(r.params[0]!, await r.body(2 * 1024 * 1024)));
+  router.post('/api/companies/:id/repos', async r => r.hub.tasks.fileCompanyRepos(r.params[0]!, await r.body(2 * 1024 * 1024), r.caller));
   router.post('/api/projects', async r => r.hub.tasks.addProject(await r.body()), { status: 201 });
   router.patch('/api/projects/:id', async r => r.hub.tasks.updateProject(r.params[0]!, await r.body()), { scope: 'owner' });
   router.delete('/api/projects/:id', r => { r.hub.tasks.deleteProject(r.params[0]!); return ok; }, { scope: 'owner' });
-  router.post('/api/projects/:id/repos', async r => r.hub.tasks.fileProjectRepos(r.params[0]!, await r.body(2 * 1024 * 1024)));
+  router.post('/api/projects/:id/repos', async r => r.hub.tasks.fileProjectRepos(r.params[0]!, await r.body(2 * 1024 * 1024), r.caller));
 
   router.post('/api/tasks', async r => r.hub.tasks.addTask(await r.body(), r.caller), { status: 201 });
   router.post('/api/tasks/archive', async r => r.hub.tasks.archive((await r.body()).taskIds));

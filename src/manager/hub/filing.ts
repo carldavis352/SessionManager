@@ -10,6 +10,7 @@ import type { Who } from '../ai/limits.ts';
 import type { AI } from './ai.ts';
 import type { HubContext } from './context.ts';
 import { HubError, fields, words } from './errors.ts';
+import type { Caller } from './types.ts';
 import type { Tasks } from './tasks.ts';
 import { MAX_DIRS } from './tasks.ts';
 
@@ -79,7 +80,7 @@ export class Filing {
    * project when it has one. A company or project named there that does not exist yet is made.
    * All of it is checked before anything is made or filed.
    */
-  file(body: unknown): Work {
+  file(body: unknown, caller: Caller | string = 'dashboard'): Work {
     const list = fields(body).suggestions;
     if (!Array.isArray(list) || !list.length) throw new HubError('Nothing to file');
     if (list.length > MAX_FILED) throw new HubError(`At most ${MAX_FILED} repositories at once`);
@@ -91,6 +92,8 @@ export class Filing {
       const companyName = company?.name ?? words(item?.company, 'A company name', 80);
       if (companyName.toLowerCase() === OTHER_COMPANY.toLowerCase()) throw new HubError(`"${OTHER_COMPANY}" is where repositories without a company are listed; choose another name.`);
       const projectName = words(item?.project, 'A project name', 80, false) || undefined;
+      // Into a company with a commit email: the owner's (it changes git settings on the devices).
+      if (company) this.tasks.emailGuard(company, caller);
       return { repo, companyName, projectName };
     });
     this.ctx.store.db.tx(() => {

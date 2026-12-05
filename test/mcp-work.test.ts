@@ -174,3 +174,14 @@ test('with an AI app\'s token a new skill can be added, and changing one is said
   assert.match(rewrite.content[0]!.text, /^There is a skill called deploy already, and only the owner can change it \(in the dashboard, under Skills\)\. Save yours under a new name/);
   assert.equal((await call(api, 'save_skill', { name: 'deploy-staging', instructions: 'Push it.' })).content[0]!.text, 'Added the skill deploy-staging.');
 });
+
+test('filing into a company with a commit email, refused to a token, says why and that it is the owner\'s', async () => {
+  const { work, repos } = board();
+  work.companies[0]!.commitEmail = 'dev@acme.example';
+  const { api } = fakeApi({
+    'GET /api/work': () => work, 'GET /api/repos': () => repos,
+    'POST /api/companies/c-acme/repos': () => { throw new ApiError(403, 'Acme Co has a commit email'); },
+  });
+  const said = (await call(api, 'file_repos', { company: 'Acme Co', add: ['github.com/me/notes'] })).content[0]!.text;
+  assert.match(said, /Acme Co has a commit email \(dev@acme\.example\).*only the owner adds repositories to it or takes them out.*nothing was changed/);
+});

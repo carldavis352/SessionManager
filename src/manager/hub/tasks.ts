@@ -175,8 +175,20 @@ export class Tasks {
     return [...new Set(keys)];
   }
 
-  fileCompanyRepos(id: unknown, body: unknown): Company {
+  /**
+   * Filing into or out of a company with a commit email changes git settings on the devices (its
+   * email is written into each repository, and taken out again): the owner's to do. Tokens may
+   * still file into companies without one.
+   */
+  emailGuard(company: Company, caller: Caller | string): void {
+    if (company.commitEmail && !isOwnerScope(caller)) {
+      throw new HubError(`${company.name} has a commit email, which is written into its repositories' git settings: only the owner adds repositories to it or takes them out, in the dashboard.`, 403);
+    }
+  }
+
+  fileCompanyRepos(id: unknown, body: unknown, caller: Caller | string = 'dashboard'): Company {
     const company = this.company(id);
+    this.emailGuard(company, caller);
     const f = fields(body);
     const [add, remove] = [this.repoKeys(f.add), this.repoKeys(f.remove)];
     if (add.length) this.store.addRepos(company.id, add);
@@ -185,8 +197,9 @@ export class Tasks {
     return this.company(company.id);
   }
 
-  fileProjectRepos(id: unknown, body: unknown): Project {
+  fileProjectRepos(id: unknown, body: unknown, caller: Caller | string = 'dashboard'): Project {
     const project = this.project(id);
+    this.emailGuard(this.company(project.companyId), caller);
     const f = fields(body);
     const [add, remove] = [this.repoKeys(f.add), this.repoKeys(f.remove)];
     if (add.length) this.store.addProjectRepos(project.id, add);

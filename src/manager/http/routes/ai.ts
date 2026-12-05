@@ -22,7 +22,7 @@ export function aiRoutes(router: Router): void {
   router.post('/api/skills/draft', async r => r.hub.ai.draftSkill(whoIs(r), await r.body(256 * 1024)), { scope: 'owner' });
   router.post('/api/tasks/suggest-repos', async r => r.hub.filing.suggestForTask(whoIs(r), await r.body(64 * 1024)));
   router.post('/api/repos/suggest', async r => r.hub.filing.suggest(whoIs(r), await r.body()));
-  router.post('/api/repos/file', async r => r.hub.filing.file(await r.body(2 * 1024 * 1024)));
+  router.post('/api/repos/file', async r => r.hub.filing.file(await r.body(2 * 1024 * 1024), r.caller));
 
   // Whether summaries are made on their own, and whether they replace the messages they cover: the owner's choice.
   router.put('/api/assistant', async r => r.hub.ai.setFlags(await r.body()), { scope: 'owner' });

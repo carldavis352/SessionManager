@@ -113,3 +113,27 @@ test('a session started in such a repository is told the email in its first prom
     await wait(10);
   } finally { hub.close(); }
 });
+
+test('filing into or out of a company with a commit email is the owner\'s; tokens still file into companies without one', async () => {
+  const { startServer } = await import('./manager-server-helpers.ts');
+  const s = await startServer();
+  try {
+    const { token } = s.hub.tokens.issue('ai', 'Codex on laptop');
+    const plain = s.hub.tasks.addCompany({ name: 'Home' });
+    const acme = s.hub.tasks.addCompany({ name: 'Acme Co', commitEmail: 'dev@acme.example' });
+    const project = s.hub.tasks.addProject({ companyId: acme.id, name: 'Website' });
+    const asApp = (path: string, body: unknown) => s.api('POST', path, body, token);
+    assert.equal((await asApp(`/api/companies/${plain.id}/repos`, { add: [KEY] })).status, 200);
+    for (const [path, body] of [[`/api/companies/${acme.id}/repos`, { add: [KEY] }], [`/api/companies/${acme.id}/repos`, { remove: [KEY] }],
+      [`/api/projects/${project.id}/repos`, { add: [KEY] }], ['/api/repos/file', { suggestions: [{ repo: KEY, company: 'Acme Co' }] }]] as const) {
+      const res = await asApp(path, body);
+      assert.equal(res.status, 403, path);
+      assert.match(res.json.error, /Acme Co has a commit email.*only the owner/);
+    }
+    assert.deepEqual(s.hub.tasks.work().companies.find(c => c.id === acme.id)!.repos, [], 'nothing was filed');
+    // Into a new company (made by the filing, so without an email): allowed.
+    assert.equal((await asApp('/api/repos/file', { suggestions: [{ repo: KEY, company: 'Side work' }] })).status, 200);
+    // The owner (dashboard token) may.
+    assert.equal((await s.api('POST', `/api/companies/${acme.id}/repos`, { add: [KEY] })).status, 200);
+  } finally { await s.close(); }
+});
