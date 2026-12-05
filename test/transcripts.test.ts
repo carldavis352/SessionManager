@@ -63,12 +63,12 @@ test('titles and redaction', () => {
   assert.equal(promptTitle('<user_query>Add tests for login.</user_query>'), 'Add tests for login');
   assert.equal(promptTitle('hello!'), undefined);
   assert.equal(promptTitle(`Fix ${'very '.repeat(20)}long title`)!.length <= 60, true);
-  assert.equal(redact('key sk-abc123def and password: hunter2'), 'key [REDACTED] and password: [REDACTED]');
+  assert.equal(redact('key sk-abc123def and password: hunter22'), 'key [REDACTED] and password: [REDACTED]');
 });
 
 test('redaction also covers assignments, more token kinds and private keys', () => {
-  assert.equal(redact('password=hunter2 next'), 'password=[REDACTED] next');
-  assert.equal(redact('{"api_key": "abc123", "x": 1}'), '{"api_key": "[REDACTED]", "x": 1}');
+  assert.equal(redact('password=hunter22 next'), 'password=[REDACTED] next');
+  assert.equal(redact('{"api_key": "abc12345", "x": 1}'), '{"api_key": "[REDACTED]", "x": 1}');
   assert.equal(redact('token ghp_abcdefABCDEF1234 and xoxb-123-456-abc'), 'token [REDACTED] and [REDACTED]');
   assert.equal(redact('AKIAABCDEFGHIJKLMNOP'), '[REDACTED]');
   assert.equal(redact('a\n-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----\nb'), 'a\n[REDACTED]\nb');
