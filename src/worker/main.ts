@@ -1,0 +1,169 @@
+// The worker: runs on each computer as its user, dials out to the manager, reports its sessions and
+// starts and controls AI CLI sessions in terminals it owns. It never listens on a port.
+import { mkdir } from 'node:fs/promises';
+import { homedir, platform } from 'node:os';
+import { join } from 'node:path';
+import type { CliInfo, DeviceInfo, WorkerMessage } from '../shared/protocol/index.ts';
+import { isTerminal } from '../shared/protocol/index.ts';
+import { ConfigError, dataDir, loadWorkerConfig } from '../shared/config.ts';
+import { onRestartRequest } from '../shared/files.ts';
+import { onAgyTrouble } from './cli/agy.ts';
+import { detectClis } from './cli/detect.ts';
+import { ManagerConnection, createTailnetLookup } from './connection.ts';
+import { deviceInfoBuilder } from './device.ts';
+import { ExternalSessions } from './discovery/index.ts';
+import { uploadsFolder } from './files/uploads.ts';
+import { createHandler } from './handlers.ts';
+import { checkClis } from './health.ts';
+import { agySignedIn, refreshAgyModels } from './models.ts';
+import { systemProbe } from './processes.ts';
+import { SessionManager } from './sessions/manager.ts';
+import { loadPty } from './sessions/pty.ts';
+import { forgetShims } from './sessions/shim.ts';
+import { SessionToolsFiles } from './sessiontools.ts';
+import { WorkerStateFile } from './state.ts';
+
+const log = (line: string) => console.log(line);
+
+let config: Awaited<ReturnType<typeof loadWorkerConfig>>;
+try {
+  config = await loadWorkerConfig();
+} catch (e) {
+  // ConfigError says which setting is wrong, never what the file holds.
+  console.error(e instanceof ConfigError ? e.message : `The worker could not start: ${(e as Error).message}`);
+  process.exit(1);
+}
+
+const home = homedir();
+const data = dataDir();
+await mkdir(data, { recursive: true, mode: 0o700 });
+const state = await WorkerStateFile.open(join(data, 'worker-state.json'));
+const pty = await loadPty();
+if (pty.problem) log(pty.problem);
+let clis: CliInfo[] = await detectClis(config.terminals, platform(), home, data);
+const uploadFolder = uploadsFolder(config.uploadFolder, home);
+
+let connection: ManagerConnection | undefined;
+const send = (message: WorkerMessage) => { connection?.send(message); };
+
+// The session tools for the sessions the owner gave them to, with the tokens the manager sends.
+const tools = new SessionToolsFiles(data, config.managerUrl);
+if (!config.sessionTools) await tools.clear().catch(e => log(`Old session tools files could not be removed: ${(e as Error).message}`));
+
+const sessions = new SessionManager({
+  deviceId: state.deviceId,
+  roots: config.roots,
+  clis,
+  home,
+  uploadFolder,
+  docsRoot: join(data, 'docs'),
+  spawn: pty.spawn,
+  store: state,
+  emit: send,
+  sessionTools: id => (config.sessionTools ? tools.current(id) : undefined),
+});
+await sessions.restore();
+
+// Sessions running here that this worker did not start: reported read-only.
+const found = config.discover === 'off' ? undefined : new ExternalSessions({
+  deviceId: state.deviceId,
+  home,
+  roots: config.roots,
+  scope: config.discover,
+  probe: systemProbe,
+  managed: () => sessions.list(),
+  emit: send,
+  ownDataDir: data,
+});
+
+const deviceInfo = deviceInfoBuilder({
+  deviceId: state.deviceId, deviceName: config.deviceName, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, clis: () => clis,
+});
+let lastDevice: DeviceInfo | undefined;
+
+/** Picks up Tailscale coming up after connecting, and CLIs installed or updated since start. */
+async function refreshDevice(): Promise<void> {
+  clis = await detectClis(config.terminals, platform(), home, data);
+  forgetShims();
+  sessions.updateClis(clis);
+  if (!connection?.connected) return;
+  const device = await deviceInfo();
+  if (JSON.stringify(device) === JSON.stringify(lastDevice)) return;
+  lastDevice = device;
+  send({ type: 'device', device });
+}
+
+/** agy keeps no list of its models: it is asked now and then, and at once on Check now. */
+async function refreshAgy(now = false): Promise<void> {
+  const agy = clis.find(c => c.provider === 'agy');
+  if (!agy) return;
+  const before = await agySignedIn(data);
+  await refreshAgyModels(agy.path, home, data, undefined, now ? 0 : undefined).catch(() => {});
+  await refreshDevice().catch(() => {});
+  // A sign-in or sign-out found here shows at once, not at the next hourly check.
+  if (!now && (await agySignedIn(data)) !== before) await checkHealth().catch(() => {});
+}
+
+let checking: Promise<void> | undefined;
+/** Each AI CLI's version, updates and sign-in: one check at a time. */
+function checkHealth(): Promise<void> {
+  checking ??= checkClis(clis, home, data).then(() => refreshDevice()).finally(() => { checking = undefined; });
+  return checking;
+}
+
+const handle = createHandler({
+  home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools,
+  clis: () => clis, send, log,
+  checkNow: () => refreshAgy(true).then(() => checkHealth()),
+});
+
+connection = new ManagerConnection({
+  url: config.managerUrl,
+  token: config.token,
+  lookup: createTailnetLookup(),
+  hello: async () => {
+    lastDevice = await deviceInfo();
+    // Each session with how far its streams have got: the manager asks (resend) for what it lacks.
+    return { type: 'hello', device: lastDevice, sessions: [...sessions.list(), ...(found?.list() ?? [])], heads: { ...sessions.heads(), ...(found?.heads() ?? {}) } };
+  },
+  onMessage: handle,
+  snapshot: id => sessions.snapshot(id),
+});
+
+// A conversation the agy map no longer reads goes to the manager, which works out a new map.
+onAgyTrouble(sample => {
+  log(`agy conversation not read as expected (${sample.reason}); asking the manager for a new map.`);
+  send({ type: 'readerTrouble', provider: 'agy', sample });
+});
+
+// Periodic work, staggered so no two start in the same moment.
+const every = (ms: number, first: number, work: () => Promise<void>) => {
+  setTimeout(() => {
+    void work().catch(() => {});
+    setInterval(() => void work().catch(() => {}), ms).unref();
+  }, first).unref();
+};
+every(30 * 60_000, 5_000, () => refreshAgy());
+every(60 * 60_000, 30_000, () => checkHealth());
+every(60_000, 47_000, () => refreshDevice());
+
+async function shutdown(code = 0): Promise<void> {
+  found?.stop();
+  sessions.shutdown();
+  connection?.stop();
+  await state.flush();
+  process.exit(code);
+}
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());
+onRestartRequest(data, 'worker', () => {
+  log('Restart requested; exiting so the service starts the current code.');
+  void shutdown(0);
+});
+
+const terminal = clis.find(c => isTerminal(c.provider));
+log(`Worker ${state.deviceId}: CLIs ${clis.filter(c => !isTerminal(c.provider)).map(c => c.provider).join(', ') || 'none found'}; ` +
+  `terminals from the dashboard: ${terminal ? `on (${terminal.provider})` : config.terminals ? 'on, but none is installed' : 'off'}; ` +
+  `${config.roots.length} approved folders; sessions started outside the app: ${config.discover === 'off' ? 'not shown' : config.discover === 'all' ? 'all shown' : 'shown when in approved folders'}.`);
+found?.start();
+connection.start();
