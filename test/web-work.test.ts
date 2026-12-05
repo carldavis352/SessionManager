@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BoardTask, RepoBoard, Skill } from '../src/shared/protocol/index.ts';
 import {
-  commitsAs,
+  commitsAs, looseRepos, suggestionGroups,
   bestDevice, boardColumns, cardMarks, dropChange, foldersOn, noteKind, openCount, readWorkPlace, repoGroups, reposFor, runPrompt, taskChanges, tasksIn, toDo, workAddress,
 } from '../web/src/logic/work.ts';
 import { formOf, skillChanged, skillFor, skillHeader, skillReach, textsOf, versionShown, versionsIn } from '../web/src/logic/skills.ts';
@@ -152,4 +152,15 @@ test('a company\'s line says how many copies do not commit with its email yet, a
   assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }], () => true, name), 'commits as dev@acme.example');
   assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }, { deviceId: 'b' }, { deviceId: 'b', email: 'x@y.example' }], id => id === 'a', name),
     'commits as dev@acme.example (not yet in 2 of 3 copies; the app on laptop needs an update to set it)');
+});
+
+test('what the AI suggests is grouped by where it would go, new ones marked; repositories in no company are counted', () => {
+  const groups = suggestionGroups([
+    { repo: 'a', name: 'api', company: 'Acme Co', companyId: 'c1', project: 'Website' },
+    { repo: 'b', name: 'web', company: 'Acme Co', companyId: 'c1', project: 'Website' },
+    { repo: 'c', name: 'notes', company: 'Home' },
+  ]);
+  assert.deepEqual(groups.map(([head, items]) => [head, items.map(i => i.name)]), [['Acme Co › Website (new)', ['api', 'web']], ['Home (new)', ['notes']]]);
+  assert.equal(looseRepos({ companies: [{ id: 'c1', repos: [1, 2] }, { repos: [1, 2, 3] }] }), 3);
+  assert.equal(looseRepos(null), 0);
 });

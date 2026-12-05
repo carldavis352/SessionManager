@@ -10,7 +10,7 @@ import { loadJson, saveJson } from '../../lib/storage.ts';
 import { plural, sessionName } from '../../logic/sessions.ts';
 import type { Scope } from '../../logic/work.ts';
 import { repoAddress } from '../../logic/repoboard.ts';
-import { commitsAs, openCount, readWorkPlace, repoGroups, repoKeyName, tasksIn, toDo, workAddress } from '../../logic/work.ts';
+import { commitsAs, looseRepos, openCount, readWorkPlace, repoGroups, repoKeyName, tasksIn, toDo, workAddress } from '../../logic/work.ts';
 import { app, deviceById, onChange, sessionById, status } from '../../app/state.ts';
 import { nav } from '../../app/nav.ts';
 import { knownRepos, onWork, repoBoard, work } from '../../app/work.ts';
@@ -20,6 +20,7 @@ import { openInstructions } from '../../dialogs/continue.ts';
 import { Board, leads } from './board.ts';
 import { deleteCompany, deleteProject, editCompany, editProject, newCompany, newProject } from './manage.ts';
 import { runTasks } from './run.ts';
+import { suggestFiling } from './sort.ts';
 
 let visible = false;
 let scope: Scope | null = loadJson<Scope | null>('work-scope', null, v => v === null || (typeof v === 'object' && typeof (v as Scope).companyId === 'string'));
@@ -75,6 +76,11 @@ const parts = lazy(() => {
     if (p) deleteProject(p, made => select(made ?? null));
     else if (c) deleteCompany(c, () => select(null));
   }, 'subtle');
+  // The manager's AI suggests where repositories go: those in no company, or a company's into projects.
+  const sortNote = h('p', { className: 'hint sort-note', hidden: true });
+  const sort = button('Sort them with AI…', () => void suggestFiling(), 'subtle', 'Have the manager’s AI suggest where the repositories in no company belong. Nothing is filed until you accept it.');
+  const suggestProjects = button('Suggest projects…', () => { const c = company(scope?.companyId); if (c) void suggestFiling(c); }, 'subtle',
+    'Have the manager’s AI suggest projects for this company’s repositories that are in none. Nothing is filed until you accept it.');
   const errorLine = h('p', { className: 'error', hidden: true, attrs: { role: 'alert' } });
   const board = new Board({
     openTask: task => openScopedTask(task),
@@ -89,13 +95,13 @@ const parts = lazy(() => {
   const sessions = h('ul', { className: 'work-sessions' });
   const empty = h('div', { className: 'work-empty' }, h('p', { textContent: 'Choose a company on the left, or make one, to see its projects and its tasks as a board.' }));
   const main = h('section', { className: 'work-main' },
-    h('div', { className: 'work-head' }, back, h('div', { className: 'work-title' }, title, sub), filter, addTask, addProject, runProject, edit, remove),
+    h('div', { className: 'work-head' }, back, h('div', { className: 'work-title' }, title, sub), filter, addTask, addProject, suggestProjects, runProject, edit, remove),
     errorLine, board.element,
     h('div', { className: 'work-beside' },
       h('section', {}, h('h3', { textContent: 'Repositories' }), repos, addRepo),
       h('section', {}, h('h3', { textContent: 'Sessions at work' }), sessions)));
   const view = h('div', { className: 'work-view' },
-    h('aside', { className: 'work-side' }, h('div', { className: 'work-side-head' }, h('h2', { textContent: 'Companies' }), addCompany), list, instructions),
+    h('aside', { className: 'work-side' }, h('div', { className: 'work-side-head' }, h('h2', { textContent: 'Companies' }), addCompany), list, sortNote, sort, instructions),
     empty, main);
   $('work').replaceChildren(view);
   filter.addEventListener('change', () => scope && select({ companyId: scope.companyId, ...(filter.value ? { projectId: filter.value } : {}) }));
@@ -104,7 +110,7 @@ const parts = lazy(() => {
     const url = scope.projectId ? path`/api/projects/${scope.projectId}/repos` : path`/api/companies/${scope.companyId}/repos`;
     void change('POST', url, { add: [addRepo.value] });
   });
-  return { view, list, title, sub, filter, addTask, addProject, runProject, edit, remove, error: errorLine, board, repos, addRepo, sessions, empty, main };
+  return { view, list, sortNote, sort, suggestProjects, title, sub, filter, addTask, addProject, runProject, edit, remove, error: errorLine, board, repos, addRepo, sessions, empty, main };
 });
 
 function openScopedTask(task: BoardTask): void {
@@ -125,6 +131,10 @@ function renderList(): void {
   const all = work.now;
   const key = JSON.stringify([all.companies.map(c => [c.id, c.name]), all.projects.map(x => [x.id, x.companyId, x.name]),
     all.tasks.map(t => [t.companyId, t.projectId, t.status]), scope]);
+  const loose = app.state.assistant?.available ? looseRepos(knownRepos()) : 0;
+  p.sortNote.textContent = loose ? `${plural(loose, 'repository', 'repositories')} ${loose === 1 ? 'is' : 'are'} in no company.` : '';
+  show(p.sortNote, loose > 0);
+  show(p.sort, loose > 0);
   if (key === listKey) return;
   listKey = key;
   const row = (at: Scope, name: string, className: string) => {
@@ -161,6 +171,7 @@ function renderHead(): void {
   p.filter.value = pr?.id ?? '';
   show(p.filter, projects.length > 0);
   show(p.addProject, !pr);
+  show(p.suggestProjects, !pr && !!c && !!app.state.assistant?.available);
   show(p.runProject, !!pr);
   const waiting = pr ? toDo(tasks).length : 0;
   p.runProject.disabled = !waiting;
