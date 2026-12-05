@@ -1,8 +1,8 @@
 // The tmux sessions on this device, for choosing one to open in the dashboard, ending one, and
-// copying what one holds. Only names the app can use (tmuxName) ever reach tmux, as arguments.
+// copying what one holds. Only names the app can use (isTmuxName, shared/protocol) ever reach tmux, as arguments.
 import { execFile } from 'node:child_process';
 import type { TmuxSession } from '../shared/protocol/index.ts';
-import { tmuxName } from './cli/terminals.ts';
+import { isTmuxName } from '../shared/protocol/index.ts';
 
 const FORMAT = '#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}';
 
@@ -10,7 +10,7 @@ const FORMAT = '#{session_name}\t#{session_windows}\t#{session_attached}\t#{sess
 export function parseTmuxSessions(output: string): TmuxSession[] {
   return output.split('\n').flatMap(line => {
     const [name, windows, attached, created] = line.trimEnd().split('\t');
-    if (!name || !tmuxName.test(name)) return [];
+    if (!name || !isTmuxName(name)) return [];
     const seconds = Number(created);
     return [{
       name,
@@ -24,7 +24,7 @@ export function parseTmuxSessions(output: string): TmuxSession[] {
 /** Ends a tmux session and everything running in it. */
 export function endTmuxSession(tmuxPath: string, name: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (!tmuxName.test(name)) return reject(new Error('That is not a tmux session name the app can use'));
+    if (!isTmuxName(name)) return reject(new Error('That is not a tmux session name the app can use'));
     // "=" makes tmux take the name exactly; without it "work" would also match "work-2".
     execFile(tmuxPath, ['kill-session', '-t', `=${name}`], { timeout: 5_000, windowsHide: true }, (error, _stdout, stderr) => {
       if (!error) return resolve();
@@ -37,7 +37,7 @@ export function endTmuxSession(tmuxPath: string, name: string): Promise<void> {
 /** What the session's current pane holds as plain text, with up to `lines` of its scrollback (wrapped lines joined). */
 export function captureTmux(tmuxPath: string, name: string, lines = 2_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!tmuxName.test(name)) return reject(new Error('That is not a tmux session name the app can use'));
+    if (!isTmuxName(name)) return reject(new Error('That is not a tmux session name the app can use'));
     const back = Math.min(Math.max(Math.round(lines) || 2_000, 1), 20_000);
     execFile(tmuxPath, ['capture-pane', '-p', '-J', '-S', `-${back}`, '-t', `=${name}:`], { timeout: 5_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {

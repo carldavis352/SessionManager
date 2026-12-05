@@ -11,6 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import type { ChatMessage, ProviderName, SubagentInfo, ToolStep } from '../shared/protocol/index.ts';
 import { confined } from '../shared/transcripts/index.ts';
 import type { Parser } from '../shared/transcripts/index.ts';
+import { isSafeId } from '../shared/protocol/index.ts';
 import { readAll, wholeFileTail } from './chat.ts';
 import type { Provider } from './cli/types.ts';
 import { localPath } from './files/roots.ts';
@@ -21,7 +22,6 @@ export const SUBAGENT_CLIS: ProviderName[] = ['claude', 'grok'];
 const MAX_MESSAGES = 500;
 /** Claude notes a sub-agent's end in its meta file; one without that note is running while its file is this fresh. */
 const FRESH_MS = 120_000;
-const idPattern = /^(?!-)[\w-]{1,80}$/;
 
 /** Where a session's conversation is: the place the manager knows, checked to be in its CLI's folder for them. */
 export interface SubagentSource {
@@ -71,7 +71,7 @@ async function claudeAgents(conversation: string, now: number): Promise<Subagent
 async function grokAgents(conversation: string): Promise<SubagentInfo[]> {
   const folder = join(dirname(conversation), 'subagents');
   const found = await Promise.all((await listOf(folder)).map(async (id): Promise<SubagentInfo[]> => {
-    if (!idPattern.test(id)) return [];
+    if (!isSafeId(id)) return [];
     const meta = await readMeta(join(folder, id, 'meta.json'));
     if (!meta) return [];
     const status = text(meta.status, 40);
@@ -132,7 +132,7 @@ const safely = (parse: Parser): Parser => r => {
  * (shortened): what it was given and what came back, which the page shows when one is opened.
  */
 export async function subagentChat(source: SubagentSource, agentId: string): Promise<{ messages: ChatMessage[]; cut: boolean }> {
-  if (!idPattern.test(agentId)) throw new Error('That is not a sub-agent\'s ID');
+  if (!isSafeId(agentId)) throw new Error('That is not a sub-agent\'s ID');
   const conversation = await checked(source);
   const root = source.provider.transcriptRoot(source.home);
   let file: string;
@@ -142,7 +142,7 @@ export async function subagentChat(source: SubagentSource, agentId: string): Pro
     parse = claudeSubagentParser(source.provider.parse);
   } else {
     const child = text((await readMeta(join(dirname(conversation), 'subagents', agentId, 'meta.json')))?.child_session_id, 80);
-    if (!child || !idPattern.test(child)) throw new Error('That sub-agent has no conversation of its own');
+    if (!child || !isSafeId(child)) throw new Error('That sub-agent has no conversation of its own');
     file = join(dirname(dirname(conversation)), child, 'chat_history.jsonl');
     parse = safely(source.provider.parse);
   }

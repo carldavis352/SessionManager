@@ -4,8 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Provider } from './types.ts';
 
-/** tmux session names the app creates or attaches to. tmux itself forbids '.' and ':'. */
-export const tmuxName = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
+// The tmux session names the app creates or attaches to are checked with isTmuxName (shared/protocol).
 
 export const tmux: Provider = {
   name: 'tmux',

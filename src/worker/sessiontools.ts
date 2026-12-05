@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isSafeId } from '../shared/protocol/index.ts';
 import type { SessionTools } from './cli/types.ts';
 
 export type { SessionTools } from './cli/types.ts';
@@ -20,7 +21,6 @@ export function managerHttpUrl(workerUrl: string): string {
 }
 
 const TOKEN = /^[\w-]+\.[\w-]+\.[\w-]+$/;
-const SESSION = /^(?!-)[\w-]{1,80}$/;
 
 /** A Windows security identifier (S-1-5-21-…). */
 const SID = /^S-1-\d+(?:-\d+){1,14}$/;
@@ -113,7 +113,7 @@ export class SessionToolsFiles {
       try {
         await mkdir(this.folder, { recursive: true, mode: 0o700 });
         for (const [sessionId, token] of given) {
-          if (!SESSION.test(sessionId) || typeof token !== 'string' || !TOKEN.test(token)) continue;
+          if (!isSafeId(sessionId) || typeof token !== 'string' || !TOKEN.test(token)) continue;
           if (known && !known(sessionId)) continue;
           kept.set(sessionId, await this.write(sessionId, token));
         }

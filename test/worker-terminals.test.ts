@@ -43,7 +43,7 @@ test('a terminal opens a tmux session in the home folder, new or existing, and t
     assert.deepEqual(f.ptys[1]!.written, ['git status', '\r']);
 
     await assert.rejects(f.manager.start({ provider: 'tmux', cwd: '', resume: 'RocketSim', startedBy: 'dashboard' }), /already open in the app/);
-    await assert.rejects(f.manager.start({ provider: 'tmux', cwd: '', resume: 'bad name; rm -rf', startedBy: 'dashboard' }), /may only use letters/);
+    await assert.rejects(f.manager.start({ provider: 'tmux', cwd: '', resume: 'work.1', startedBy: 'dashboard' }), /may not hold/);
     assert.equal(f.ptys.length, 2);
   } finally { f.cleanup(); }
 });

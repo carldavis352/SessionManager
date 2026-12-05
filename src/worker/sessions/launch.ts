@@ -1,10 +1,9 @@
 // What a session is started with: the checked model and effort, its documents folder, the session
 // tools, and the environment. Everything that becomes an argument is checked here, where it is used.
 import type { CliInfo, ModelChoice, ProviderName, SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
-import { effortPattern, isTerminal, modelPattern } from '../../shared/protocol/index.ts';
+import { effortPattern, isTerminal, isTmuxName, modelPattern } from '../../shared/protocol/index.ts';
 import { childEnv } from '../../shared/executables.ts';
 import { normPath, uuidRegex } from '../../shared/transcripts/index.ts';
-import { tmuxName } from '../cli/terminals.ts';
 import type { LaunchPlan, Provider, SessionTools } from '../cli/types.ts';
 import { docsFolder, docsNote } from '../files/docs.ts';
 import { approvedFolder } from '../files/roots.ts';
@@ -32,7 +31,7 @@ const hermesId = /^\d{8}_\d{6}_[0-9a-f]{4,16}$/;
 
 /** Whether `id` can be this CLI's conversation (or for tmux, a session name): it becomes an argument. */
 export function validConversationId(provider: ProviderName, id: string): boolean {
-  if (provider === 'tmux') return tmuxName.test(id);
+  if (provider === 'tmux') return isTmuxName(id);
   if (provider === 'hermes') return hermesId.test(id) || /^[A-Za-z0-9][\w-]{0,79}$/.test(id);
   if (provider === 'powershell') return true; // never used: a PowerShell is always a new one
   return uuidRegex.test(id) || /^[A-Za-z0-9][\w-]{0,79}$/.test(id);
@@ -41,7 +40,7 @@ export function validConversationId(provider: ProviderName, id: string): boolean
 export function checkConversationId(provider: ProviderName, id: string): void {
   if (validConversationId(provider, id)) return;
   throw new Error(provider === 'tmux'
-    ? 'A tmux session name may only use letters, digits, - and _ (up to 40)'
+    ? 'A tmux session name may not hold . or : or control characters, or start with -'
     : 'That is not a conversation this CLI could continue.');
 }
 

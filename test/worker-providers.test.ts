@@ -88,7 +88,8 @@ test('conversation IDs and tmux names are checked before they become arguments',
     assert.equal(validConversationId('claude', bad), false, bad);
     assert.equal(validConversationId('codex', bad), false, bad);
   }
-  assert.throws(() => checkConversationId('tmux', 'bad name; rm -rf'), /may only use letters/);
+  assert.throws(() => checkConversationId('tmux', 'work:1'), /may not hold/);
+  assert.throws(() => checkConversationId('tmux', '-t'), /may not hold/);
   assert.throws(() => checkConversationId('claude', '--resume'), /not a conversation/);
 });
 

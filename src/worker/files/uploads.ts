@@ -5,7 +5,7 @@
 // dashboard must be inside that uploads folder or an approved one (confinedUploads).
 import { mkdir, open, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { MAX_UPLOAD_BYTES } from '../../shared/protocol/index.ts';
+import { MAX_UPLOAD_BYTES, sanitizeFileName } from '../../shared/protocol/index.ts';
 import { insideOrEqual } from '../../shared/transcripts/index.ts';
 import { insideGit, localPath, realRoots, rootOf } from './roots.ts';
 
@@ -103,14 +103,16 @@ function extension(name: string, bytes: Uint8Array, kind: UploadKind): string {
 /**
  * Saves a picture or another file in `folder` (made if it is missing) and returns its path. A
  * picture must be one (PNG, JPEG, GIF or WebP, told from its first bytes) and is named for what it
- * is; another file keeps the extension of its name. The name is made safe, so it cannot put the
- * file anywhere else, and starts with when it came; nothing there is written over or removed (it
- * may be the owner's own Downloads).
+ * is; another file keeps the extension of its name. The name is made safe (sanitizeFileName), so
+ * it cannot put the file anywhere else, and starts with when it came; nothing there is written over
+ * or removed (it may be the owner's own Downloads).
  */
 export async function saveUpload(folder: string, name: string, bytes: Uint8Array, kind: UploadKind = 'picture', now = new Date()): Promise<string> {
-  const ext = extension(name, bytes, kind);
+  // Its own name only, without any folders it was sent with.
+  const safe = sanitizeFileName(name.split(/[\\/]/).pop() ?? '', kind);
+  const ext = extension(safe, bytes, kind);
   await mkdir(folder, { recursive: true });
-  const base = name.replace(/\.[^.\\/]*$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || kind;
+  const base = safe.replace(/\.[^.]*$/, '').replace(/[. ]+$/, '') || kind;
   const stamp = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   for (let n = 1; n < 1000; n++) {
     const path = join(folder, `${stamp}-${base}${n > 1 ? `-${n}` : ''}${ext ? `.${ext}` : ''}`);

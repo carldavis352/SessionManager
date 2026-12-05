@@ -37,20 +37,23 @@ test('pictures and files are saved in the uploads folder under a safe name, and 
     // Made when it is missing; a name cannot move it elsewhere.
     const path = await saveUpload(folder, '../../My Screen Shot (1).PNG', png, 'picture', now);
     assert.equal(dirname(path), folder);
-    assert.equal(basename(path), '20261006-231509-My-Screen-Shot-1.png');
+    assert.equal(basename(path), '20261006-231509-My Screen Shot (1).png');
     assert.deepEqual(readFileSync(path), png);
     // A picture's extension follows its content, and a second one in the same second gets its own name.
     assert.equal(basename(await saveUpload(folder, 'photo.png', jpg, 'picture', now)), '20261006-231509-photo.jpg');
     assert.equal(basename(await saveUpload(folder, 'photo.png', jpg, 'picture', now)), '20261006-231509-photo-2.jpg');
-    assert.equal(basename(await saveUpload(folder, '???', webp, 'picture', now)), '20261006-231509-picture.webp');
+    assert.equal(basename(await saveUpload(folder, '???', webp, 'picture', now)), '20261006-231509-___.webp');
+    // Names Windows or a shell would read as more are made safe (sanitizeFileName).
+    assert.equal(basename(await saveUpload(folder, 'aux', webp, 'picture', now)), '20261006-231509-_aux.webp');
+    assert.equal(basename(await saveUpload(folder, 'a:b*c|d.png', webp, 'picture', now)), '20261006-231509-a_b_c_d.webp');
     await assert.rejects(saveUpload(folder, 'script.png', Buffer.from('#!/bin/sh\n'), 'picture', now), /Only PNG, JPEG, GIF and WebP/);
     await assert.rejects(saveUpload(folder, 'empty.png', Buffer.alloc(0), 'picture', now), /picture is empty/);
     await assert.rejects(saveUpload(folder, 'huge.png', Buffer.concat([png, Buffer.alloc(MAX_IMAGE_BYTES)]), 'picture', now), /larger than 15 MB/);
 
     // Any other file keeps the extension of its name.
     const report = await saveUpload(folder, 'Q3 report.pdf', Buffer.from('%PDF-1.7 ...'), 'file', now);
-    assert.equal(basename(report), '20261006-231509-Q3-report.pdf');
-    assert.equal(basename(await saveUpload(folder, '/etc/passwd', Buffer.from('x'), 'file', now)), '20261006-231509-etc-passwd');
+    assert.equal(basename(report), '20261006-231509-Q3 report.pdf');
+    assert.equal(basename(await saveUpload(folder, '/etc/passwd', Buffer.from('x'), 'file', now)), '20261006-231509-passwd');
     assert.equal(basename(await saveUpload(folder, '.env', Buffer.from('x'), 'file', now)), '20261006-231509-file.env');
     await assert.rejects(saveUpload(folder, 'empty.txt', Buffer.alloc(0), 'file', now), /file is empty/);
     await assert.rejects(saveUpload(folder, 'huge.bin', Buffer.alloc(MAX_FILE_BYTES + 1), 'file', now), /larger than 20 MB/);
@@ -59,7 +62,7 @@ test('pictures and files are saved in the uploads folder under a safe name, and 
     writeFileSync(join(folder, 'mine.txt'), 'the owner\'s own');
     await saveUpload(folder, 'later.png', png, 'picture', new Date('2026-12-01T00:00:00Z'));
     assert.ok(readdirSync(folder).includes('mine.txt'));
-    assert.ok(readdirSync(folder).includes('20261006-231509-My-Screen-Shot-1.png'));
+    assert.ok(readdirSync(folder).includes('20261006-231509-My Screen Shot (1).png'));
 
     // Several at once in the same second each get a name of their own.
     const many = await Promise.all([1, 2, 3].map(() => saveUpload(folder, 'burst.png', png, 'picture', now)));
