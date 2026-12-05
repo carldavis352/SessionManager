@@ -7,14 +7,16 @@
 // starts it again if the part exits, and ends it when the service is stopped.
 //
 // Its command line names what to look after:
-//   session-manager-service.exe --service <name> --task <task name> --script <full path of main.ts>
-// Only node processes running that exact script are counted as the part, so another copy of
-// Session Manager (or anything else running node) on the same computer is left alone.
+//   session-manager-service.exe --service <name> --task <task name> --script <full path of main.ts> --user-sid <SID>
+// Only node processes of that account with that exact script as an argument are counted as the
+// part, so another copy of Session Manager, another account's, or anything else running node on
+// the same computer is left alone.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Management;
 using System.ServiceProcess;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 public class SessionManagerService : ServiceBase
@@ -23,17 +25,22 @@ public class SessionManagerService : ServiceBase
 
     readonly string taskName;
     readonly string script;
+    readonly string userSid;
+    readonly Regex scriptArgument;
     readonly object gate = new object();
     Timer timer;
     bool stopping;
     bool startedLastCheck;
     string lastProblem = "";
 
-    public SessionManagerService(string serviceName, string taskName, string script)
+    public SessionManagerService(string serviceName, string taskName, string script, string userSid)
     {
         ServiceName = serviceName;
         this.taskName = taskName;
         this.script = script;
+        this.userSid = userSid;
+        // The script as a whole argument: alone, or in quotes; never as part of a longer path.
+        scriptArgument = new Regex(@"(^|[\s""'])" + Regex.Escape(script) + @"($|[\s""'])", RegexOptions.IgnoreCase);
     }
 
     public static void Main(string[] args)
@@ -41,12 +48,13 @@ public class SessionManagerService : ServiceBase
         string service = Option(args, "--service");
         string task = Option(args, "--task");
         string script = Option(args, "--script");
-        if (service == null || task == null || script == null)
+        string sid = Option(args, "--user-sid");
+        if (service == null || task == null || script == null || sid == null || !Regex.IsMatch(sid, "^S-1-[0-9-]+$"))
         {
-            Console.Error.WriteLine("Usage: session-manager-service.exe --service <name> --task <task name> --script <main.ts>");
+            Console.Error.WriteLine("Usage: session-manager-service.exe --service <name> --task <task name> --script <main.ts> --user-sid <SID>");
             Environment.Exit(2);
         }
-        ServiceBase.Run(new SessionManagerService(service, task, script));
+        ServiceBase.Run(new SessionManagerService(service, task, script, sid));
     }
 
     static string Option(string[] args, string name)
@@ -121,7 +129,7 @@ public class SessionManagerService : ServiceBase
         }
     }
 
-    /** The node processes running this copy's script, by its full path. */
+    /** The node processes of the configured account running this copy's script, by its full path. */
     List<int> PartPids()
     {
         var pids = new List<int>();
@@ -131,11 +139,22 @@ public class SessionManagerService : ServiceBase
             {
                 var commandLine = process["CommandLine"] as string;
                 if (commandLine == null) continue;
-                if (commandLine.IndexOf(script, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (!scriptArgument.IsMatch(commandLine)) continue;
+                if (OwnerSid(process) != userSid) continue;
                 pids.Add(Convert.ToInt32(process["ProcessId"]));
             }
         }
         return pids;
+    }
+
+    static string OwnerSid(ManagementObject process)
+    {
+        try
+        {
+            var result = process.InvokeMethod("GetOwnerSid", null, null);
+            return result == null ? null : result["Sid"] as string;
+        }
+        catch { return null; }
     }
 
     // Written to the Windows event log, once per problem rather than every 30 seconds.

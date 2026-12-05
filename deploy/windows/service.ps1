@@ -9,8 +9,8 @@
 #                  that comes with Windows) starts the task at boot, starts it again if it stops,
 #                  and ends it when the service is stopped. Installing it asks for administrator
 #                  approval once; afterwards you can restart it without.
-# Only processes running this copy's own main.ts (by its full path) are ever stopped, so another
-# copy of Session Manager on this computer is left alone.
+# Only processes of that account running this copy's own main.ts (its full path, as a whole
+# argument) are ever stopped, so another copy of Session Manager, or another account's, is left alone.
 param(
   [ValidateSet('install', 'uninstall', 'status', 'restart')] [string]$Action = 'status',
   [ValidateSet('worker', 'manager')] [string]$Role = 'worker',
@@ -44,12 +44,30 @@ function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# Everything started for this copy's part: the supervising PowerShell loop and node itself.
+# The account the part runs as, by its SID: only its processes are ever counted or stopped. A task
+# already registered says whose it is (the uninstaller runs as an administrator, not as that person).
+if ($Action -ne 'install') {
+  $registered = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  if ($registered -and $registered.Principal.UserId) { $User = $registered.Principal.UserId }
+}
+$sid = (New-Object Security.Principal.NTAccount($User)).Translate([Security.Principal.SecurityIdentifier]).Value
+# This copy's main.ts as a whole argument (alone, or quoted), never as part of a longer path.
+$scriptArg = '(^|[\s"''])' + [regex]::Escape($script) + '($|[\s"''])'
+
+# Everything started for this copy's part, as that account: the supervising PowerShell loop and node itself.
 function Get-Part {
   foreach ($name in 'powershell.exe', 'node.exe') {
     Get-CimInstance Win32_Process -Filter "Name='$name'" |
-      Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($script, [StringComparison]::OrdinalIgnoreCase) -ge 0 }
+      Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine -match $scriptArg } |
+      Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $sid }
   }
+}
+
+# sc.exe reports failure only by its exit code.
+function Invoke-Sc {
+  $output = & sc.exe @args
+  if ($LASTEXITCODE -ne 0) { throw "sc.exe $($args[0]) failed ($LASTEXITCODE): $($output -join ' ')" }
+  $output
 }
 
 function Stop-Part {
@@ -117,7 +135,7 @@ try {
     'uninstall' {
       if ($DryRun) { Say "Would stop the $Role, remove the service '$Name' (if there is one) and the task '$TaskName', and keep $DataDir."; break }
       Stop-Part
-      if (Get-Service $Name -ErrorAction SilentlyContinue) { sc.exe delete $Name | Out-Null }
+      if (Get-Service $Name -ErrorAction SilentlyContinue) { Invoke-Sc delete $Name | Out-Null }
       try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop } catch {}
       Remove-Item $exe -Force -ErrorAction SilentlyContinue
       Say "Removed '$TaskName'$(if ($Mode -eq 'service') { " and the service '$Name'" }). Settings and data are kept in $DataDir."
@@ -151,7 +169,6 @@ try {
       # S4U: runs as the user whether or not they are signed in, with no stored password.
       $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType S4U -RunLevel Limited
       Register-ScheduledTask -TaskName $TaskName -Action $action -Settings $settings -Principal $principal -Force | Out-Null
-      $sid = (New-Object Security.Principal.NTAccount($User)).Translate([Security.Principal.SecurityIdentifier]).Value
       # By default only whoever made a task may run it; the service runs as SYSTEM, so it may too.
       $scheduler = New-Object -ComObject Schedule.Service
       $scheduler.Connect()
@@ -161,22 +178,23 @@ try {
       $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
       $built = & $csc /nologo /target:winexe /optimize+ "/out:$exe" /reference:System.ServiceProcess.dll /reference:System.Management.dll $source
       if ($LASTEXITCODE -ne 0) { throw "Could not build the service: $($built -join ' ')" }
-      $binary = "`"$exe`" --service $Name --task `"$TaskName`" --script `"$script`""
+      $binary = "`"$exe`" --service $Name --task `"$TaskName`" --script `"$script`" --user-sid $sid"
       if (Get-Service $Name -ErrorAction SilentlyContinue) {
-        sc.exe config $Name binPath= $binary | Out-Null
+        # Straight into the registry: sc.exe's binPath= splits a quoted path under Windows PowerShell.
+        Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" -Name ImagePath -Value $binary -Type ExpandString
       } else {
         New-Service -Name $Name -DisplayName "Session Manager $Role" -BinaryPathName $binary -StartupType Automatic -DependsOn Schedule, Winmgmt `
           -Description "Keeps the Session Manager $Role running, so this computer shows up in the dashboard." | Out-Null
         # If the service itself ever stops by accident, Windows starts it again after a minute.
-        sc.exe failure $Name reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
+        Invoke-Sc failure $Name reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
       }
       # Lets the user restart it after an update without administrator rights.
-      $access = (sc.exe sdshow $Name | Where-Object { $_ }) -join ''
+      $access = (Invoke-Sc sdshow $Name | Where-Object { $_ }) -join ''
       if ($access -notlike "*$sid*") {
         $entry = "(A;;CCLCSWRPWPLORC;;;$sid)"
         $audit = $access.IndexOf('S:')
         $access = if ($audit -ge 0) { $access.Insert($audit, $entry) } else { $access + $entry }
-        sc.exe sdset $Name $access | Out-Null
+        Invoke-Sc sdset $Name $access | Out-Null
       }
       Start-Service $Name
       Say "The service '$Name' is installed and running, and starts with Windows. It runs the $Role as $User. Log: $log"
