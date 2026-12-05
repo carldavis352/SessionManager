@@ -18,9 +18,11 @@ import { SECURITY_HEADERS, json } from './http/respond.ts';
 import { ANSWERED, Router } from './http/router.ts';
 import { accessRoutes } from './http/routes/access.ts';
 import { readingRoutes } from './http/routes/reading.ts';
+import { repoRoutes } from './http/routes/repos.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
 import { workRoutes } from './http/routes/work.ts';
 import { StaticFiles } from './http/static.ts';
+import { vendorFiles } from './http/vendor.ts';
 import { attachSockets } from './ws/sockets.ts';
 
 export interface ServerOptions {
@@ -55,11 +57,13 @@ function callerOf(hub: Hub, grant: Grant, req: IncomingMessage): Caller {
 export function createManagerServer(hub: Hub, options: ServerOptions): { server: Server; close: () => Promise<void> } {
   const router = new Router();
   readingRoutes(router);
+  repoRoutes(router);
   sessionRoutes(router);
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);
   const files = new StaticFiles(options.webDir ?? join(projectRoot, 'web', 'dist'));
   const hosts = options.hosts ?? new Hosts();
+  const vendor = vendorFiles(projectRoot);
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const grant = grantOf(req, options.dashboardToken, hub.tokens);
@@ -104,6 +108,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
       if (PUBLIC.test(path) || grantOf(req, options.dashboardToken, hub.tokens)) {
         if (await files.serve(req, res, path)) return;
       }
+      if (grantOf(req, options.dashboardToken, hub.tokens) && await vendor(req, res, path)) return;
       return await json(req, res, 404, { error: 'Not found' });
     } catch (e) {
       const status = e instanceof HubError ? e.status : 500;

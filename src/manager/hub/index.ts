@@ -15,6 +15,7 @@ import { Groups } from './groups.ts';
 import { Models } from './models.ts';
 import { Move } from './move.ts';
 import { Prompts } from './prompts.ts';
+import { Repos } from './repos.ts';
 import { Sessions } from './sessions.ts';
 import { Skills } from './skills.ts';
 import { StateParts } from './state.ts';
@@ -48,6 +49,7 @@ export class Hub {
   readonly uploads: Uploads;
   readonly devices: Devices;
   readonly move: Move;
+  readonly repos: Repos;
   readonly tools: SessionTools;
   readonly chat: Chat;
   readonly artifacts: Artifacts;
@@ -75,6 +77,7 @@ export class Hub {
     this.uploads = new Uploads(ctx, this.parts, this.asking);
     this.devices = new Devices(ctx, this.parts, this.uploads);
     this.move = new Move(ctx, this.sessions, this.groups, this.devices);
+    this.repos = new Repos(ctx, this.devices, this.dashboards);
     this.tools = new SessionTools(ctx, this.sessions);
     this.chat = new Chat(ctx);
     this.artifacts = new Artifacts(ctx);

@@ -110,10 +110,17 @@ export class Devices {
     if (!device.repos) return Promise.reject(new HubError(`${device.name} cannot show repositories.`, 409));
     const cached = this.repoLists.get(deviceId);
     if (cached && !fresh && Date.now() - cached.at < 5_000) return cached.list;
-    const list = this.ctx.ask(deviceId, { type: 'repos' }).then(reply => reply.repos ?? []);
+    const list = this.ctx.ask(deviceId, { type: 'repos', ...(fresh ? { fresh: true } : {}) }).then(reply => reply.repos ?? []);
     this.repoLists.set(deviceId, { at: Date.now(), list });
     list.catch(() => { if (this.repoLists.get(deviceId)?.list === list) this.repoLists.delete(deviceId); });
     return list;
+  }
+
+  /** Something changed in a device's repositories: the next list asks it again. */
+  forgetRepos(deviceId: string): void {
+    // Kept as the last list (for when it goes offline), but no longer fresh.
+    const cached = this.repoLists.get(deviceId);
+    if (cached) cached.at = 0;
   }
 
   /** The repositories a device listed last, without asking it (for one that is offline now). */
