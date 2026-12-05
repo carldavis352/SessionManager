@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { describeCall, redact, redactShort } from '../src/shared/transcripts/index.ts';
+import { SLACK, fastest } from './helpers.ts';
 
 const fakeGithub = () => 'ghp_' + 'x'.repeat(36);
 /** Shaped like a password or token: letters and digits mixed, 8+ long. */
@@ -121,14 +122,8 @@ test('worst-case text is redacted in well under 50 ms', () => {
     ['URL user names without @', ('https://' + 'u'.repeat(200) + ':').repeat(300)],
   ];
   for (const [what, text] of inputs) {
-    // The best of three runs: the time the work takes, not a busy machine's pauses.
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const started = performance.now();
-      redact(text);
-      best = Math.min(best, performance.now() - started);
-    }
-    assert.ok(best < 50, `${what}: ${best.toFixed(1)} ms`);
+    const best = fastest(() => redact(text));
+    assert.ok(best < 50 * SLACK, `${what}: ${best.toFixed(1)} ms`);
   }
 });
 
@@ -149,8 +144,7 @@ test('long text is cut before it is redacted, and no part of a secret at a cut i
   }
   // A whole huge tool input or output is never handed to the patterns: still fast.
   const huge = ('password' + ' '.repeat(1000)).repeat(4000);
-  const started = performance.now();
-  const step = describeCall('Bash', { command: huge });
-  assert.ok(performance.now() - started < 50);
+  let step!: ReturnType<typeof describeCall>;
+  assert.ok(fastest(() => { step = describeCall('Bash', { command: huge }); }) < 50 * SLACK);
   assert.ok(step.input!.length < 2100 && step.title!.length <= 200);
 });

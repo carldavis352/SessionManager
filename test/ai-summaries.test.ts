@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatMessage } from '../src/shared/protocol/index.ts';
-import { browser, device, makeHub, session, sid, wait, worker } from './manager-helpers.ts';
+import { browser, device, makeHub, session, sid, until, wait, worker } from './manager-helpers.ts';
 import { OWNER } from '../src/manager/ai/limits.ts';
 import { fakeAi, fakeSecret } from './ai-helpers.ts';
 
@@ -91,7 +91,7 @@ test('long conversations are folded in chunks, and a failing chunk keeps the pro
 });
 
 test('messages arriving only schedule an update: after enough of them and a quiet time, one at a time, never inside the message path', async () => {
-  const { hub, ai, send } = setup({ summarizeEvery: 3, quietMs: 30 });
+  const { hub, ai, send } = setup({ summarizeEvery: 3, quietMs: 300 });
   send(say(2));
   await wait(60);
   assert.equal(ai.calls.length, 0, 'too few messages');
@@ -100,22 +100,19 @@ test('messages arriving only schedule an update: after enough of them and a quie
   send(say(1, 4));
   await wait(20);
   assert.equal(ai.calls.length, 0, 'not before the session is quiet');
-  await wait(100);
-  assert.equal(ai.calls.length, 1);
+  await until(() => ai.calls.length === 1);
   assert.equal(hub.ai.summary(S1)!.coveredMessages, 5);
   hub.close();
 });
 
 test('automatic updates leave a gap between model calls and between updates of one session', async () => {
-  const { hub, ai, send } = setup({ summarizeEvery: 1, quietMs: 5, minSessionGapMs: 150 });
+  const { hub, ai, send } = setup({ summarizeEvery: 1, quietMs: 5, minSessionGapMs: 1_000 });
   send(say(1));
-  await wait(60);
-  assert.equal(ai.calls.length, 1);
+  await until(() => ai.calls.length === 1);
   send(say(1, 1));
   await wait(60);
   assert.equal(ai.calls.length, 1, 'the session was just summarized');
-  await wait(200);
-  assert.equal(ai.calls.length, 2);
+  await until(() => ai.calls.length === 2);
   hub.close();
 });
 
@@ -137,8 +134,7 @@ test('the session ending captures where it left off; a dropped session is forgot
   const { hub, ai, send, w } = setup({ summarizeEvery: 100, endedDelayMs: 10 });
   send(say(2));
   hub.workerMessage(w.link, { type: 'session', session: session({ status: 'exited' }) });
-  await wait(80);
-  assert.equal(ai.calls.length, 1);
+  await until(() => ai.calls.length === 1);
   hub.ctx.dropSession(S1);
   assert.equal(hub.ctx.store.chat.summary(S1), undefined);
   hub.close();

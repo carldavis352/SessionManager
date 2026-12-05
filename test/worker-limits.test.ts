@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import type { WorkerMessage } from '../src/shared/protocol/index.ts';
 import { createHandler } from '../src/worker/handlers.ts';
 import { Limiter } from '../src/worker/limits.ts';
+import { until } from './helpers.ts';
 
 test('a few of a kind run at once, more wait their turn, and past the line they are refused', async () => {
   const limiter = new Limiter({ fork: 2 }, { maxWaiting: 3 });
@@ -17,12 +18,13 @@ test('a few of a kind run at once, more wait their turn, and past the line they 
     releases.push(() => { running--; resolve('done'); });
   });
   const runs = Array.from({ length: 6 }, () => limiter.run('fork', work).catch((e: Error) => e.message));
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await until(() => running === 2);
   assert.equal(running, 2);
   assert.match(await runs[5]!, /busy/, 'the sixth is past two running and three waiting');
-  while (releases.length) {
+  // Each release lets the next one in line start; wait for it to, then let it go.
+  for (let i = 0; i < 5; i++) {
+    await until(() => releases.length > 0);
     releases.shift()!();
-    await new Promise(resolve => setTimeout(resolve, 5));
   }
   assert.deepEqual(await Promise.all(runs.slice(0, 5)), ['done', 'done', 'done', 'done', 'done']);
   assert.equal(most, 2);
@@ -40,14 +42,13 @@ test('the handler limits heavy requests such as Check now, and answers each', as
     checkNow: () => { checks++; return new Promise<void>(resolve => { release = resolve; }); },
   });
   for (const requestId of ['r1', 'r2', 'r3']) handle({ type: 'checkClis', requestId });
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await until(() => checks === 1 && sent.some(m => m.type === 'reply' && m.requestId === 'r3'));
   assert.equal(checks, 1);
   assert.match((sent.find(m => m.type === 'reply' && m.requestId === 'r3') as any).error, /busy/);
   release();
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(checks, 2);
+  await until(() => checks === 2);
   release();
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await until(() => sent.filter(m => m.type === 'reply' && (m as any).ok).length === 2);
   assert.deepEqual(sent.filter(m => m.type === 'reply' && (m as any).ok).map(m => (m as any).requestId), ['r1', 'r2']);
 });
 

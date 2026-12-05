@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionInfo } from '../src/shared/protocol/index.ts';
+import { until } from './helpers.ts';
 import { ReportedTranscripts } from '../src/worker/reported.ts';
 import { MAX_KEPT_REPORTED, WorkerStateFile } from '../src/worker/state.ts';
 
@@ -28,7 +29,7 @@ test('saves are debounced into one write, and flush writes at once', async () =>
   const dir = await mkdtemp(join(tmpdir(), 'sm-state-'));
   try {
     const path = join(dir, 'worker-state.json');
-    const state = await WorkerStateFile.open(path, 50);
+    const state = await WorkerStateFile.open(path, 60_000); // never fires: only flush writes, however slow the machine
     state.save([session]);
     state.save([{ ...session, title: 'Fix the login bug' }]);
     assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).sessions, [], 'not written yet');
@@ -60,8 +61,9 @@ test('the conversations reported are kept across a restart, bounded, and saved w
     const reported = new ReportedTranscripts(undefined, state.loadReported(), paths => state.saveReported(paths));
     reported.note({ type: 'session', session: { ...session, transcriptPath: a } });
     reported.note({ type: 'hello', device: {} as any, sessions: [{ ...session, transcriptPath: b }] });
-    await new Promise(resolve => setTimeout(resolve, 80));
-    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).reported, [a, b], 'written without a session change');
+    const savedReported = async () => { try { return JSON.parse(await readFile(path, 'utf8')).reported; } catch { return undefined; } };
+    await until(async () => (await savedReported())?.length === 2); // the debounce is 20 ms; a busy machine may take longer
+    assert.deepEqual(await savedReported(), [a, b], 'written without a session change');
 
     // After a restart: still known, so a forgotten session's whole chat can be read.
     const again = await WorkerStateFile.open(path);

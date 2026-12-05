@@ -9,9 +9,12 @@ import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { SessionManager } from '../src/worker/sessions/manager.ts';
 import type { PtyProcess, SpawnPty } from '../src/worker/sessions/pty.ts';
+import { SLACK } from './helpers.ts';
 
 const FLOOD_MS = 1_500;
 const KEY_EVERY_MS = 5;
+/** The target is 50 ms; SM_PERF_SLACK (for a slow or shared machine) scales it, never switches it off. */
+const LIMIT_MS = 50 * SLACK;
 
 class FloodPty implements PtyProcess {
   pid = 4242;
@@ -31,7 +34,7 @@ const percentile = (values: number[], p: number) => {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] ?? 0;
 };
 
-test('keystrokes go straight through while a terminal floods output', { timeout: 20_000 }, async t => {
+test('keystrokes go straight through while a terminal floods output', { timeout: 20_000 * SLACK }, async t => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-bench-')));
   const project = join(base, 'projects', 'example-project');
   mkdirSync(project, { recursive: true });
@@ -90,8 +93,8 @@ test('keystrokes go straight through while a terminal floods output', { timeout:
     console.log(`benchmark: ${summary}`);
     assert.equal(pty.arrived.length, due.length, 'every keystroke reached the terminal');
     assert.ok(pty.arrived.length > FLOOD_MS / KEY_EVERY_MS / 4, 'keystrokes kept coming during the flood');
-    assert.ok(keyP99 < 50, `keystroke p99 ${keyP99.toFixed(1)} ms`);
-    assert.ok(loopP99 < 50, `event-loop delay p99 ${loopP99.toFixed(1)} ms`);
+    assert.ok(keyP99 < LIMIT_MS, `keystroke p99 ${keyP99.toFixed(1)} ms`);
+    assert.ok(loopP99 < LIMIT_MS, `event-loop delay p99 ${loopP99.toFixed(1)} ms`);
   } finally {
     manager.shutdown();
     rmSync(base, { recursive: true, force: true });

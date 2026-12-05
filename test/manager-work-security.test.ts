@@ -8,7 +8,7 @@ import type { WorkerLink } from '../src/manager/hub/index.ts';
 import { OWNER } from '../src/manager/hub/index.ts';
 import { MAX_NOTES, MAX_TASKS } from '../src/manager/hub/tasks.ts';
 import { contextNotes, withContext } from '../src/manager/text/taskreports.ts';
-import { device, makeHub, session, sid, worker } from './manager-helpers.ts';
+import { device, makeHub, session, sid, until, worker } from './manager-helpers.ts';
 import { startServer } from './manager-server-helpers.ts';
 
 const DB = '/home/alex/projects/db';
@@ -153,7 +153,7 @@ test('a long first prompt typed into a Windows session waits while its screen as
   // Answered: the screen asks nothing any more, and the prompt goes, as the manager's.
   hub.workerMessage(link, { type: 'snapshot', sessionId: id, data: '> ' });
   hub.tick();
-  await new Promise(resolve => setTimeout(resolve, 20));
+  await until(() => sent.some(m => m.type === 'prompt'));
   const typed = sent.filter(m => m.type === 'prompt') as Extract<ManagerMessage, { type: 'prompt' }>[];
   assert.equal(typed.length, 1);
   assert.equal(typed[0]!.source, 'tool');

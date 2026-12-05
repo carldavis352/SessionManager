@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Outbox } from '../src/worker/outbox.ts';
+import { until } from './helpers.ts';
 
 function fakeSocket() {
   const sent: any[] = [];
@@ -32,7 +33,7 @@ test('output is held and joined while the socket is backed up, then sent once', 
   await wait(20);
   assert.equal(socket.sent.length, 1, 'still backed up');
   socket.bufferedAmount = 0;
-  await wait(20);
+  await until(() => box.holding === 0);
   assert.deepEqual(socket.sent.at(-1), { type: 'output', sessionId: 's1', data: 'ab', end: 2 });
   assert.equal(box.holding, 0);
   box.close();
@@ -45,7 +46,7 @@ test('too much held output is dropped for a fresh snapshot', async () => {
   socket.bufferedAmount = 50;
   for (let i = 0; i < 50; i++) box.send({ type: 'output', sessionId: 's1', data: 'x'.repeat(10), end: (i + 1) * 10 });
   socket.bufferedAmount = 0;
-  await wait(20);
+  await until(() => socket.sent.length > 0);
   assert.equal(asked, 1);
   assert.deepEqual(socket.sent, [{ type: 'snapshot', sessionId: 's1', data: 'screen of s1', end: 9_999 }]);
   box.close();
@@ -58,7 +59,7 @@ test('a snapshot replaces the output held before it', async () => {
   box.send({ type: 'output', sessionId: 's1', data: 'old', end: 3 });
   socket.bufferedAmount = 0;
   box.send({ type: 'snapshot', sessionId: 's1', data: 'fresh', end: 3 });
-  await wait(20);
+  await wait(20); // the held output is let go; nothing else may follow the snapshot
   assert.deepEqual(socket.sent, [{ type: 'snapshot', sessionId: 's1', data: 'fresh', end: 3 }]);
   box.close();
 });
@@ -73,7 +74,7 @@ test('a large reply waits while the link is backed up, and what follows waits be
   assert.equal(socket.sent.length, 0, 'nothing overtakes the waiting reply');
   assert.equal(box.waiting, 2);
   socket.bufferedAmount = 0;
-  await wait(20);
+  await until(() => socket.sent.length === 2);
   assert.deepEqual(socket.sent.map(m => m.type), ['reply', 'activity']);
   box.close();
 });

@@ -1,5 +1,5 @@
 // Sessions started outside the app are found, read-only, without blocking the worker.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { SessionInfo, WorkerMessage } from '../src/shared/protocol/index.ts';
 import { ExternalSessions } from '../src/worker/discovery/index.ts';
 import type { ProcessDetails, ProcessProbe } from '../src/worker/processes.ts';
+import { until } from './helpers.ts';
 
 const claudeId = '11111111-1111-4111-8111-111111111111';
 const grokId = '22222222-2222-4222-8222-222222222222';
@@ -101,6 +102,8 @@ test('a Claude session from its own registry is found exactly, with its busy/idl
 });
 
 test('activity is told in a small message at most every activityMs, not as the whole session', async () => {
+  // The clock is the test's own, so how long each poll takes on a busy machine cannot change what it asserts.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-04T10:00:00Z') });
   const f = setup({ activityMs: 60 });
   try {
     f.claudeRegistry(500);
@@ -115,7 +118,7 @@ test('activity is told in a small message at most every activityMs, not as the w
     }
     assert.equal(f.sent.filter(m => m.type === 'session').length, 0, 'activity alone never sends the whole session');
     assert.ok(f.sent.filter(m => m.type === 'activity').length <= 1);
-    await wait(80);
+    mock.timers.tick(80);
     appendFileSync(transcript, f.line('assistant', 'Done', 'a9'));
     await f.found.poll();
     const activity = f.sent.filter(m => m.type === 'activity') as any[];
@@ -123,7 +126,7 @@ test('activity is told in a small message at most every activityMs, not as the w
     assert.equal(activity.at(-1).sessionId, `ext-claude-${claudeId}`);
     assert.equal(activity.at(-1).busy, true);
     assert.ok(Date.parse(activity.at(-1).at) > 0);
-  } finally { f.cleanup(); }
+  } finally { mock.timers.reset(); f.cleanup(); }
 });
 
 test('after a reconnect only the messages the manager lacks are sent', async () => {
@@ -356,8 +359,7 @@ test('start waits before its first scan and its timers do not keep the process a
     });
     found.start();
     assert.deepEqual(found.list(), [], 'nothing at once');
-    await wait(120);
-    assert.equal(found.list().length, 1);
+    await until(() => found.list().length === 1);
     found.stop();
   } finally { f.cleanup(); }
 });

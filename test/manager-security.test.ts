@@ -9,7 +9,7 @@ import type { IncomingMessage } from 'node:http';
 import type { ManagerMessage, WorkerReply } from '../src/shared/protocol/index.ts';
 import { clientAddress } from '../src/manager/auth/hosts.ts';
 import type { WorkerLink } from '../src/manager/hub/index.ts';
-import { device, makeHub, session, sid, until, wait } from './manager-helpers.ts';
+import { device, makeHub, session, sid, SLACK, until, wait } from './manager-helpers.ts';
 import { signIn, socketPage, socketWorker, startServer } from './manager-server-helpers.ts';
 
 const MENU = ' Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No (esc)\r\n';
@@ -23,9 +23,9 @@ function raw(port: number, request: string): Promise<string> {
     const socket = connect(port, '127.0.0.1', () => socket.write(request));
     let got = '';
     socket.on('data', d => { got += String(d); });
-    socket.on('close', () => resolve(got));
+    socket.on('close', () => { clearTimeout(giveUp); resolve(got); });
     socket.on('error', () => resolve(got));
-    setTimeout(() => socket.destroy(), 1_000);
+    const giveUp = setTimeout(() => socket.destroy(), 10_000 * SLACK); // only when the server never answers
   });
 }
 
@@ -103,8 +103,7 @@ test('a tool\'s prompt queued while its device was away waits until its screen i
     close: () => {},
   };
   hub.workerMessage(link, { type: 'hello', device: device(), sessions: [session()] });
-  await wait(10);
-  assert.ok(sent.some(m => m.type === 'resend' && m.snapshot));
+  await until(() => sent.some(m => m.type === 'resend' && m.snapshot));
   hub.tick();
   assert.equal(sent.filter(m => m.type === 'prompt').length, 0);
   // Its screen asks for a key: still held.

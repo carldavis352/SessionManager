@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { until } from './helpers.ts';
 import type { WorkerMessage } from '../src/shared/protocol/index.ts';
 import { listFolders } from '../src/worker/files/folders.ts';
 import { approvedFolder, isLocalPath } from '../src/worker/files/roots.ts';
@@ -76,7 +77,7 @@ test('a file request names a folder the worker may write in, or nothing is saved
   try {
     handle({ type: 'file', requestId: 'r1', sessionId: 's-1', name: 'run.cmd', data: 'QQ==', kind: 'file', folder: join(f.home, 'Startup') });
     handle({ type: 'file', requestId: 'r2', sessionId: 's-1', name: 'a.png', data: 'QQ==', folder: join(f.root, 'app') });
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await until(() => sent.filter(m => m.type === 'reply').length === 2);
     const replies = sent.filter(m => m.type === 'reply') as any[];
     assert.match(replies.find(r => r.requestId === 'r1').error, /approved folder/);
     assert.equal(replies.find(r => r.requestId === 'r2').ok, true);
@@ -86,8 +87,9 @@ test('a file request names a folder the worker may write in, or nothing is saved
     for (const uploads of ['/', 'C:\\', f.home, join(f.home, 'Startup')]) {
       handle({ type: 'browse', requestId: `b-${uploads}`, uploads, hidden: true });
     }
-    await new Promise(resolve => setTimeout(resolve, 100));
-    for (const r of sent.filter(m => m.type === 'reply' && m.requestId.startsWith('b-')) as any[]) {
+    const browsed = () => sent.filter(m => m.type === 'reply' && m.requestId.startsWith('b-'));
+    await until(() => browsed().length === 4);
+    for (const r of browsed() as any[]) {
       assert.deepEqual(r.browse.entries.map((e: { path: string }) => e.path), [f.root, f.uploads], r.requestId);
     }
   } finally { f.cleanup(); }
@@ -115,7 +117,7 @@ test('a conversation named by path is read only when this worker reported it', a
     handle({ type: 'chat', requestId: 'c2', sessionId: 's-2', provider: 'claude', transcriptPath: other });
     handle({ type: 'subagents', requestId: 'c3', provider: 'claude', transcriptPath: other });
     handle({ type: 'subagents', requestId: 'c4', provider: 'claude', transcriptPath: mine });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await until(() => sent.filter(m => m.type === 'reply').length === 4);
     const replies = Object.fromEntries((sent.filter(m => m.type === 'reply') as any[]).map(r => [r.requestId, r]));
     assert.equal(replies.c1.chat[0].text, 'hello');
     assert.match(replies.c2.error, /not one this device has reported/);

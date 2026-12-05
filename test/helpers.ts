@@ -52,10 +52,28 @@ export const grokEdits = (...folders: string[]): string[] => folders.flatMap(f =
 // Codex is started without its question whether to update.
 export const CODEX_NO_UPDATE = ['-c', 'check_for_update_on_startup=false'];
 
-export async function until(check: () => boolean, timeoutMs = 3000): Promise<void> {
-  const start = Date.now();
-  while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error('Timed out waiting for condition');
-    await wait(10);
+/** SM_PERF_SLACK (CI sets 3) scales every time limit a test enforces; it never switches one off. */
+export const SLACK = Math.max(1, Number(process.env.SM_PERF_SLACK) || 1);
+
+/**
+ * Waits for what a test needs to have happened instead of for a guessed time. The deadline only
+ * matters when the thing never happens, so it is generous: a loaded machine is slow, not wrong.
+ */
+export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + Math.max(timeoutMs, 10_000) * SLACK;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error('Timed out waiting for condition');
+    await wait(5);
   }
+}
+
+/** The quickest of a few runs, in milliseconds: the time the work takes, not a busy machine's pauses. */
+export function fastest(run: () => void, tries = 3): number {
+  let best = Infinity;
+  for (let i = 0; i < tries; i++) {
+    const start = performance.now();
+    run();
+    best = Math.min(best, performance.now() - start);
+  }
+  return best;
 }
