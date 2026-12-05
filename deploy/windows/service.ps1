@@ -148,7 +148,7 @@ try {
       $command = Task-Command $loop
       # conhost --headless gives it a console with no window (a hidden PowerShell window is taken over
       # by Windows Terminal as a tab, and closing that tab would end it).
-      $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -Command `"$command`"" -WorkingDirectory $AppDir
+      $taskAction = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -Command `"$command`"" -WorkingDirectory $AppDir
       $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
       if ($DryRun) {
@@ -161,14 +161,14 @@ try {
       if ($Mode -eq 'task') {
         $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+        Register-ScheduledTask -TaskName $TaskName -Action $taskAction -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
         Start-ScheduledTask -TaskName $TaskName
         Say "'$TaskName' is registered and started; it starts when you sign in. Log: $log"
         break
       }
       # S4U: runs as the user whether or not they are signed in, with no stored password.
       $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType S4U -RunLevel Limited
-      Register-ScheduledTask -TaskName $TaskName -Action $action -Settings $settings -Principal $principal -Force | Out-Null
+      Register-ScheduledTask -TaskName $TaskName -Action $taskAction -Settings $settings -Principal $principal -Force | Out-Null
       # By default only whoever made a task may run it; the service runs as SYSTEM, so it may too.
       $scheduler = New-Object -ComObject Schedule.Service
       $scheduler.Connect()
