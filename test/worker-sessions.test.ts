@@ -134,7 +134,8 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     await wait(100);
     // Nothing reached its conversation: once more, and only once.
     await f.manager.prompt(s.id, 'go');
-    await wait(450);
+    await until(() => pty.written.length >= 3, 3_000);
+    await wait(250);
     assert.deepEqual(pty.written, ['go', '\r', '\r']);
     // Its screen asks for a key after the prompt went in: an Enter would answer it.
     await f.manager.prompt(s.id, 'next');

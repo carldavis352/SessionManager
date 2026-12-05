@@ -64,6 +64,12 @@ test('shortcuts and links are never saved as files', async () => {
   } finally { f.cleanup(); }
 });
 
+/** Waits (a few seconds at most, however busy the machine is) until each of these requests has its reply. */
+async function repliedTo(sent: WorkerMessage[], ids: string[]): Promise<void> {
+  const done = () => ids.every(id => sent.some(m => m.type === 'reply' && m.requestId === id));
+  for (let i = 0; i < 250 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 20));
+}
+
 test('a file request names a folder the worker may write in, or nothing is saved', async () => {
   const f = places();
   const sent: WorkerMessage[] = [];
@@ -76,7 +82,7 @@ test('a file request names a folder the worker may write in, or nothing is saved
   try {
     handle({ type: 'file', requestId: 'r1', sessionId: 's-1', name: 'run.cmd', data: 'QQ==', kind: 'file', folder: join(f.home, 'Startup') });
     handle({ type: 'file', requestId: 'r2', sessionId: 's-1', name: 'a.png', data: 'QQ==', folder: join(f.root, 'app') });
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await repliedTo(sent, ['r1', 'r2']);
     const replies = sent.filter(m => m.type === 'reply') as any[];
     assert.match(replies.find(r => r.requestId === 'r1').error, /approved folder/);
     assert.equal(replies.find(r => r.requestId === 'r2').ok, true);
@@ -86,7 +92,7 @@ test('a file request names a folder the worker may write in, or nothing is saved
     for (const uploads of ['/', 'C:\\', f.home, join(f.home, 'Startup')]) {
       handle({ type: 'browse', requestId: `b-${uploads}`, uploads, hidden: true });
     }
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await repliedTo(sent, ['/', 'C:\\', f.home, join(f.home, 'Startup')].map(u => `b-${u}`));
     for (const r of sent.filter(m => m.type === 'reply' && m.requestId.startsWith('b-')) as any[]) {
       assert.deepEqual(r.browse.entries.map((e: { path: string }) => e.path), [f.root, f.uploads], r.requestId);
     }
@@ -115,7 +121,7 @@ test('a conversation named by path is read only when this worker reported it', a
     handle({ type: 'chat', requestId: 'c2', sessionId: 's-2', provider: 'claude', transcriptPath: other });
     handle({ type: 'subagents', requestId: 'c3', provider: 'claude', transcriptPath: other });
     handle({ type: 'subagents', requestId: 'c4', provider: 'claude', transcriptPath: mine });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await repliedTo(sent, ['c1', 'c2', 'c3', 'c4']);
     const replies = Object.fromEntries((sent.filter(m => m.type === 'reply') as any[]).map(r => [r.requestId, r]));
     assert.equal(replies.c1.chat[0].text, 'hello');
     assert.match(replies.c2.error, /not one this device has reported/);
