@@ -123,3 +123,6 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
   .field-pair, .skills-layout { grid-template-columns: minmax(0, 1fr); }
   .skill-list { max-height: 30vh; }
 }
+.task-summary { flex-basis: 100%; border-top: 1px solid var(--border); padding-top: 6px; margin-top: 2px; }
+.task-summary .summary-text { font-size: 13px; max-height: 18em; overflow-y: auto; }
+.task-summary p { margin: 4px 0 0; }

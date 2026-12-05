@@ -1,7 +1,7 @@
 // A task: its title, what needs doing, its project and status, the repositories it needs (picked
 // from the devices' lists where the manager has them, or chosen with AI), the skills every session
-// for it gets, whether its session is kept working until it reports, its sessions (open, continue,
-// ask for the report, take off), and its notes. Run, Review, Archive and Delete act at once; the
+// for it gets, whether its session is kept working until it reports, its sessions (open, its
+// summary, continue, ask for the report, move to another device, take off), and its notes. Run, Review, Archive and Delete act at once; the
 // rest is saved with Save.
 import type { BoardTask, TaskStatus } from '../../../src/shared/protocol/index.ts';
 import { h, setText, show } from '../lib/dom.ts';
@@ -17,6 +17,8 @@ import { skillPicker } from '../ui/skillpick.ts';
 import { continuable, openContinue } from './continue.ts';
 import { TaskNotes } from './tasknotes.ts';
 import { reviewTask, runTasks } from '../views/work/run.ts';
+import { openMove } from './move.ts';
+import { forgetSummaries, onSummaries, summaryBlock, summaryButton } from './tasksummary.ts';
 
 /** The task in the dialog; a new one has no id yet. */
 let editing: (Partial<BoardTask> & { companyId: string }) | null = null;
@@ -83,6 +85,8 @@ const parts = lazy(() => {
   });
   return { dialog, title, description, project, state, repoChips, addRepo, aiRepos, reposHint, skills, keep, attention, made, sessions, notes, run, review, archive, remove };
 });
+
+onSummaries(() => { const task = saved(); if (task && parts().dialog.dialog.open) fill(task); });
 
 /** The task in the dialog, as the manager last sent it. */
 const saved = (): BoardTask | undefined => (editing?.id === undefined ? undefined : work.now.tasks.find(t => t.id === editing!.id));
@@ -170,9 +174,13 @@ function fill(task: BoardTask): void {
       usable ? button('Continue', 'Ask this session for more work on the task, or to review its work; its report is written on the task',
         () => openContinue(task, s.id, false, elsewhere, text => p.dialog.error(text))) : null,
       usable ? ask : null,
+      summaryButton(s.id),
+      !s.external?.background ? button('Move', 'Continue this work on another device, in another folder or with another AI',
+        () => { p.dialog.close(); openMove(s.id); }) : null,
       button('Take off', 'The session stays as it is; it is only no longer named on this task', () => {
         api('PATCH', path`/api/tasks/${task.id}`, { unlinkSession: s.id }).catch(e => p.dialog.error((e as Error).message));
-      }, 'subtle'));
+      }, 'subtle'),
+      summaryBlock(s.id));
   }));
   show(p.sessions, working.length > 0);
 }
@@ -209,6 +217,7 @@ export function openTask(task: BoardTask | null, at: { companyId: string; projec
   editing = task ? { ...task } : { companyId: at.companyId, projectId: at.projectId, status: 'todo' };
   repos = [...(task?.repos ?? [])];
   choosing = null;
+  forgetSummaries();
   p.dialog.heading.textContent = task ? `Task #${task.id}` : 'New task';
   p.title.value = task?.title ?? '';
   p.description.value = task?.description ?? '';
