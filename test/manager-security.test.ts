@@ -3,6 +3,7 @@
 // what AI apps may change, and the sign-in cookie.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import type { ManagerMessage, WorkerReply } from '../src/shared/protocol/index.ts';
@@ -12,6 +13,9 @@ import { device, makeHub, session, sid, until, wait } from './manager-helpers.ts
 import { signIn, socketPage, socketWorker, startServer } from './manager-server-helpers.ts';
 
 const MENU = ' Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No (esc)\r\n';
+
+/** A WebSocket handshake key (any 16 bytes, base64), made at run time. */
+const WS_KEY = randomBytes(16).toString('base64');
 
 /** Sends raw bytes over TCP and returns what came back (or '' when the server closed). */
 function raw(port: number, request: string): Promise<string> {
@@ -29,7 +33,7 @@ test('malformed addresses and frames are answered or dropped, never crash the ma
   const s = await startServer();
   try {
     const host = `Host: 127.0.0.1:${s.port}\r\n`;
-    assert.match(await raw(s.port, `GET //[ HTTP/1.1\r\n${host}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`), /^HTTP\/1\.1 400/);
+    assert.match(await raw(s.port, `GET //[ HTTP/1.1\r\n${host}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${WS_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n`), /^HTTP\/1\.1 400/);
     assert.match(await raw(s.port, `GET //[ HTTP/1.1\r\n${host}\r\n`), /^HTTP\/1\.1 400/);
     assert.match(await raw(s.port, `GET /api/sessions/%E0%A4%A/screen HTTP/1.1\r\n${host}Authorization: Bearer x\r\n\r\n`), /^HTTP\/1\.1 (400|401)/);
     assert.match(await raw(s.port, 'NOT HTTP AT ALL\r\n\r\n'), /^HTTP\/1\.1 400|^$/);
@@ -158,7 +162,7 @@ test('only names the manager answers to are served, and only pages from this ver
   const s = await startServer();
   try {
     assert.match(await raw(s.port, `GET /api/state HTTP/1.1\r\nHost: attacker.example:${s.port}\r\n\r\n`), /^HTTP\/1\.1 421/);
-    assert.match(await raw(s.port, `GET /ui HTTP/1.1\r\nHost: attacker.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`), /^HTTP\/1\.1 421/);
+    assert.match(await raw(s.port, `GET /ui HTTP/1.1\r\nHost: attacker.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${WS_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n`), /^HTTP\/1\.1 421/);
     assert.equal((await s.api('GET', '/api/state')).status, 200);
     const cookie = await signIn(s.base);
     // Names are compared without their port.
