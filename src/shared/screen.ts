@@ -32,6 +32,8 @@ export function plainScreen(output: string, lines = 40, tail = SCREEN_TAIL): str
 
 /** Lines erased and the cursor moved up over them, as a CLI redrawing its frame does ("\x1b[2K\x1b[1A" for each, then "\x1b[2K"). */
 const ERASED = /(?:\x1b\[2K\x1b\[1A)*\x1b\[2K/g;
+/** The most erasures followed in one read: as many as a screen's tail (SCREEN_TAIL) can hold. */
+const MAX_ERASES = 4096;
 
 /**
  * Output without what a CLI erased since: a CLI that redraws its frame (Claude Code, and others
@@ -40,17 +42,25 @@ const ERASED = /(?:\x1b\[2K\x1b\[1A)*\x1b\[2K/g;
  */
 export function dropErased(output: string): string {
   if (!output.includes('\x1b[2K')) return output;
-  let out = '';
+  // One pass over the lines, the last being the one the cursor is on; at most MAX_ERASES are followed.
+  const lines: string[] = [''];
+  const add = (text: string) => {
+    const parts = text.split('\n');
+    lines[lines.length - 1] += parts[0]!;
+    for (let i = 1; i < parts.length; i++) lines.push(parts[i]!);
+  };
   let last = 0;
+  let erases = 0;
   for (const m of output.matchAll(ERASED)) {
-    out += output.slice(last, m.index);
+    if (++erases > MAX_ERASES) break;
+    add(output.slice(last, m.index));
     const up = (m[0].length - 4) / 8;
-    const lines = out.split('\n');
-    out = lines.slice(0, Math.max(0, lines.length - up - 1)).join('\n');
-    if (out) out += '\n';
+    lines.length = Math.max(0, lines.length - up - 1);
+    lines.push('');
     last = m.index + m[0].length;
   }
-  return out + output.slice(last);
+  add(output.slice(last));
+  return lines.join('\n');
 }
 
 /**

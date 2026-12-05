@@ -95,3 +95,19 @@ test('a question a CLI erased when it redrew its frame no longer counts, however
   assert.equal(dropErased('no erasing here'), 'no erasing here');
   assert.equal(dropErased('progress 10%\r\x1b[2Kprogress 20%'), 'progress 20%', 'a line erased where it is');
 });
+
+test('reading a screen full of erased lines takes one pass, however many there are', () => {
+  const slack = Math.max(1, Number(process.env.SM_PERF_SLACK) || 1);
+  const flood = 'a\n\x1b[2K'.repeat(Math.ceil(SCREEN_TAIL / 6));
+  const ups = `${'line\r\n'.repeat(3000)}${'\x1b[2K\x1b[1A'.repeat(2000)}\x1b[2K`;
+  for (const output of [flood, ups, flood.repeat(4)]) {
+    plainScreen(output);
+    const start = performance.now();
+    for (let i = 0; i < 10; i++) plainScreen(output);
+    const each = (performance.now() - start) / 10;
+    // Twice the 250 ms loop's budget at most: a quadratic pass took about 130 ms here.
+    assert.ok(each < 10 * slack, `${each.toFixed(1)} ms per read`);
+  }
+  assert.equal(dropErased('a\nb\x1b[2K\x1b[1A\x1b[2Kc'), 'c');
+  assert.equal(dropErased('x\ny\nz\n\x1b[2K\x1b[1A\x1b[2Kq'), 'x\ny\nq');
+});
