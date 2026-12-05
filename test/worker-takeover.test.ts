@@ -27,13 +27,20 @@ function setup() {
     JSON.stringify({ pid: 500, sessionId: claudeId, cwd: project, startedAt: Date.now(), entrypoint: 'cli', status: 'idle' }));
   const names = new Map<number, string>([[500, 'claude.exe']]);
   const killed: number[] = [];
-  const probe: ProcessProbe = { names: async () => new Map(names), details: async () => new Map(), env: async () => undefined };
+  // When each process started: a PID reused by another process starts at another time.
+  const starts = new Map<number, string>([[500, '2026-12-04T09:00:00.000Z']]);
+  const probe: ProcessProbe = {
+    names: async () => new Map(names),
+    details: async pids => new Map(pids.map(p => [p, starts.has(p) ? { pid: p, name: names.get(p) ?? '', started: starts.get(p), ancestors: [] } : null])),
+    env: async () => undefined,
+    startTime: async pid => (names.has(pid) ? starts.get(pid) : undefined),
+  };
   const sent: WorkerMessage[] = [];
   const found = new ExternalSessions({
     deviceId: 'dev-1', home, roots: [root], scope: 'approved', probe, managed: () => [], emit: m => sent.push(m),
     kill: pid => { killed.push(pid); names.delete(pid); },
   });
-  return { base, project, names, killed, sent, found, id: `ext-claude-${claudeId}`, cleanup: () => rmSync(base, { recursive: true, force: true }) };
+  return { base, project, names, starts, killed, sent, found, id: `ext-claude-${claudeId}`, cleanup: () => rmSync(base, { recursive: true, force: true }) };
 }
 
 test('resume arguments for each CLI, with and without a first prompt', () => {
@@ -78,6 +85,16 @@ test('an ended session is handed over without closing anything; a reused PID is 
     await g.found.release(g.id, true);
     assert.deepEqual(g.killed, [], 'only a process that is still that CLI is ever ended');
   } finally { g.cleanup(); }
+
+  // The PID now belongs to another run of the same CLI, started later: nothing is ended.
+  const h = setup();
+  try {
+    await h.found.scan();
+    h.starts.set(500, '2026-12-04T11:30:00.000Z');
+    await assert.rejects(h.found.release(h.id, true), /could not be confirmed/);
+    assert.deepEqual(h.killed, []);
+    assert.ok(h.found.has(h.id), 'still listed, untouched');
+  } finally { h.cleanup(); }
 });
 
 test('an unknown session cannot be handed over', async () => {

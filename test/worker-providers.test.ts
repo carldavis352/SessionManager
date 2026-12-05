@@ -42,6 +42,8 @@ test('Codex and Grok may edit where they work, unless the account\'s own setting
       ['--allow', 'Edit(C:/work/example-project/**)', '--allow', 'Edit(/home/alex/work/api/**)', '--allow', 'Edit(C:/data/docs/s-1/**)', '--resume', 'abc']);
     // A folder that would read as more than one rule gets none.
     assert.deepEqual(await grok.canEdit!(home, [], ['/srv/a,b', '/srv/x) Bash(*', '/srv/ok']), ['--allow', 'Edit(/srv/ok/**)']);
+    // Nor one that would read as a wider pattern than the folder itself.
+    assert.deepEqual(await grok.canEdit!(home, [], ['/srv/*', '/srv/a?', '/srv/[ab]', '/srv/{a,b}', '/srv/x]', '/srv/ok']), ['--allow', 'Edit(/srv/ok/**)']);
     // Codex's own: at the top of its config.toml, or in the profile named there.
     mkdirSync(join(home, '.codex'));
     writeFileSync(join(home, '.codex', 'config.toml'), 'model = "gpt-6"\nsandbox_mode = \'danger-full-access\' # mine\nprofile = "work"\n\n[profiles.work]\napproval_policy = "never"\n');

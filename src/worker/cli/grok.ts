@@ -28,13 +28,13 @@ export function grokEnv(choice: ModelChoice, own = process.env.GROK_CONFIG): Rec
  * Grok asks before every edit unless told otherwise, and has no mode for edits alone. Each of the
  * session's folders gets an allow rule for edits under it, unless the account chose a mode itself
  * (`[ui] permission_mode` in its config.toml). A path that would read as more than one rule (with a
- * comma or parenthesis) gets none.
+ * comma or parenthesis) or as a wider pattern than itself (with * ? [ ] { }) gets none.
  */
 async function grokEdits(home: string, folders: string[]): Promise<string[]> {
   const ui = await tomlSettings(join(home, '.grok', 'config.toml'), 'ui');
   const own = ui.permission_mode;
   if (ui.yolo === 'true' || (own && own !== 'ask' && own !== 'default')) return [];
-  return folders.filter(f => !/[,()]/.test(f)).flatMap(f => ['--allow', `Edit(${f.replace(/\\/g, '/').replace(/\/+$/, '')}/**)`]);
+  return folders.filter(f => !/[,()*?[\]{}]/.test(f)).flatMap(f => ['--allow', `Edit(${f.replace(/\\/g, '/').replace(/\/+$/, '')}/**)`]);
 }
 
 export const grok: Provider = {

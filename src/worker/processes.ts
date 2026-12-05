@@ -29,7 +29,16 @@ export interface ProcessProbe {
    * (Linux). Used to find a Claude that was given its own config folder by another program.
    */
   env(pid: number, name: string): Promise<string | undefined>;
+  /**
+   * When a process started (ISO), asked now and never from a cache, so a PID reused by another
+   * process tells as a different time. undefined: gone or not known.
+   */
+  startTime(pid: number): Promise<string | undefined>;
 }
+
+/** Whether two start times are the same process's (they may be written with different precision). */
+export const sameStart = (a: string | undefined, b: string | undefined): boolean =>
+  !!a && !!b && Math.abs(Date.parse(a) - Date.parse(b)) <= 2_000;
 
 /** /proc/<pid>/environ is NUL-separated NAME=value entries. */
 export function parseEnviron(raw: string, name: string): string | undefined {
@@ -138,6 +147,15 @@ export function createWindowsProbe(options: WindowsProbeOptions = {}): ProcessPr
       return out;
     },
     env: async () => undefined,
+    // Asked now, outside the paced and cached look-ups: only before ending a process.
+    async startTime(pid) {
+      try {
+        const json = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Pids', String(pid)], 30_000);
+        return parseWindowsDetails(json).get(pid)?.started;
+      } catch {
+        return undefined;
+      }
+    },
   };
 }
 
@@ -197,6 +215,9 @@ const linuxProbe: ProcessProbe = {
     // Readable only for this user's own processes; anything else is simply unknown.
     try { return parseEnviron(await readFile(`/proc/${pid}/environ`, 'utf8'), name); } catch { return undefined; }
   },
+  async startTime(pid) {
+    return (await linuxProbe.details([pid])).get(pid)?.started;
+  },
 };
 
 // ---- macOS and others: names only ----------------------------------------------------
@@ -211,9 +232,21 @@ const psProbe: ProcessProbe = {
     return out;
   },
   async details(pids) {
-    return new Map(pids.map(pid => [pid, null]));
+    // Only when each started, which is what tells a reused PID apart.
+    return new Map(await Promise.all(pids.map(async pid => {
+      const started = await psProbe.startTime(pid);
+      return [pid, started ? { pid, name: '', started, ancestors: [] } : null] as const;
+    })));
   },
   env: async () => undefined,
+  async startTime(pid) {
+    try {
+      const when = Date.parse((await run('ps', ['-o', 'lstart=', '-p', String(pid)], 10_000)).trim());
+      return Number.isNaN(when) ? undefined : new Date(when).toISOString();
+    } catch {
+      return undefined;
+    }
+  },
 };
 
 export const systemProbe: ProcessProbe =

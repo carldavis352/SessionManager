@@ -1,7 +1,7 @@
 // Reading the process list, and pacing the slow Windows lookup.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWindowsProbe, parseEnviron, parseProcStat, parseTasklist, parseWindowsDetails } from '../src/worker/processes.ts';
+import { createWindowsProbe, parseEnviron, parseProcStat, parseTasklist, parseWindowsDetails, sameStart } from '../src/worker/processes.ts';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -62,4 +62,11 @@ test('a failed lookup counts its pids as unknown rather than asking again and ag
   assert.equal((await probe.details([5])).get(5), null);
   await probe.details([5]);
   assert.equal(runs, 1);
+});
+
+test('two start times are one process only when both are known and agree to the second', () => {
+  assert.equal(sameStart('2026-12-04T09:00:00.000Z', '2026-12-04T09:00:00.4+00:00'), true);
+  assert.equal(sameStart('2026-12-04T09:00:00.000Z', '2026-12-04T09:00:05.000Z'), false);
+  assert.equal(sameStart(undefined, '2026-12-04T09:00:00.000Z'), false);
+  assert.equal(sameStart('2026-12-04T09:00:00.000Z', undefined), false);
 });

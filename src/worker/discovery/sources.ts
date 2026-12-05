@@ -38,6 +38,8 @@ export interface Candidate {
   /** Finds its conversation, for a source that knows where to look but has not yet. */
   findTranscript?: () => Promise<string | undefined>;
   startedAt?: string;
+  /** When its process started, where the source looked it up already. */
+  processStarted?: string;
   name?: string;
   busy?: boolean;
   source?: string;
@@ -185,7 +187,7 @@ export async function codexCandidates(ctx: SourceContext, known: Map<number, Cli
     const id = safeConversationId(best?.id) ? best.id : undefined;
     return {
       key: processKey(pid, proc), provider: 'codex' as const, pid, providerSessionId: id, cwd: proc.cwd,
-      transcriptPath: best?.path, startedAt: proc.started, match: 'likely' as const,
+      transcriptPath: best?.path, startedAt: proc.started, processStarted: proc.started, match: 'likely' as const,
     };
   });
 }
@@ -203,7 +205,7 @@ export async function agyCandidates(ctx: SourceContext, known: Map<number, CliPr
     const busy = path ? agyBusy(path, agyMap()) : undefined;
     out.push({
       key: processKey(pid, proc), provider: 'agy', pid, providerSessionId: id, cwd: proc.cwd, transcriptPath: path,
-      startedAt: proc.started, ...(busy === undefined ? {} : { busy }), match: 'likely',
+      startedAt: proc.started, processStarted: proc.started, ...(busy === undefined ? {} : { busy }), match: 'likely',
     });
   }
   return out;

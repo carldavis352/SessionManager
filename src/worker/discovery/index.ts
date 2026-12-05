@@ -9,6 +9,7 @@ import type { Tail } from '../../shared/transcripts/index.ts';
 import { wholeChat } from '../chat.ts';
 import { providers as defaultProviders } from '../cli/index.ts';
 import type { Provider } from '../cli/index.ts';
+import { sameStart } from '../processes.ts';
 import type { ProcessProbe } from '../processes.ts';
 import { ChatLog, MAX_HISTORY } from '../sessions/chatlog.ts';
 import { CodexFiles } from './codexfiles.ts';
@@ -57,6 +58,8 @@ interface Found {
   activityAt: number;
   /** A poll in progress: polls of one conversation never overlap. */
   polling?: Promise<void>;
+  /** When its process started, as first seen: a PID is only ever ended while it still says the same. */
+  process?: { pid: number; started?: string };
 }
 
 /** What makes a found session worth sending again whole: everything but its last activity. */
@@ -151,9 +154,13 @@ export class ExternalSessions {
   private async end(f: Found): Promise<void> {
     const pid = f.info.pid;
     const isCli = cliProcess[f.info.provider];
-    const alive = async () => !!pid && isCli.test((await this.options.probe.names()).get(pid) ?? '');
-    // Only ever end a process that is still that CLI: a PID can be reused by something else.
-    if (!pid || !(await alive())) return;
+    const started = f.process?.pid === pid ? f.process?.started : undefined;
+    const named = async () => !!pid && isCli.test((await this.options.probe.names()).get(pid) ?? '');
+    // Only ever end a process that is still that CLI, started when the one found was: a PID can be
+    // reused by something else, even by another run of the same CLI.
+    const alive = async () => (await named()) && sameStart(started, await this.options.probe.startTime(pid!));
+    if (!pid || !(await named())) return;
+    if (!(await alive())) throw new Error('Its process could not be confirmed to be the session found, so nothing was closed. Close it in its own window first.');
     const kill = this.options.kill ?? ((p, signal) => { process.kill(p, signal); });
     kill(pid);
     for (let waited = 0; waited < 5_000; waited += 250) {
@@ -166,6 +173,13 @@ export class ExternalSessions {
       if (!(await alive())) return;
     }
     throw new Error('Could not close the session in its original window.');
+  }
+
+  /** Notes when a found session's process started, the first time it is known (the probe may pace itself). */
+  private async noteStart(f: Found, pid: number, known?: string): Promise<void> {
+    if (f.process?.pid === pid && f.process.started) return;
+    const started = known ?? (await this.options.probe.details([pid]).catch(() => undefined))?.get(pid)?.started ?? undefined;
+    f.process = { pid, ...(started ? { started } : {}) };
   }
 
   /** Looks for sessions; resolves when done. A scan already running is waited for, not repeated. */
@@ -226,6 +240,7 @@ export class ExternalSessions {
       const sameConversation = f.info.providerSessionId === c.providerSessionId;
       f.endedAt = undefined;
       Object.assign(f.info, { status: 'running', pid: c.pid, cwd: c.cwd ?? f.info.cwd, providerSessionId: c.providerSessionId });
+      await this.noteStart(f, c.pid, c.processStarted);
       delete f.info.exitCode;
       f.info.external = {
         match: c.match,

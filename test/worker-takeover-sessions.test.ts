@@ -26,7 +26,14 @@ function setup() {
     JSON.stringify({ pid: 500, sessionId: claudeId, cwd: project, startedAt: Date.now(), entrypoint: 'cli', status: 'idle' }));
   const names = new Map<number, string>([[500, 'claude.exe']]);
   const killed: number[] = [];
-  const probe: ProcessProbe = { names: async () => new Map(names), details: async () => new Map(), env: async () => undefined };
+  // When each process started: a PID reused by another process starts at another time.
+  const starts = new Map<number, string>([[500, '2026-12-04T09:00:00.000Z']]);
+  const probe: ProcessProbe = {
+    names: async () => new Map(names),
+    details: async pids => new Map(pids.map(p => [p, starts.has(p) ? { pid: p, name: names.get(p) ?? '', started: starts.get(p), ancestors: [] } : null])),
+    env: async () => undefined,
+    startTime: async pid => (names.has(pid) ? starts.get(pid) : undefined),
+  };
   const sent: WorkerMessage[] = [];
   const { spawn, ptys } = fakeSpawner();
   let stored: SessionInfo[] = [];

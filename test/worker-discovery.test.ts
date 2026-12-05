@@ -38,6 +38,7 @@ function setup(options: Setup = {}) {
     names: async () => new Map(names),
     details: async pids => { detailCalls.push(pids); return new Map(pids.map(p => [p, details.get(p) ?? null])); },
     env: async (pid, name) => (name === 'CLAUDE_CONFIG_DIR' ? configDirs.get(pid) : undefined),
+    startTime: async pid => details.get(pid)?.started,
   };
   const sent: WorkerMessage[] = [];
   const dataDir = join(home, '.session-manager');
@@ -350,7 +351,7 @@ test('start waits before its first scan and its timers do not keep the process a
     f.names.set(500, 'claude.exe');
     const found = new ExternalSessions({
       deviceId: 'dev-1', home: f.home, roots: [f.root], scope: 'approved', managed: () => [], emit: m => f.sent.push(m),
-      probe: { names: async () => new Map(f.names), details: async () => new Map(), env: async () => undefined },
+      probe: { names: async () => new Map(f.names), details: async () => new Map(), env: async () => undefined, startTime: async () => undefined },
       firstScanMs: 30, scanMs: 1_000, pollMs: 1_000,
     });
     found.start();
