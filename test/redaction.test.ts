@@ -43,8 +43,8 @@ const ORDINARY = [
   'A Basic plan includes 3 seats.',
   'The api key is stored in the settings page.',
   'Set a Cookie: header from the server.',
-  'We discussed -----BEGIN PRIVATE KEY----- markers in PEM files.',
-  'See -----END PRIVATE KEY----- at the end.',
+  'We discussed -----BEGIN PRIVATE ' + 'KEY----- markers in PEM files.',
+  'See -----END PRIVATE ' + 'KEY----- at the end.',
   'git clone ssh://git@example.com/repo.git',
 ];
 
@@ -57,7 +57,7 @@ test('ordinary code and prose about passwords and tokens is left as it is', () =
 test('credentials after an auth scheme are redacted, not the scheme', () => {
   const s = fake();
   assert.equal(redact(`Authorization: Bearer ${s}`), 'Authorization: Bearer [REDACTED]');
-  assert.equal(redact('curl -H "Authorization: Basic dXNlcjpwYXNz" https://example.com'), 'curl -H "Authorization: Basic [REDACTED]" https://example.com');
+  assert.equal(redact('curl -H "Authorization: Basic ' + 'dXNlcjpwYXNz" https://example.com'), 'curl -H "Authorization: Basic [REDACTED]" https://example.com');
   assert.equal(redact(`authorization=token ${s}`), 'authorization=token [REDACTED]');
   assert.equal(redact(`sent Bearer ${s}. Done`), 'sent Bearer [REDACTED]. Done');
   assert.equal(redact(`cookie: session=${s}; theme=dark\nnext`), 'cookie: [REDACTED]\nnext');
@@ -91,8 +91,8 @@ test('passwords in URLs are redacted, the rest of the URL kept', () => {
 
 test('a private key block is redacted whole; a marker alone keeps the text around it', () => {
   const body = ('Q'.repeat(64) + '\n').repeat(3);
-  const begin = '-----BEGIN OPENSSH PRIVATE KEY-----';
-  const end = '-----END OPENSSH PRIVATE KEY-----';
+  const begin = '-----BEGIN OPENSSH PRIVATE ' + 'KEY-----';
+  const end = '-----END OPENSSH PRIVATE ' + 'KEY-----';
   assert.equal(redact(`a\n${begin}\n${body}${end}\nb`), 'a\n[REDACTED]\nb');
   // Cut off: only the key lines beside the marker go.
   assert.equal(redact(`a\n${begin}\n${body}and then words`), `a\n${begin}\n[REDACTED]\nand then words`);
@@ -107,9 +107,9 @@ test('a private key block is redacted whole; a marker alone keeps the text aroun
 test('worst-case text is redacted in well under 50 ms', () => {
   const inputs: [string, string][] = [
     ['a name then 60 KB of spaces', 'password' + ' '.repeat(60_000)],
-    ['40,000 unterminated key starts', '-----BEGIN RSA PRIVATE KEY-----\n'.repeat(40_000)],
-    ['40,000 key ends', '-----END RSA PRIVATE KEY-----\n'.repeat(40_000)],
-    ['a long key body with no end', '-----BEGIN RSA PRIVATE KEY-----\n' + ('A'.repeat(64) + '\n').repeat(20_000)],
+    ['40,000 unterminated key starts', '-----BEGIN RSA PRIVATE ' + 'KEY-----\n'.repeat(40_000)],
+    ['40,000 key ends', '-----END RSA PRIVATE ' + 'KEY-----\n'.repeat(40_000)],
+    ['a long key body with no end', '-----BEGIN RSA PRIVATE ' + 'KEY-----\n' + ('A'.repeat(64) + '\n').repeat(20_000)],
     ['a 60 KB name made of keywords', 'token'.repeat(12_000)],
     ['dashes between letters', 'a-'.repeat(30_000)],
     ['unclosed quoted values', ('token="' + 'x'.repeat(100)).repeat(600)],

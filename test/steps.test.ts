@@ -104,8 +104,8 @@ test('each tool gets a line of its own', () => {
   assert.equal(describeCall('Task', { description: 'Find the tests' }).kind, 'agent');
   assert.equal(describeCall('Write', { file_path: '/a/b.txt', content: 'one\ntwo' }).added, 2);
   assert.equal(describeCall('ToolSearch', { query: 'select:Read' }).title, 'Loaded tools');
-  assert.match(describeCall('Bash', { command: 'curl -H "Authorization: Bearer sk-abcdef123456"' }).input!, /\[REDACTED\]/);
-  assert.doesNotMatch(describeCall('Bash', { command: 'curl -H "Authorization: Bearer sk-abcdef123456"' }).input!, /sk-abcdef/);
+  assert.match(describeCall('Bash', { command: 'curl -H "Authorization: Bearer ' + 'sk-abcdef123456"' }).input!, /\[REDACTED\]/);
+  assert.doesNotMatch(describeCall('Bash', { command: 'curl -H "Authorization: Bearer ' + 'sk-abcdef123456"' }).input!, /sk-abcdef/);
   assert.match(shorten('x'.repeat(5000), 1000), /^x{600}\n… 4,000 characters left out …\nx{400}$/);
 });
 

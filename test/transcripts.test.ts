@@ -70,8 +70,8 @@ test('redaction also covers assignments, more token kinds and private keys', () 
   assert.equal(redact('password=hunter22 next'), 'password=[REDACTED] next');
   assert.equal(redact('{"api_key": "abc12345", "x": 1}'), '{"api_key": "[REDACTED]", "x": 1}');
   assert.equal(redact('token ghp_abcdefABCDEF1234 and xoxb-123-456-abc'), 'token [REDACTED] and [REDACTED]');
-  assert.equal(redact('AKIAABCDEFGHIJKLMNOP'), '[REDACTED]');
-  assert.equal(redact('a\n-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----\nb'), 'a\n[REDACTED]\nb');
+  assert.equal(redact('AKIA' + 'ABCDEFGHIJKLMNOP'), '[REDACTED]');
+  assert.equal(redact('a\n-----BEGIN RSA PRIVATE ' + 'KEY-----\nMIIB\n-----END RSA PRIVATE ' + 'KEY-----\nb'), 'a\n[REDACTED]\nb');
   assert.equal(redact('bell\x07 tab\tkept'), 'bell tab\tkept');
 });
 

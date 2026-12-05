@@ -1,0 +1,7 @@
+# Fake credentials used as samples in the redaction tests (test values, not real secrets).
+# The tests now assemble such values at runtime; these entries cover the earlier commits.
+e0e2ee59c8aa51d664671d7fa942fd1f7c20416e:test/redaction.test.ts:private-key:52
+db4ada45d5380407c5d3c2897e73a20f61f16664:test/steps.test.ts:curl-auth-header:107
+db4ada45d5380407c5d3c2897e73a20f61f16664:test/steps.test.ts:curl-auth-header:108
+db4ada45d5380407c5d3c2897e73a20f61f16664:test/transcripts.test.ts:aws-access-token:73
+819dc3a79d9154dbe37444dfa5e77308df991613:test/redaction.test.ts:curl-auth-header:60
