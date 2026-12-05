@@ -4,8 +4,11 @@
 ;
 ; Components: the worker (this computer runs AI sessions), the manager (the dashboard), and the
 ; `session-manager` command on PATH (for giving AI apps the session tools). After copying, the
-; worker joins with a pairing code, or the manager is set up, in a window that shows what happens,
-; and either is started as a scheduled task (at sign-in) or a service (at boot).
+; worker joins, or the manager is set up, in a window that shows what happens (it asks for the
+; pairing code itself, so the code is never on a command line or in the setup log), and either is
+; started as a scheduled task (at sign-in) or a service (at boot).
+; It always installs into Program Files: the folder is put on the machine's PATH and run by a
+; service, so it must not be one an ordinary account can change.
 ; Uninstalling stops and removes them and the app; settings and data are kept unless asked.
 
 #ifndef AppVersion
@@ -28,6 +31,8 @@ AppVersion={#AppVersion}
 AppVerName=Session Manager {#AppVersion}
 AppPublisher=Session Manager contributors
 DefaultDirName={autopf}\Session Manager
+DisableDirPage=yes
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename=session-manager-setup-{#AppVersion}
@@ -57,6 +62,10 @@ Name: "tools"; Description: "Session tools for AI apps (the session-manager comm
 [Tasks]
 Name: "atboot"; Description: "Start at boot, before anyone signs in (a small Windows service); otherwise when you sign in"
 
+[Dirs]
+; Administrators and the system may change it; everyone else may only read and run it.
+Name: "{app}"; Permissions: admins-full system-full users-readexec
+
 [InstallDelete]
 ; What an older version left behind: replaced whole, so no stale file is ever loaded.
 Type: filesandordirs; Name: "{app}\app"
@@ -72,8 +81,8 @@ Source: "{#StageDir}\setup-steps.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Components: tools; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
-Filename: "powershell.exe"; Parameters: "{code:WorkerSteps}"; Components: worker; Flags: runasoriginaluser waituntilterminated; StatusMsg: "Joining this computer to your manager..."
-Filename: "powershell.exe"; Parameters: "{code:ManagerSteps}"; Components: manager; Flags: runasoriginaluser waituntilterminated; StatusMsg: "Setting up the manager..."
+Filename: "powershell.exe"; Parameters: "{code:WorkerSteps}"; Components: worker; Flags: runasoriginaluser waituntilterminated dontlogparameters; StatusMsg: "Joining this computer to your manager..."
+Filename: "powershell.exe"; Parameters: "{code:ManagerSteps}"; Components: manager; Flags: runasoriginaluser waituntilterminated dontlogparameters; StatusMsg: "Setting up the manager..."
 
 [UninstallRun]
 Filename: "{app}\node\node.exe"; Parameters: """{app}\app\src\cli\main.ts"" service uninstall --role worker"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveWorker"; Components: worker
@@ -83,6 +92,9 @@ Filename: "{app}\node\node.exe"; Parameters: """{app}\app\src\cli\main.ts"" serv
 FinishedLabel=Session Manager is installed.%n%nCheck this computer any time with: session-manager doctor%nGive an AI app the session tools with: session-manager mcp install <app>
 
 [Code]
+const
+  ProfileKey = 'Software\Session Manager';
+
 var
   WorkerPage: TInputQueryWizardPage;
   ManagerPage: TInputQueryWizardPage;
@@ -90,10 +102,9 @@ var
 procedure InitializeWizard;
 begin
   WorkerPage := CreateInputQueryPage(wpSelectTasks, 'Join your manager',
-    'Which manager, and the pairing code it gave you.',
+    'Which manager to join. A window asks for the pairing code after copying.',
     'Make a code in the dashboard (Access, Computers, Add a computer), or on the manager''s computer with: session-manager manager pair');
-  WorkerPage.Add('Manager address, as the dashboard is opened (like http://manager.example.ts.net:7400):', False);
-  WorkerPage.Add('Pairing code (like ABCD-EFGH-JKMN-PQRS). Leave it empty when updating, to keep this computer joined as it is:', False);
+  WorkerPage.Add('Manager address, as the dashboard is opened (like https://manager.example.ts.net:7443):', False);
   WorkerPage.Add('Folders AI sessions may run in, comma-separated (empty: your github folder, or you are asked):', False);
   ManagerPage := CreateInputQueryPage(WorkerPage.ID, 'Manager',
     'The port the dashboard listens on.',
@@ -122,40 +133,22 @@ begin
     end;
 end;
 
-function CodeOf(const Text: String): String;
-begin
-  Result := Uppercase(Trim(Text));
-  StringChangeEx(Result, '-', '', True);
-  StringChangeEx(Result, ' ', '', True);
-end;
-
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
-  Url, Code: String;
+  Url: String;
   Port: Integer;
 begin
   Result := True;
   if CurPageID = WorkerPage.ID then
   begin
     Url := Trim(WorkerPage.Values[0]);
-    Code := CodeOf(WorkerPage.Values[1]);
-    if (Code <> '') and (Length(Code) <> 16) then
-    begin
-      MsgBox('A pairing code is 16 letters and digits, like ABCD-EFGH-JKMN-PQRS.', mbError, MB_OK);
-      Result := False;
-    end
-    else if (Code <> '') and not SafeText(Code, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ') then
-    begin
-      MsgBox('A pairing code has only letters and digits.', mbError, MB_OK);
-      Result := False;
-    end
-    else if (Code <> '') and (((Pos('http://', Lowercase(Url)) <> 1) and (Pos('https://', Lowercase(Url)) <> 1))
-      or not SafeText(Url, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/-_[]%')) then
+    if ((Pos('http://', Lowercase(Url)) <> 1) and (Pos('https://', Lowercase(Url)) <> 1))
+      or not SafeText(Url, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/-_[]%') then
     begin
       MsgBox('Give the manager''s address as the dashboard is opened, starting with http:// or https://.', mbError, MB_OK);
       Result := False;
     end
-    else if Pos('"', WorkerPage.Values[2]) > 0 then
+    else if Pos('"', WorkerPage.Values[1]) > 0 then
     begin
       MsgBox('A folder cannot have a " in it.', mbError, MB_OK);
       Result := False;
@@ -184,11 +177,9 @@ end;
 
 function WorkerSteps(Param: String): String;
 begin
-  Result := StepsScript + ' -Role worker -Mode ' + Mode;
-  if CodeOf(WorkerPage.Values[1]) <> '' then
-    Result := Result + ' -Url "' + Trim(WorkerPage.Values[0]) + '" -Code "' + CodeOf(WorkerPage.Values[1]) + '"';
-  if Trim(WorkerPage.Values[2]) <> '' then
-    Result := Result + ' -Roots "' + Trim(WorkerPage.Values[2]) + '"';
+  Result := StepsScript + ' -Role worker -Mode ' + Mode + ' -Url "' + Trim(WorkerPage.Values[0]) + '"';
+  if Trim(WorkerPage.Values[1]) <> '' then
+    Result := Result + ' -Roots "' + Trim(WorkerPage.Values[1]) + '"';
 end;
 
 function ManagerSteps(Param: String): String;
@@ -224,6 +215,35 @@ begin
   end;
 end;
 
+{ Setup runs as an administrator, who may not be the person installing. That person's own profile
+  (where their settings go) is found by having them mark their registry hive with a random value,
+  then finding the hive with that mark; it is kept where only administrators can change it, for
+  the uninstaller. }
+procedure RememberProfile;
+var
+  Nonce, Mark, Profile: String;
+  Sids: TArrayOfString;
+  I, Code: Integer;
+begin
+  Nonce := GetSHA1OfString(GetDateTimeString('yyyymmddhhnnsszzz', #0, #0) + IntToStr(Random(2147483647)) + ExpandConstant('{tmp}'));
+  if not ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c reg add "HKCU\Software\Session Manager\Setup" /v Marker /d ' + Nonce +
+    ' /f >nul && reg add "HKCU\Software\Session Manager\Setup" /v Profile /d "%USERPROFILE%" /f >nul', '', SW_HIDE, ewWaitUntilTerminated, Code) then exit;
+  if not RegGetSubkeyNames(HKEY_USERS, '', Sids) then exit;
+  for I := 0 to GetArrayLength(Sids) - 1 do
+    if RegQueryStringValue(HKEY_USERS, Sids[I] + '\Software\Session Manager\Setup', 'Marker', Mark) and (Mark = Nonce) then
+    begin
+      if RegQueryStringValue(HKEY_USERS, Sids[I] + '\Software\Session Manager\Setup', 'Profile', Profile)
+        and DirExists(Profile) and (Pos('..', Profile) = 0) then
+        RegWriteStringValue(HKLM, ProfileKey, 'Profile', Profile);
+      RegDeleteKeyIncludingSubkeys(HKEY_USERS, Sids[I] + '\Software\Session Manager\Setup');
+    end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then RememberProfile;
+end;
+
 procedure RemovePath(Dir: String);
 var
   Path: String;
@@ -238,13 +258,17 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Data: String;
+  Profile, Data: String;
 begin
   if CurUninstallStep <> usPostUninstall then exit;
   RemovePath(ExpandConstant('{app}'));
-  Data := ExpandConstant('{%USERPROFILE}\.session-manager');
-  if DirExists(Data) and not UninstallSilent then
-    if MsgBox('Also delete your Session Manager settings and data (' + Data + ')? This computer would have to join again.',
-      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      DelTree(Data, True, True, True);
+  if not RegQueryStringValue(HKLM, ProfileKey, 'Profile', Profile) then Profile := ExpandConstant('{%USERPROFILE}');
+  RegDeleteKeyIncludingSubkeys(HKLM, ProfileKey);
+  Data := Profile + '\.session-manager';
+  if UninstallSilent or not DirExists(Data) then exit;
+  if MsgBox('Also delete your Session Manager settings and data (' + Data + '), including this computer''s token? It would have to join again.',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    DelTree(Data, True, True, True);
+  MsgBox('This computer''s token still works until you take it back: in the dashboard, open Access, Computers, and choose Take back next to it.',
+    mbInformation, MB_OK);
 end;

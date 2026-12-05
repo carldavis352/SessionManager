@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { Tools } from '../scripts/build-installer.ts';
 import { build, checkIss, readPin, versionInfo, versionOf } from '../scripts/build-installer.ts';
@@ -129,4 +131,24 @@ test('no built dashboard, or a .iss that asks for what is not staged, stops the 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('install.sh refuses a pairing code on its command line, before doing anything', { skip: process.platform === 'win32' && 'bash on Windows may be another one' }, () => {
+  const run = spawnSync('bash', [fileURLToPath(new URL('deploy/install.sh', REPO)), 'worker', 'http://100.64.0.10:7400', 'ABCD-EFGH-JKMN-PQRS'], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /off the command line/);
+});
+
+test('the installer never logs or passes the code, and installs only into Program Files', () => {
+  const iss = readFileSync(new URL('installer/session-manager.iss', REPO), 'utf8');
+  assert.match(iss, /^DisableDirPage=yes\r?$/m);
+  assert.match(iss, /^DefaultDirName=\{autopf\}\\Session Manager\r?$/m);
+  assert.match(iss, /Name: "\{app\}"; Permissions: admins-full system-full users-readexec/);
+  for (const line of iss.split('\n').filter(l => l.startsWith('Filename: "powershell.exe"'))) assert.match(line, /dontlogparameters/);
+  assert.ok(!/-Code\b/.test(iss), 'no code parameter');
+  const steps = readFileSync(new URL('installer/setup-steps.ps1', REPO), 'utf8');
+  assert.ok(!/\$Code\b/.test(steps));
+  const install = readFileSync(new URL('deploy/install.sh', REPO), 'utf8');
+  assert.match(install, /npm ci --omit=dev --ignore-scripts/);
+  assert.match(install, /SHA256SUMS/);
 });
