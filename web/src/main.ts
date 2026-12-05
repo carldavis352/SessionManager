@@ -32,6 +32,8 @@ import { openModels } from './dialogs/models.ts';
 import { openClis } from './dialogs/clis.ts';
 import { artifactsView } from './views/artifacts.ts';
 import { explorerView } from './views/explorer.ts';
+import { reposView } from './views/repos/index.ts';
+import { sessionFilesChanged } from './ui/filespanel.ts';
 import { api, path } from './lib/api.ts';
 
 // ---- Replies seen in this browser ----
@@ -118,9 +120,11 @@ function showView(view: View, step = true, params = new URLSearchParams()): void
   }
   if (was === 'artifacts' && view !== 'artifacts') artifactsView.hide();
   if (was === 'explorer' && view !== 'explorer') explorerView.hide();
+  if (was === 'repos' && view !== 'repos') reposView.hide();
   if (view === 'artifacts') artifactsView.show(params);
   if (view === 'explorer') explorerView.show(params);
-  if (view === 'repos' || view === 'work') showSoonView(view);
+  if (view === 'repos') reposView.show(params, address);
+  if (view === 'work') showSoonView(view);
   if (view === 'sessions') fitSoon();
   renderSide();
   save('view', view);
@@ -142,14 +146,14 @@ function renderSide(): void {
 function currentAddress(): string {
   if (app.view === 'artifacts') return artifactsView.address();
   if (app.view === 'explorer') return explorerView.address();
-  if (app.view === 'repos') return '/repos';
+  if (app.view === 'repos') return reposView.address();
   if (app.view === 'work') return '/companies';
   return sessionsAddress(tabFor(app.selected));
 }
 
 function currentTitle(): string {
   const what = app.view === 'artifacts' ? artifactsView.title() : app.view === 'explorer' ? explorerView.title()
-    : app.view === 'repos' ? 'Repos' : app.view === 'work' ? 'Companies' : sessionTitle();
+    : app.view === 'repos' ? reposView.title() : app.view === 'work' ? 'Companies' : sessionTitle();
   return pageTitle(needingYou().length, what);
 }
 
@@ -160,8 +164,10 @@ function goTo(first = false): void {
   const place = parsePlace(location.pathname, location.search);
   if (first && location.pathname === '/') {
     const last = load('view');
-    if (last === 'artifacts' || last === 'explorer') return showView(last, false);
+    if (last === 'artifacts' || last === 'explorer' || last === 'repos') return showView(last, false);
   }
+  // Back or Forward within Repos: to the copy and file the address names (or the list).
+  if (place.view === 'repos' && app.view === 'repos' && !first) return void reposView.goTo(place.params);
   if (place.view !== 'sessions') return showView(place.view, false, place.params);
   showView('sessions', false);
   if (place.session) openSession(place.session, false, place.tab);
@@ -186,6 +192,8 @@ onChange(changed => {
   const listChanged = changed.all || changed.sessions.size > 0 || changed.removed.size > 0
     || ['devices', 'groups', 'pinned', 'queued', 'selected', 'storage', 'clock'].some(p => parts.has(p));
   if (listChanged) renderList();
+  if (changed.all || parts.has('devices')) reposView.devicesChanged();
+  if (changed.all || parts.has('selected') || (s && changed.sessions.has(s.id))) sessionFilesChanged();
   show($('session'), !!s);
   show($('empty'), !s);
   if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models', 'clock'].some(p => parts.has(p)))) {
@@ -270,6 +278,7 @@ $('access-open').addEventListener('click', openAccess);
 Object.assign(nav, {
   openSession: (id: string) => openSession(id),
   closeSession: () => closeSession(),
+  openRepos: (params: URLSearchParams) => showView('repos', true, params),
   openExplorer: (deviceId: string, at?: string) => showView('explorer', true, new URLSearchParams({ device: deviceId, ...(at ? { path: at } : {}) })),
   addressChanged: (step = false) => address(step),
   notice: (text: string) => showNotice(text),
@@ -293,6 +302,7 @@ startSocket({
   snapshot: m => writeSnapshot(m.data, m.cols, m.rows),
   messages: m => chat.take(m.messages, m.replace),
   steps: m => chat.takeSteps(m.steps, m.replace),
+  repos: m => reposView.message(m),
 });
 goTo(true);
 renderTopbar();

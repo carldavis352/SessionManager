@@ -11,6 +11,8 @@ export interface SessionStream {
   snapshot(message: Extract<DashboardMessage, { type: 'snapshot' }>): void;
   messages(message: Extract<DashboardMessage, { type: 'messages' }>): void;
   steps(message: Extract<DashboardMessage, { type: 'steps' }>): void;
+  /** Repos: a file changed on a device, its repositories changed, or the companies did. */
+  repos?(message: Extract<DashboardMessage, { type: 'fileChanged' | 'reposChanged' | 'work' }>): void;
 }
 
 /** The close code the manager uses when the page's sign-in is taken back. */
@@ -34,7 +36,8 @@ function handle(message: DashboardMessage): void {
     case 'snapshot': if (message.sessionId === app.selected) stream?.snapshot(message); return;
     case 'messages': if (message.sessionId === app.selected) stream?.messages(message); return;
     case 'steps': if (message.sessionId === app.selected) stream?.steps(message); return;
-    // Companies and tasks, repositories and summaries come in later versions of the page.
+    case 'fileChanged': case 'reposChanged': case 'work': return stream?.repos?.(message);
+    // Summaries come in a later version of the page.
     default: return;
   }
 }

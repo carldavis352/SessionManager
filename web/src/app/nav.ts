@@ -9,6 +9,8 @@ export const nav = {
   closeSession: (): void => {},
   /** Opens the Explorer on a device, in a folder. */
   openExplorer: (_deviceId: string, _path?: string): void => {},
+  /** Opens Repos at an address's parts (a copy, and a file or change in it). */
+  openRepos: (_params: URLSearchParams): void => {},
   /** The place shown changed: with `step`, as a new step in the browser's history. */
   addressChanged: (_step = false): void => {},
   /** Puts a path in the open session's input line or prompt box; says which, or undefined with no session open. */
