@@ -1,7 +1,7 @@
 // Sessions: start, prompt, stop, resume, restart, take over, move, fork, remove, arrange, skills
 // and the session tools.
 import type { ProviderName, StartRequest } from '../../../shared/protocol/index.ts';
-import { isTerminal } from '../../../shared/protocol/index.ts';
+import { isTerminal, isTmuxName } from '../../../shared/protocol/index.ts';
 import { HubError } from '../../hub/errors.ts';
 import type { Grant } from '../../auth/tokens.ts';
 import type { Hub } from '../../hub/index.ts';
@@ -20,7 +20,7 @@ function startRequest(body: Record<string, unknown>): StartRequest {
     provider, cwd: typeof body.cwd === 'string' ? body.cwd : '', dirs: opt(body.dirs) as string[] | undefined,
     prompt: typeof body.prompt === 'string' && body.prompt ? body.prompt : undefined,
     // For a terminal: the tmux session to attach to, or the name for a new one.
-    resume: provider === 'tmux' && typeof body.terminal === 'string' && /^[\w.-]{1,64}$/.test(body.terminal) ? body.terminal : undefined,
+    resume: provider === 'tmux' && isTmuxName(body.terminal) ? body.terminal : undefined,
     ...(cols && rows ? { cols: Math.min(Math.max(cols, 2), 500), rows: Math.min(Math.max(rows, 2), 200) } : {}),
     model: opt(body.model) as string | undefined, effort: opt(body.effort) as string | undefined,
     startedBy: '',

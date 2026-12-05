@@ -2,14 +2,11 @@
 // its repositories, and its CLIs' health. Each is asked of its worker, which keeps to its approved
 // folders; the manager checks the device can answer before asking.
 import type { BrowseListing, FolderListing, PublishedVersions, RepoInfo, TailnetDevice, TmuxSession } from '../../shared/protocol/index.ts';
-import { isTerminal } from '../../shared/protocol/index.ts';
+import { isTerminal, isTmuxName } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
 import type { StateParts } from './state.ts';
 import type { Uploads } from './uploads.ts';
-
-/** tmux session names the app uses: plain words, never options or paths. */
-export const TERMINAL_NAME = /^[\w.-]{1,64}$/;
 
 export class Devices {
   private ctx: HubContext;
@@ -75,7 +72,7 @@ export class Devices {
   /** Ends a tmux session on a device, with whatever runs in it, and takes the app's terminals on it off the page. */
   async endTerminal(deviceId: string, name: string): Promise<void> {
     const device = this.ctx.onlineDevice(deviceId);
-    if (!TERMINAL_NAME.test(name)) throw new HubError('That is not a terminal\'s name');
+    if (!isTmuxName(name)) throw new HubError('That is not a terminal\'s name');
     if (!device.clis.some(c => c.provider === 'tmux')) throw new HubError(`Terminals are not switched on for ${device.name}.`, 409);
     const open = [...this.ctx.sessions.values()].filter(s => s.deviceId === deviceId && s.provider === 'tmux' && s.providerSessionId === name);
     await this.ctx.ask(deviceId, { type: 'endTerminal', name }).catch(e => {

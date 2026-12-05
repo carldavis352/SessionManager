@@ -75,6 +75,10 @@ test('a prompt says whether the owner typed it; a tool\'s may not start a shell 
     assert.equal((await s.api('POST', `/api/sessions/${sid(1)}/prompt`, { text: 'from the API' })).status, 200);
     const prompts = w.received.filter(m => m.type === 'prompt') as { text: string; source?: string }[];
     assert.deepEqual(prompts.map(p => [p.text, p.source]), [['from the page', 'owner'], ['from an app', 'tool'], ['from the API', 'tool']]);
+    await s.api('POST', '/api/sessions', { deviceId: 'dev-1', provider: 'claude', cwd: '/home/alex/projects/app', prompt: 'hi' }, false, owner);
+    await s.api('POST', '/api/sessions', { deviceId: 'dev-1', provider: 'claude', cwd: '/home/alex/projects/app', prompt: 'hi' }, ai);
+    const starts = w.received.filter(m => m.type === 'start') as { source?: string }[];
+    assert.deepEqual(starts.map(m => m.source), ['owner', 'tool']);
     for (const token of [ai, tools]) {
       const res = await s.api('POST', `/api/sessions/${sid(1)}/prompt`, { text: '  !rm -rf ~' }, token);
       assert.equal(res.status, 403);

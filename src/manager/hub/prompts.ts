@@ -4,7 +4,7 @@
 // wait until the owner has answered, then go one at a time in the order they came.
 import { randomUUID } from 'node:crypto';
 import type { QueuedPrompt } from '../../shared/protocol/index.ts';
-import { uuidRegex } from '../../shared/transcripts/paths.ts';
+import { isAppSessionId } from '../../shared/protocol/index.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -18,7 +18,7 @@ export type PromptResult = { delivered: boolean; queued?: QueuedPrompt; waitsFor
 
 /** Only the app's own sessions (a UUID the worker made) are ever resumed or adopted by a worker. */
 export function resumable(sessionId: string): boolean {
-  return uuidRegex.test(sessionId);
+  return isAppSessionId(sessionId);
 }
 
 export class Prompts {

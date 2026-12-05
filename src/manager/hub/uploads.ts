@@ -3,7 +3,7 @@
 // the owner chooses must be inside what its worker reported (its approved folders or its uploads
 // folder); only paths a worker returned for a session are ever pasted into that session.
 import type { DeviceInfo, SessionInfo } from '../../shared/protocol/index.ts';
-import { MAX_UPLOAD_BYTES, isTerminal } from '../../shared/protocol/index.ts';
+import { MAX_UPLOAD_BYTES, isTerminal, sanitizeFileName } from '../../shared/protocol/index.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError, fields } from './errors.ts';
@@ -101,7 +101,7 @@ export class Uploads {
     if (kind === 'file' && !device.attachFiles) throw new HubError(`The app on ${device.name} takes pictures only. Update it there to give it other files.`, 409);
     const folder = device.uploadFolders ? this.ctx.uploadsTo.get(sessionId) ?? this.parts.deviceUploads()[session.deviceId] : undefined;
     const reply = await this.ctx.ask(session.deviceId, {
-      type: 'file', sessionId, name: name.trim().slice(0, 200), data, ...(kind === 'file' ? { kind } : {}), ...(folder ? { folder } : {}),
+      type: 'file', sessionId, name: sanitizeFileName(name.trim()), data, ...(kind === 'file' ? { kind } : {}), ...(folder ? { folder } : {}),
     });
     if (!reply.file) throw new HubError(`The device did not save the ${kind}`, 502);
     const kept = this.saved.get(sessionId) ?? [];

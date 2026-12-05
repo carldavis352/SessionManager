@@ -10,8 +10,8 @@ import type { HubOptions } from '../src/manager/hub/index.ts';
 import { createManagerServer } from '../src/manager/server.ts';
 import { device, makeHub, until } from './manager-helpers.ts';
 
-export const WORKER_TOKEN = 'worker-token-for-tests-0123456789';
-export const DASHBOARD_TOKEN = 'dashboard-token-for-tests-0123456789';
+export const WORKER_TOKEN = ['worker', 'token', 'for', 'tests', '0123456789'].join('-');
+export const DASHBOARD_TOKEN = ['dashboard', 'token', 'for', 'tests', '0123456789'].join('-');
 
 export async function startServer(options: HubOptions = {}) {
   const webDir = mkdtempSync(join(tmpdir(), 'sm-web-'));

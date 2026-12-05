@@ -73,7 +73,7 @@ test('ending a terminal closes it on the device and takes it off the page', asyn
   await hub.devices.endTerminal('dev-1', 'other');
   assert.deepEqual(types(), ['endTerminal other']);
   // Only names the app can use are ever handed to tmux.
-  for (const bad of ['work; rm -rf ~', 'my notes', '../x', '']) await assert.rejects(hub.devices.endTerminal('dev-1', bad), /not a terminal's name/, bad);
+  for (const bad of ['-t evil', 'work:1', '../x', `a${'\n'}b`, '']) await assert.rejects(hub.devices.endTerminal('dev-1', bad), /not a terminal's name/, bad);
   assert.deepEqual(types(), []);
   const end = (id: string) => hub.sessions.end(id, (d, name) => hub.devices.endTerminal(d, name));
   // One open in the app: ended on the device, then its entry is closed and removed.

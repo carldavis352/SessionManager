@@ -13,3 +13,4 @@ export { checkBrowserMessage, checkManagerMessage, checkWorkerMessage, isBrowser
 export type { Check } from './checks.ts';
 export { appSessionIdPattern, idPattern, isAppSessionId, isGitRef } from './checks.ts';
 export { fileName, isLabel, isSafeId, isTmuxName, label, MAX_FILE_NAME_BYTES, sanitizeFileName } from './names.ts';
+export { decodeFrame, encodeOutputFrame, FRAME_OUTPUT } from './frames.ts';

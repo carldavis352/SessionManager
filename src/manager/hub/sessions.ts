@@ -116,7 +116,7 @@ export class Sessions {
     if (dirs.length && !device?.addDirs) throw new HubError(`The app on ${device?.name ?? 'that device'} is too old to open several repositories in one session.`, 409);
     const choice = this.models.for(request, device);
     const { dirs: _d, model: _m, effort: _e, ...rest } = request;
-    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by };
+    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by, ...(request.prompt ? { source: caller.owner ? 'owner' as const : 'tool' as const } : {}) };
     const typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
     if (typed) request = { ...request, prompt: undefined };
     const started = await this.ctx.request(deviceId, { type: 'start', ...request });
