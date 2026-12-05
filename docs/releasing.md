@@ -42,8 +42,8 @@ On the release page and as the tag `vX.Y.Z`:
 - `session-manager-setup-X.Y.Z.exe`: the Windows installer (Node.js 24 included).
 - `session-manager-vX.Y.Z.tar.gz`: the source, with the version in `package.json`. This is what
   `SM_TARBALL` for `deploy/install.sh` takes.
-- `session-manager-docs-vX.Y.Z.pdf`: the documentation, from `npm run docs:pdf`. Until that script
-  exists the build says so in a warning and the release has no PDF.
+- `session-manager-docs-vX.Y.Z.pdf`: the documentation, from `npm run docs:pdf` (printed with the
+  runner's Edge). If it cannot be made, the build fails and nothing is released.
 - `SHA256SUMS`: the SHA-256 of each of the files above.
 
 The workflow's jobs: **test** (typecheck and tests on Linux and Windows), **version** (a dry run:

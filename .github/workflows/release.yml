@@ -121,20 +121,13 @@ jobs:
       - run: npm run build:web
 
       - name: Documentation PDF
+        env:
+          SM_E2E_CHANNEL: msedge # the runner's installed Edge prints it; Playwright's own browsers are not downloaded
         run: |
-          if [ "$(node -p "Boolean(require('./package.json').scripts['docs:pdf'])")" = true ]; then
-            touch .docs-pdf-marker
-            npm run docs:pdf
-            pdf=$(find . -name '*.pdf' -newer .docs-pdf-marker -not -path './node_modules/*' -not -path './release-assets/*' | sort | head -n 1)
-            if [ -n "$pdf" ]; then
-              cp "$pdf" "release-assets/session-manager-docs-v$VERSION.pdf"
-              echo "Documentation PDF: $pdf"
-            else
-              echo "::warning title=Documentation PDF::npm run docs:pdf made no .pdf file, so this release has no documentation PDF."
-            fi
-          else
-            echo "::warning title=Documentation PDF::package.json has no docs:pdf script yet, so this release has no documentation PDF."
-          fi
+          npm run docs:pdf
+          pdf=docs/dist/session-manager-guide.pdf
+          test -s "$pdf" || { echo "::error title=Documentation PDF::npm run docs:pdf made no $pdf"; exit 1; }
+          cp "$pdf" "release-assets/session-manager-docs-v$VERSION.pdf"
 
       - uses: ./.github/actions/build-installer
         with:
