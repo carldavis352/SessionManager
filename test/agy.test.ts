@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  AgyTail, DEFAULT_AGY_MAP, agyBusy, agyConversations, agyHome, agySaysSignedOut, asAgyMap, asAgySample, fieldAt, groupAgyModels, latestByFolder,
-  mapProblem, parseAgyModelList, parseTypedPrompts, readStep, readTypedPrompts, readableFields, sampleSteps, searchMap, textAt,
+  AgyTail, DEFAULT_AGY_MAP, MAX_AGY_STEP_BYTES, agyBusy, agyConversations, agyHome, agySaysSignedOut, asAgyMap, asAgySample, fieldAt, groupAgyModels, latestByFolder,
+  mapProblem, parseAgyModelList, parseTypedPrompts, readAgySteps, readStep, readTypedPrompts, readableFields, sampleSteps, searchMap, textAt,
 } from '../src/shared/transcripts/index.ts';
 import type { AgyMap, AgySample } from '../src/shared/transcripts/index.ts';
 
@@ -240,4 +240,46 @@ test('agy saying it is signed out is known in the words of each version', () => 
   assert.equal(agySaysSignedOut('Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/…'), true);
   assert.equal(agySaysSignedOut('Fetching available models...\nError: Please sign in to view available models.'), true);
   assert.equal(agySaysSignedOut('Fetching available models...\ngemini-4-argon-medium\tGemini 4 Argon (Medium)'), false);
+});
+
+test('steps are read bounded in bytes too; a step too large to read is read empty', async () => {
+  const h = agyHomeDir();
+  try {
+    const c = h.conversation(ID1);
+    for (let i = 0; i < 5; i++) c.put(i, 14, 3, promptStep(`prompt ${i} ${'x'.repeat(20_000)}`));
+    c.put(5, 15, 3, new Uint8Array(MAX_AGY_STEP_BYTES + 10).fill(7));
+    const some = readAgySteps(c.path, 0, { maxBytes: 100_000 });
+    assert.deepEqual([some.steps.map(s => s.idx), some.more], [[0, 1, 2], true]);
+    const newest = readAgySteps(c.path, 0, { max: 2, newest: true });
+    assert.deepEqual([newest.steps.map(s => s.idx), newest.more], [[4, 5], true]);
+    assert.equal(newest.steps[1]!.payload.length, 0, 'the huge step is not read');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('checking the map reads only the newest steps, and only prompts typed since then are expected', async () => {
+  const h = agyHomeDir();
+  const reports: AgySample[] = [];
+  try {
+    const c = h.conversation(ID1);
+    for (let i = 0; i < 60; i += 2) {
+      c.put(i, 14, 3, promptStep(`prompt ${i}`));
+      c.put(i + 1, 15, 3, replyStep(`reply ${i}`));
+    }
+    const at = (idx: number) => (1_792_000_000 + idx) * 1000;
+    // Typed long ago, in a step the check no longer reads: not expected to be found.
+    h.typed([{ display: 'prompt 0', workspace: '/w', conversationId: ID1, timestamp: at(0) }]);
+    const options = { onTrouble: (s: AgySample) => reports.push(s), typedPrompts: () => readTypedPrompts(h.home), checkEveryMs: 0, checkSteps: 10 };
+    await new AgyTail(c.path, ID1, options).poll();
+    assert.equal(reports.length, 0);
+    // Typed within the steps it reads, and missing from them: reported.
+    h.typed([{ display: 'prompt 0', workspace: '/w', conversationId: ID1, timestamp: at(0) }, { display: 'a prompt the map misses', workspace: '/w', conversationId: ID1, timestamp: at(55) }]);
+    await new AgyTail(c.path, ID1, options).poll();
+    assert.equal(reports.length, 1);
+    assert.match(reports[0]!.reason, /does not find 1 of the 1 prompts/);
+    assert.ok(reports[0]!.steps.length <= 10);
+  } finally {
+    h.cleanup();
+  }
 });

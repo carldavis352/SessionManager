@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatMessage } from '../protocol/index.ts';
 import type { Batch, Tail } from './records.ts';
-import { redact, textParts } from './text.ts';
+import { MAX_MESSAGE_TEXT, redactShort, textParts } from './text.ts';
 
 /** Where Hermes keeps everything for the account with this home folder: ~/.hermes, or on Windows AppData\Local\hermes. */
 export function hermesHome(home: string, platform: string = process.platform): string {
@@ -112,7 +112,7 @@ export function hermesMessage(row: any): ChatMessage | undefined {
   }
   if (!text.trim()) return undefined; // an assistant turn that only called tools
   const at = Number(row.timestamp);
-  return { role: row.role, text: redact(text), ...(at > 0 ? { timestamp: new Date(at * 1000).toISOString() } : {}) };
+  return { role: row.role, text: redactShort(text, MAX_MESSAGE_TEXT), ...(at > 0 ? { timestamp: new Date(at * 1000).toISOString() } : {}) };
 }
 
 export interface HermesTailOptions {
@@ -120,6 +120,17 @@ export interface HermesTailOptions {
   backlogRows?: number;
   /** The most rows read in one poll; the rest is left for the next. Default 1000. */
   maxRowsPerPoll?: number;
+  /** The most characters of messages read in one poll (at least one row is). Default 8 Mi. */
+  maxCharsPerPoll?: number;
+}
+
+/** The columns read from Hermes's messages table, where it has them (older versions may lack some). */
+const MESSAGE_COLUMNS = ['id', 'role', 'content', 'timestamp', 'active', 'display_kind', '_compressed_summary'];
+
+/** The columns to select: only those named above, each message's content cut to MAX_MESSAGE_TEXT. */
+function messageColumns(db: Database): string {
+  const have = new Set((db.prepare('PRAGMA table_info(messages)').all() as { name: string }[]).map(c => c.name));
+  return MESSAGE_COLUMNS.filter(c => have.has(c)).map(c => (c === 'content' ? `substr(content, 1, ${MAX_MESSAGE_TEXT}) AS content` : c)).join(', ');
 }
 
 /** Follows one Hermes conversation in the database, like JsonlTail follows a file. */
@@ -134,6 +145,7 @@ export class HermesTail implements Tail {
   private started = false;
   private backlogRows: number;
   private maxRows: number;
+  private maxChars: number;
 
   constructor(db: string, sessionId: string, noteFile?: string, options: HermesTailOptions = {}) {
     this.db = db;
@@ -141,6 +153,7 @@ export class HermesTail implements Tail {
     this.note = noteFile;
     this.backlogRows = options.backlogRows ?? 2000;
     this.maxRows = options.maxRowsPerPoll ?? 1000;
+    this.maxChars = options.maxCharsPerPoll ?? 8 * 1024 * 1024;
   }
 
   async poll(limit = Infinity): Promise<Batch> {
@@ -157,8 +170,16 @@ export class HermesTail implements Tail {
         if (from) this.lastId = Number(from.id) - 1;
         this.started = true;
       }
-      const found = db.prepare(`SELECT * FROM messages WHERE ${among} AND id > ? ORDER BY id LIMIT ?`).all(...ids, this.lastId, this.maxRows + 1) as any[];
-      const page = found.slice(0, this.maxRows);
+      // Bounded in rows and in characters, each message's content cut too: one huge paste cannot stall a poll.
+      const query = db.prepare(`SELECT ${messageColumns(db)} FROM messages WHERE ${among} AND id > ? ORDER BY id LIMIT ?`);
+      const page: any[] = [];
+      let chars = 0;
+      let more = false;
+      for (const row of query.iterate(...ids, this.lastId, this.maxRows + 1) as Iterable<any>) {
+        if (page.length >= this.maxRows || (page.length && chars >= this.maxChars)) { more = true; break; }
+        page.push(row);
+        chars += typeof row.content === 'string' ? row.content.length : 0;
+      }
       const out: ChatMessage[] = [];
       for (const row of page) {
         this.lastId = Math.max(this.lastId, Number(row.id));
@@ -167,7 +188,7 @@ export class HermesTail implements Tail {
         const message = hermesMessage(row);
         if (message) out.push(message);
       }
-      return { messages: out, rows: page.length, more: found.length > this.maxRows };
+      return { messages: out, rows: page.length, more };
     });
     if (!more) this.catchingUp = false;
     return { messages: messages.length > limit ? messages.slice(-limit) : messages, reset: false, bytes: rows, more };

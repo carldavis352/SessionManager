@@ -16,7 +16,7 @@ import type { AgySample } from './agysample.ts';
 import { withReadOnlyDb } from './hermes.ts';
 import { normPath, uuidRegex } from './paths.ts';
 import type { Batch, Tail } from './records.ts';
-import { redact } from './text.ts';
+import { MAX_MESSAGE_TEXT, redactShort } from './text.ts';
 
 export const agyHome = (home: string): string => join(home, '.gemini', 'antigravity-cli');
 export const agyConversations = (home: string): string => join(agyHome(home), 'conversations');
@@ -26,10 +26,40 @@ export const ARGON = 'gemini-4-argon';
 
 const bytes = (v: unknown) => (v instanceof Uint8Array ? v : new Uint8Array());
 
-/** A conversation's steps from `fromIdx` on, at most `max` of them. */
-export function readAgySteps(path: string, fromIdx: number, max = -1): AgyStep[] {
-  return withReadOnlyDb(path, db => (db.prepare('SELECT idx, step_type, status, step_payload, metadata FROM steps WHERE idx >= ? ORDER BY idx LIMIT ?').all(fromIdx, max) as any[])
-    .map(r => ({ idx: Number(r.idx), type: Number(r.step_type), status: Number(r.status), payload: bytes(r.step_payload), metadata: bytes(r.metadata) })));
+/** A step larger than this is read empty (its words are not shown): one huge tool output cannot stall a poll. */
+export const MAX_AGY_STEP_BYTES = 4 * 1024 * 1024;
+
+export interface AgyReadOptions {
+  /** The most steps read. Default 500. */
+  max?: number;
+  /** Stop once this many bytes of steps are read (at least one step is). Default 8 MiB. */
+  maxBytes?: number;
+  /** The newest steps from fromIdx on, rather than the oldest (returned oldest first either way). */
+  newest?: boolean;
+}
+
+/** A conversation's steps from `fromIdx` on, bounded in steps and in bytes. more: there are more to read. */
+export function readAgySteps(path: string, fromIdx: number, options: AgyReadOptions = {}): { steps: AgyStep[]; more: boolean } {
+  const max = options.max ?? 500;
+  const maxBytes = options.maxBytes ?? 8 * 1024 * 1024;
+  const big = MAX_AGY_STEP_BYTES;
+  return withReadOnlyDb(path, db => {
+    const query = db.prepare(`SELECT idx, step_type, status,
+      CASE WHEN length(step_payload) > ${big} THEN NULL ELSE step_payload END AS step_payload,
+      CASE WHEN length(metadata) > ${big} THEN NULL ELSE metadata END AS metadata
+      FROM steps WHERE idx >= ? ORDER BY idx ${options.newest ? 'DESC' : 'ASC'} LIMIT ?`);
+    const steps: AgyStep[] = [];
+    let size = 0;
+    let more = false;
+    for (const r of query.iterate(fromIdx, max + 1) as Iterable<any>) {
+      if (steps.length >= max || (steps.length && size >= maxBytes)) { more = true; break; }
+      const step = { idx: Number(r.idx), type: Number(r.step_type), status: Number(r.status), payload: bytes(r.step_payload), metadata: bytes(r.metadata) };
+      size += step.payload.length + step.metadata.length;
+      steps.push(step);
+    }
+    if (options.newest) steps.reverse();
+    return { steps, more };
+  });
 }
 
 /** Whether agy is writing a reply in this conversation right now (its last step is unfinished). */
@@ -94,8 +124,11 @@ export interface AgyTailOptions {
   /** agy's own record of the prompts typed, to check the map against. */
   typedPrompts?: () => Promise<TypedPrompt[]>;
   cliVersion?: () => string | undefined;
-  /** Checking the map reads the whole conversation: at most this often. Default 60 s. */
+  /** Checking the map reads the latest steps of the conversation: at most this often. Default 60 s. */
   checkEveryMs?: number;
+  /** The most steps, and bytes of them, a check reads (the newest). Default 2000 steps, 8 MiB. */
+  checkSteps?: number;
+  checkBytes?: number;
   /** Joining a conversation, start this many steps from its end. Default 2000. */
   backlogSteps?: number;
   /** The most steps read in one poll. Default 500. */
@@ -133,9 +166,7 @@ export class AgyTail implements Tail {
     }
     if (this.next === undefined) this.next = this.startIdx();
     const max = this.options.maxStepsPerPoll ?? 500;
-    const found = readAgySteps(this.path, this.next, max + 1);
-    const more = found.length > max;
-    const steps = found.slice(0, max);
+    const { steps, more } = readAgySteps(this.path, this.next, { max });
     const messages: ChatMessage[] = [];
     for (const [i, step] of steps.entries()) {
       // A reply still being written is shown once it is done, whole. One left unfinished (agy was
@@ -143,7 +174,7 @@ export class AgyTail implements Tail {
       if (!finished(step, map) && i === steps.length - 1 && !more) break;
       this.next = step.idx + 1;
       const read = readStep(step, map);
-      if (read) messages.push({ role: read.role, text: redact(read.text), ...(read.at ? { timestamp: new Date(read.at).toISOString() } : {}) });
+      if (read) messages.push({ role: read.role, text: redactShort(read.text, MAX_MESSAGE_TEXT), ...(read.at ? { timestamp: new Date(read.at).toISOString() } : {}) });
     }
     if (steps.length) await this.check(map);
     return { messages: messages.length > limit ? messages.slice(-limit) : messages, reset, bytes: steps.length, more };
@@ -165,14 +196,21 @@ export class AgyTail implements Tail {
     if (!onTrouble || this.reported === map) return;
     if (Date.now() - this.checkedAt < (this.options.checkEveryMs ?? 60_000)) return;
     this.checkedAt = Date.now();
+    // Only the newest steps, bounded in number and bytes: never the whole conversation at once.
     let all: AgyStep[];
-    try { all = readAgySteps(this.path, 0); } catch { return; }
+    let older: boolean;
+    try {
+      const max = this.options.checkSteps ?? 2000;
+      ({ steps: all, more: older } = readAgySteps(this.path, 0, { max, maxBytes: this.options.checkBytes ?? 8 * 1024 * 1024, newest: true }));
+    } catch { return; }
     const done = all.filter(s => finished(s, map));
     const read = done.map(s => readStep(s, map)).filter(r => !!r);
     const prompts = read.filter(r => r.role === 'user').map(r => r.text.replace(/\s+/g, ' ').trim());
+    // With older steps left unread, only prompts typed since the oldest step read can be checked.
+    const since = older ? read.reduce((min, r) => Math.min(min, r.at ?? Infinity), Infinity) : 0;
     // A pasted prompt can be recorded as a stand-in ("[Pasted text #1]"), which is no use for checking.
     const known = (typedPrompts ? await typedPrompts() : [])
-      .filter(t => t.conversation === this.providerSessionId && Date.now() - t.at > 10_000 && !/\[(?:pasted|image)\b/i.test(t.text))
+      .filter(t => t.conversation === this.providerSessionId && t.at >= since && Date.now() - t.at > 10_000 && !/\[(?:pasted|image)\b/i.test(t.text))
       .map(t => t.text);
     const missed = known.filter(k => !prompts.includes(k.replace(/\s+/g, ' ').trim()));
     const reason = missed.length ? `the map does not find ${missed.length} of the ${known.length} prompts agy recorded`

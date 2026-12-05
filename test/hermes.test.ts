@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HermesTail, bannerSession, hermesDb, hermesHome, hermesNoteFile, hermesNotesDir, parseHermesNote, readHermesNote } from '../src/shared/transcripts/index.ts';
+import { HermesTail, MAX_MESSAGE_TEXT, bannerSession, hermesDb, hermesHome, hermesNoteFile, hermesNotesDir, parseHermesNote, readHermesNote } from '../src/shared/transcripts/index.ts';
 
 /** A home folder with Hermes's database in it, shaped like the real one where this app reads it. */
 function home() {
@@ -126,5 +126,21 @@ test('a conversation Hermes compresses or branches carries on under a new ID, an
     h.note('tty-dev-pts-5', 's3', '/work/app', now + 3000);
     assert.deepEqual((await tail.poll()).messages.map(m => m.text), ['on the branch']);
     assert.equal(tail.providerSessionId, 's3');
+  } finally { h.cleanup(); }
+});
+
+test('a Hermes poll is bounded in characters as well as rows, and one huge message is cut', async () => {
+  const h = home();
+  try {
+    h.session('s1', Date.now());
+    for (let i = 0; i < 5; i++) h.say('s1', 'user', `turn ${i} ${'x'.repeat(1000)}`);
+    h.say('s1', 'assistant', 'z'.repeat(MAX_MESSAGE_TEXT * 2));
+    const tail = new HermesTail(hermesDb(h.dir), 's1', undefined, { maxCharsPerPoll: 2500 });
+    const first = await tail.poll();
+    assert.deepEqual([first.messages.map(m => m.text.slice(0, 6)), first.more], [['turn 0', 'turn 1', 'turn 2'], true]);
+    const last = await tail.poll();
+    assert.deepEqual(last.messages.map(m => m.text.slice(0, 6)), ['turn 3', 'turn 4', 'zzzzzz']);
+    assert.ok(last.messages[2]!.text.length <= MAX_MESSAGE_TEXT + 100, `${last.messages[2]!.text.length}`);
+    assert.equal(last.more, false);
   } finally { h.cleanup(); }
 });
