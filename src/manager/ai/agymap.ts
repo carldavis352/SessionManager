@@ -57,7 +57,7 @@ export async function relearnAgyMap(sample: AgySample, current: AgyMap, backend?
   if (!backend) return { problem: `${version} keeps its conversations differently, and no AI is set up on the manager to work out how.` };
   let answer: string;
   try {
-    answer = await backend.complete({ ...agyMapPrompt(sample, current), effort: 'high' });
+    answer = await backend.complete({ ...agyMapPrompt(sample, current), effort: 'medium' });
   } catch (e) {
     return { problem: `${version} keeps its conversations differently, and the AI could not be asked how: ${(e as Error).message}` };
   }

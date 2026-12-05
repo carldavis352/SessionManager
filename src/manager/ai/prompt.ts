@@ -4,7 +4,7 @@
 // instructions. The marks carry a random word the data cannot know, and a mark-like line inside
 // the data is defused, so data cannot close its own block and speak as the manager.
 import { randomBytes } from 'node:crypto';
-import { redact, shorten } from '../../shared/transcripts/redact.ts';
+import { redact, redactShort, shorten } from '../../shared/transcripts/redact.ts';
 
 /** Said after every system prompt, with the marks of this one request. */
 export function dataRules(nonce: string): string {
@@ -24,10 +24,22 @@ function defuse(text: string): string {
 /** The most one block holds, however much is given. */
 export const MAX_BLOCK_CHARS = 200_000;
 
-/** Text made fit for a block: secrets out, cut to size (start and end kept), marks defused. */
+/** The most text redaction reads in one go; what is longer has its middle left out first (redactShort keeps no word whole that it cuts). */
+const REDACT_WINDOW = 400_000;
+
+/**
+ * Text with secrets taken out, then cut to size (start and end kept). Secrets come out first, on the
+ * text as it was written, so a cut can never leave half of one behind; only text longer than the
+ * window is cut first, and then never inside a word.
+ */
+export function redactedShort(text: string, max: number): string {
+  const bounded = text.length > REDACT_WINDOW ? redactShort(text, REDACT_WINDOW) : redact(text);
+  return shorten(bounded, max);
+}
+
+/** Text made fit for a block: secrets out, cut to size, marks defused. */
 export function clean(text: string, max = MAX_BLOCK_CHARS): string {
-  // The cut comes first, so redaction runs on a bounded amount; shorten keeps the start and the end.
-  return defuse(redact(shorten(text, Math.min(max, MAX_BLOCK_CHARS))));
+  return defuse(redactedShort(text, Math.min(max, MAX_BLOCK_CHARS)));
 }
 
 /** One request being put together. */

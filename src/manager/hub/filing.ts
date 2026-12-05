@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Company, Project, RepoBoard, RepoSuggestion, Work } from '../../shared/protocol/index.ts';
 import { suggestFiling, suggestTaskRepos } from '../ai/filing.ts';
 import { OTHER_COMPANY } from '../text/repos.ts';
+import type { Who } from '../ai/limits.ts';
 import type { AI } from './ai.ts';
 import type { HubContext } from './context.ts';
 import { HubError, fields, words } from './errors.ts';
@@ -37,7 +38,7 @@ export class Filing {
    * Without a company: the repositories in no company, into companies (and projects in them). With
    * one: that company's repositories in none of its projects, into projects. It only suggests.
    */
-  async suggest(body: unknown): Promise<RepoSuggestion[]> {
+  async suggest(who: Who, body: unknown): Promise<RepoSuggestion[]> {
     const { companyId } = fields(body);
     this.ai.backend();
     const within = companyId === undefined || companyId === null || companyId === '' ? undefined : this.tasks.company(companyId);
@@ -49,11 +50,11 @@ export class Filing {
       ? (board.companies.find(c => c.id === within.id)?.repos ?? []).filter(g => !inProject.has(g.key))
       : board.companies.find(c => !c.id)?.repos ?? [];
     if (!loose.length) return [];
-    return this.ai.call(backend => suggestFiling(backend, loose, within, companies, projects, board));
+    return this.ai.call(who, backend => suggestFiling(backend, loose, within, companies, projects, board));
   }
 
   /** Which repositories a task (saved or not yet) needs, from its words. Nothing is saved. */
-  async suggestForTask(body: unknown): Promise<{ repos: string[]; why?: string }> {
+  async suggestForTask(who: Who, body: unknown): Promise<{ repos: string[]; why?: string }> {
     const f = fields(body);
     this.ai.backend();
     const project = f.projectId ? this.tasks.project(f.projectId) : undefined;
@@ -65,7 +66,7 @@ export class Filing {
     const own = [...new Set([...(project?.repos ?? []), ...company.repos])].flatMap(key => all.get(key) ?? []);
     const candidates = own.length ? own : [...all.values()];
     if (!candidates.length) return { repos: [] };
-    return this.ai.call(backend => suggestTaskRepos(backend, { title, description, company: company.name, project }, candidates, own.length > 0, MAX_DIRS + 1));
+    return this.ai.call(who, backend => suggestTaskRepos(backend, { title, description, company: company.name, project }, candidates, own.length > 0, MAX_DIRS + 1));
   }
 
   private repoKey(value: unknown): string {

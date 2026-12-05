@@ -28,7 +28,7 @@ test('a map that reads the sample is accepted, whatever words the AI put around 
   const result = await relearnAgyMap(moved(), DEFAULT_AGY_MAP, ai.backend);
   assert.ok('map' in result && result.by === 'claude');
   assert.deepEqual(result.map, { ...right, cliVersion: '1.5.0' }, 'the version is what the worker saw');
-  assert.equal(ai.last().effort, 'high');
+  assert.equal(ai.last().effort, 'medium');
 });
 
 test('a map that does not read the sample is refused, and so is anything that is not a map', async () => {

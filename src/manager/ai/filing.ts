@@ -55,7 +55,7 @@ export function filingPrompt(loose: RepoGroup[], within: Company | undefined, co
   };
   return new Prompt()
     .say(within
-      ? `Put each of these repositories of the company ${oneLine(within.name, 80)} into one of its projects, or a new project. Leave out the ones that are not part of a project. The company is always the one named in the block.`
+      ? 'Put each of these repositories of the one company in the companies block into one of its projects, or a new project. Leave out the ones that are not part of a project. The company is always the one in that block.'
       : 'Put each of these repositories, which are in no company yet, into a company, and into one of its projects where one fits.')
     .data('companies', within ? company(within) : companies.map(company).join('\n') || '(none yet)')
     .data('repositories', ['key | name | where it is kept | last commit', ...loose.slice(0, MAX_REPOS_SHOWN).map(repo)].join('\n'))

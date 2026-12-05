@@ -15,12 +15,20 @@ import type { WorkerLink } from './types.ts';
 
 /** After a failed try, the same trouble is not tried again for this long. */
 const RETRY_MS = 15 * 60_000;
+/** After any try, a device's trouble is not worked on again for this long, unless its sample is materially different. */
+const DEVICE_BACKOFF_MS = 60 * 60_000;
+
+/** What makes one sample differ materially from another: the CLI's version, the steps' types and statuses, and how many prompts it recorded. */
+export function sampleSignature(sample: AgySample): string {
+  return `${sample.cliVersion ?? ''}|${sample.knownPrompts.length}|${[...new Set(sample.steps.map(s => `${s.type}.${s.status}`))].sort().join(',')}`;
+}
 
 export class Readers {
   private ctx: HubContext;
   private parts: StateParts;
   private ai: AI;
   private relearning?: Promise<void>;
+  private tried = new Map<string, { at: number; signature: string }>();
 
   constructor(ctx: HubContext, parts: StateParts, ai: AI) {
     this.ctx = ctx;
@@ -59,6 +67,10 @@ export class Readers {
     const status = this.parts.readers().agy?.status;
     // Tried lately and could not: the same sample would not go better.
     if (this.relearning || (status?.problemAt && Date.now() - Date.parse(status.problemAt) < RETRY_MS)) return undefined;
+    const signature = sampleSignature(sample);
+    const before = this.tried.get(deviceId);
+    if (before && before.signature === signature && Date.now() - before.at < DEVICE_BACKOFF_MS) return undefined;
+    this.tried.set(deviceId, { at: Date.now(), signature });
     this.relearning = this.relearn(sample, current, this.ctx.deviceName(deviceId))
       .catch(e => console.error('Working out how to read agy failed', e))
       .finally(() => { this.relearning = undefined; });
@@ -69,7 +81,7 @@ export class Readers {
     const { working: _working, ...kept } = this.parts.readers().agy?.status ?? {};
     this.set(undefined, { ...kept, working: true });
     console.log(`agy conversations on ${from} are not read as expected (${sample.reason}); working out a new map.`);
-    const result = await relearnAgyMap(sample, current, this.ai.current());
+    const result = await relearnAgyMap(sample, current, this.ai.background());
     if ('problem' in result) {
       console.log(`Could not work out how to read agy's conversations: ${result.problem}`);
       const { learnedAt, by, cliVersion } = kept;

@@ -7,7 +7,9 @@
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { cliEnv } from './assistant.ts';
+import type { Launch } from '../../shared/executables.ts';
+import { CLAUDE_LOCKDOWN, cliEnv } from './assistant.ts';
+import { LINK } from '../text/artifacts.ts';
 
 export interface AccountArtifact {
   url: string;
@@ -21,6 +23,8 @@ export interface AccountArtifact {
 // "- (mine) Release notes — https://claude.ai/artifact/AbC123xyz — updated 2026-10-14"; a title can have dashes of its own.
 const LINE = /^\s*[-*]\s*\((mine|shared)\)\s+(.+?)\s+[—–-]\s+(https:\/\/claude\.ai\/\S+?)(?:\s+[—–-]\s+updated\s+(\S+?))?\s*$/gm;
 
+const ARTIFACT_URL = new RegExp(`^${LINK.source}$`);
+
 /** At most this many artifacts are taken from the list, each with a title cut to this length. */
 const MAX_LISTED = 500;
 const MAX_TITLE = 200;
@@ -31,7 +35,8 @@ export function parseArtifactList(text: string): AccountArtifact[] {
   for (const m of text.slice(0, 200_000).matchAll(LINE)) {
     // eslint-disable-next-line no-control-regex
     const title = m[2]!.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, MAX_TITLE);
-    if (!title) continue;
+    // Only a link of the exact form a session's artifact has (no query, no other host): what is listed is shown and opened.
+    if (!title || !ARTIFACT_URL.test(m[3]!)) continue;
     list.push({ url: m[3]!, title, owner: m[1] as 'mine' | 'shared', ...(m[4] && /^[\d-]{4,12}$/.test(m[4]) ? { updated: m[4] } : {}) });
     if (list.length >= MAX_LISTED) break;
   }
@@ -46,7 +51,7 @@ export type SpawnPty = (file: string, args: string[], options: { cwd: string; co
 
 export interface ListOptions {
   /** The Claude Code CLI. */
-  claude: string;
+  claude: Launch;
   /** A folder Claude Code trusts: its window asks first in one it does not, and that question is the owner's. */
   cwd: string;
   /** The account's home folder, where Claude keeps its conversations. */
@@ -68,6 +73,16 @@ export async function ptySpawner(): Promise<SpawnPty> {
   return (file, args, options) => pty.spawn(file, args, { name: 'xterm-256color', ...options });
 }
 
+/**
+ * What Claude Code is started with for the list: the Artifact tool and no other (--allowedTools
+ * would only approve it: Bash, Write and the rest would stay available), anything else refused
+ * rather than asked, none of the account's set-up, MCP servers or slash commands, and the one
+ * fixed prompt last. The titles it reads are other people's words, so it has nothing to act with.
+ */
+export function artifactArgs(sessionId: string): string[] {
+  return [...CLAUDE_LOCKDOWN, '--tools', 'Artifact', '--allowedTools', 'Artifact', '--model', 'haiku', '--effort', 'low', '--session-id', sessionId, PROMPT];
+}
+
 /** Lists the owner's claude.ai artifacts through Claude Code. Rejects with what stood in the way. */
 export async function listAccountArtifacts(o: ListOptions): Promise<AccountArtifact[]> {
   const sessionId = randomUUID();
@@ -75,7 +90,7 @@ export async function listAccountArtifacts(o: ListOptions): Promise<AccountArtif
   o.onStart?.(sessionId);
   let screen = '';
   // --allowedTools takes several names: the prompt comes after a flag of one value, or it would be taken as one.
-  const pty = o.spawn(o.claude, ['--safe-mode', '--model', 'haiku', '--effort', 'low', '--allowedTools', 'Artifact', '--session-id', sessionId, PROMPT],
+  const pty = o.spawn(o.claude.command, [...o.claude.args, ...artifactArgs(sessionId)],
     { cwd: o.cwd, cols: 160, rows: 48, env: cliEnv() });
   pty.onData(data => { screen = (screen + data).slice(-20_000); });
   try {

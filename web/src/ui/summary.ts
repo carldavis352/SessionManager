@@ -33,7 +33,7 @@ function render(): void {
   const available = !!a?.available;
   const now = Date.now();
   text.textContent = summary ? summary.text : available
-    ? 'No summary yet. It is made after enough new messages once the session is quiet, or press Update summary.'
+    ? (app.state.assistant?.autoSummaries ? 'No summary yet. It is made after enough new messages once the session is quiet, or press Update summary.' : 'No summary yet. Press Update summary, or turn on automatic summaries under Models.')
     : assistantText(a);
   text.classList.toggle('empty', !summary);
   setText(meta, summary ? summaryMeta(summary, now) : available ? `Written by ${assistantText(a)}.` : '');

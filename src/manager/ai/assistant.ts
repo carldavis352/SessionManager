@@ -6,7 +6,8 @@
 import { spawn } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import type { AssistantInfo } from '../../shared/protocol/index.ts';
-import { childEnv, findExecutable } from '../../shared/executables.ts';
+import { childEnv, findExecutable, resolveLaunch } from '../../shared/executables.ts';
+import type { Launch } from '../../shared/executables.ts';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
@@ -52,16 +53,22 @@ export function effortFor(model: string, effort: Effort): Effort | undefined {
 
 export interface Deps {
   env: NodeJS.ProcessEnv;
-  findClaude: () => Promise<string | undefined>;
+  findClaude: () => Promise<Launch | undefined>;
   cwd: string;
   /** For tests: the client the API backend uses. */
   client?: Anthropic;
 }
 
-/** Only a real executable: a Windows .cmd shim would re-parse arguments through cmd.exe. */
-async function findClaudeCli(): Promise<string | undefined> {
-  const path = await findExecutable('claude');
-  return path && !/\.(cmd|bat)$/i.test(path) ? path : undefined;
+/**
+ * How to start the Claude CLI here, without cmd.exe: an npm-installed one on Windows (a .cmd shim)
+ * is started as what it runs (node with its script), as the worker does. A .cmd that is not such a
+ * shim is not used at all: cmd.exe would re-parse the arguments.
+ */
+export async function findClaudeCli(): Promise<Launch | undefined> {
+  const file = await findExecutable('claude');
+  if (!file) return undefined;
+  const launch = await resolveLaunch(file);
+  return launch.viaCmd ? undefined : launch;
 }
 
 export async function createAssistant(config: AssistantConfig, cwd: string,
@@ -91,6 +98,13 @@ export function assistantInfo(assistant: Assistant): AssistantInfo {
 
 // ---- Claude Code CLI ------------------------------------------------------------
 
+/**
+ * What every run of the Claude CLI here is given besides its tools: none of the account's
+ * customizations (CLAUDE.md, hooks, plugins, skills), no MCP servers, no slash commands, and
+ * anything not allowed outright is refused instead of asked (nobody is there to answer).
+ */
+export const CLAUDE_LOCKDOWN = ['--safe-mode', '--strict-mcp-config', '--permission-mode', 'dontAsk', '--disable-slash-commands'];
+
 /** The arguments of one headless run: no tools, nothing of the account's set-up, nothing kept in its history. */
 export function cliArgs(model: string, request: CompletionRequest): string[] {
   const effort = effortFor(model, request.effort);
@@ -99,7 +113,7 @@ export function cliArgs(model: string, request: CompletionRequest): string[] {
     '--model', model,
     ...(effort ? ['--effort', effort] : []),
     '--tools', '',                // no tools: it only reads what it is sent
-    '--safe-mode',                // no CLAUDE.md, hooks, plugins or MCP servers
+    ...CLAUDE_LOCKDOWN,
     '--no-session-persistence',   // keep these out of the user's Claude history
     '--output-format', 'text',
     '--system-prompt', request.system,
@@ -120,14 +134,14 @@ export function cliEnv(env: NodeJS.ProcessEnv = process.env): Record<string, str
   return out;
 }
 
-export type RunCli = (file: string, args: string[], input: string, timeoutMs: number, cwd: string, env: Record<string, string>) => Promise<string>;
+export type RunCli = (launch: Launch, args: string[], input: string, timeoutMs: number, cwd: string, env: Record<string, string>) => Promise<string>;
 
-export function claudeCli(path: string, model: string, timeoutMs: number, cwd: string, run: RunCli = runCli, env: NodeJS.ProcessEnv = process.env): AssistantBackend {
+export function claudeCli(launch: Launch, model: string, timeoutMs: number, cwd: string, run: RunCli = runCli, env: NodeJS.ProcessEnv = process.env): AssistantBackend {
   const backend: AssistantBackend = {
     name: 'claude-cli',
     model,
     async complete(request) {
-      const go = () => run(path, cliArgs(backend.model, request), request.prompt, timeoutMs, cwd, cliEnv(env));
+      const go = () => run(launch, cliArgs(backend.model, request), request.prompt, timeoutMs, cwd, cliEnv(env));
       try {
         return await go();
       } catch (e) {
@@ -145,9 +159,9 @@ export function claudeCli(path: string, model: string, timeoutMs: number, cwd: s
 }
 
 /** Runs the program with an argument array (never a shell), the prompt on its standard input. */
-export function runCli(file: string, args: string[], input: string, timeoutMs: number, cwd: string, env: Record<string, string>): Promise<string> {
+export function runCli(launch: Launch, args: string[], input: string, timeoutMs: number, cwd: string, env: Record<string, string>): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { cwd, env, windowsHide: true, shell: false });
+    const child = spawn(launch.command, [...launch.args, ...args], { cwd, env, windowsHide: true, shell: false });
     let out = '';
     let err = '';
     let done = false;

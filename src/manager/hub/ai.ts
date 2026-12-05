@@ -1,11 +1,14 @@
 // The manager's AI as the hub offers it: which model is behind it, summaries, questions and skill
-// drafts. Everything it says is data for the owner to read; nothing it says is run. Each use that
-// spends the model is rate limited, so a loop in a tool cannot run up the owner's plan.
+// drafts. Everything it says is data for the owner to read; nothing it says is run. Every call to the
+// model is counted against who made it (a token, the owner, or the manager's own background work),
+// so a loop in a tool cannot run up the owner's plan or leave the owner without the AI.
 import type { AssistantInfo, SessionSummary } from '../../shared/protocol/index.ts';
 import { Ask, MAX_QUESTION_CHARS } from '../ai/ask.ts';
 import type { Assistant, AssistantBackend } from '../ai/assistant.ts';
 import { assistantInfo } from '../ai/assistant.ts';
 import { draftSkill } from '../ai/drafts.ts';
+import { DEFAULT_LIMITS, LimitError, Limiter, SYSTEM } from '../ai/limits.ts';
+import type { Limits, Who } from '../ai/limits.ts';
 import { SummaryService } from '../ai/summaries.ts';
 import type { SummaryEvent, SummaryOptions } from '../ai/summaries.ts';
 import type { World } from '../ai/world.ts';
@@ -17,9 +20,6 @@ import type { HubContext } from './context.ts';
 import { HubError, fields, words } from './errors.ts';
 import type { StateParts } from './state.ts';
 
-/** Uses of the model for the owner or a tool (questions, drafts, suggestions) in a minute, and at once. */
-const CALLS_PER_MINUTE = 30;
-const CALLS_AT_ONCE = 3;
 /** The least time between two updates of one session's summary asked for by hand. */
 const MANUAL_GAP_MS = 10_000;
 
@@ -30,8 +30,10 @@ export class AI {
   private dashboards: Dashboards;
   private ask: Ask;
   private assistant: Assistant = { available: false, reason: 'The manager\'s AI is not set up.' };
-  private recent: number[] = [];
-  private active = 0;
+  /** Counts every call to the model, by who made it. */
+  readonly limiter = new Limiter(DEFAULT_LIMITS);
+  private auto: boolean;
+  private prune: boolean;
   private lastManual = new Map<string, number>();
 
   constructor(ctx: HubContext, parts: StateParts, dashboards: Dashboards) {
@@ -39,12 +41,16 @@ export class AI {
     this.parts = parts;
     this.dashboards = dashboards;
     const world = this.world();
-    this.summaries = new SummaryService(ctx.store, world, (id, event) => this.summaryChanged(id, event));
+    // Off until the owner turns them on: a model is not used behind their back.
+    this.auto = ctx.store.settings.get('aiAutoSummaries') === '1';
+    this.prune = ctx.store.settings.get('aiPruneSummarized') === '1';
+    this.summaries = new SummaryService(ctx.store, world, this.limiter, (id, event) => this.summaryChanged(id, event));
     this.ask = new Ask(ctx.store, world, this.summaries);
     dashboards.summaryFor = id => this.summaries.get(id) ?? null;
     parts.assistant = assistantInfo(this.assistant);
-    ctx.onDrop.push(id => { this.summaries.forget(id); this.lastManual.delete(id); });
+    ctx.onDrop.push(id => { this.summaries.forget(id); for (const key of this.lastManual.keys()) if (key.startsWith(`${id}|`)) this.lastManual.delete(key); });
     ctx.onEnded.push(s => this.summaries.noteEnded(s.id));
+    this.summaries.configure({ auto: this.auto, prune: this.prune });
   }
 
   /** A small view of the manager for the AI parts (they do not reach into the hub). */
@@ -65,16 +71,48 @@ export class AI {
   }
 
   /** Puts a model behind the AI (or none), and tells the pages. */
-  use(assistant: Assistant, options?: SummaryOptions): void {
+  use(assistant: Assistant, options?: SummaryOptions, limits?: Limits): void {
     this.assistant = assistant;
     this.summaries.use(assistant.available ? assistant.backend : undefined);
     if (options) this.summaries.configure(options);
+    if (limits) this.limiter.limits = limits;
     this.parts.assistant = this.info();
     this.ctx.changes.part('assistant');
   }
 
   info(): AssistantInfo {
-    return assistantInfo(this.assistant);
+    return { ...assistantInfo(this.assistant), autoSummaries: this.auto, pruneSummarized: this.prune };
+  }
+
+  /** The owner's choices: summaries made on their own, and older messages replaced by the summary that covers them. */
+  setFlags(body: unknown): AssistantInfo {
+    const f = fields(body);
+    for (const key of ['autoSummaries', 'pruneSummarized']) if (f[key] !== undefined && typeof f[key] !== 'boolean') throw new HubError(`${key} is true or false`);
+    if (typeof f.autoSummaries === 'boolean') {
+      this.auto = f.autoSummaries;
+      this.ctx.store.settings.set('aiAutoSummaries', this.auto ? '1' : undefined);
+    }
+    if (typeof f.pruneSummarized === 'boolean') {
+      this.prune = f.pruneSummarized;
+      this.ctx.store.settings.set('aiPruneSummarized', this.prune ? '1' : undefined);
+    }
+    this.summaries.configure({ auto: this.auto, prune: this.prune });
+    this.parts.assistant = this.info();
+    this.ctx.changes.part('assistant');
+    return this.parts.assistant;
+  }
+
+  /** The model for the manager's own background work, each call counted against it. */
+  background(): AssistantBackend | undefined {
+    const backend = this.current();
+    if (!backend) return undefined;
+    return {
+      name: backend.name, get model() { return backend.model; },
+      complete: async request => {
+        const done = this.limiter.enter(SYSTEM);
+        try { return await backend.complete(request); } finally { done(); }
+      },
+    };
   }
 
   /** The model, if there is one (background work that can do without it). */
@@ -88,22 +126,23 @@ export class AI {
     return this.assistant.backend;
   }
 
-  /** A use of the model for the owner or a tool: rate limited, and a failure is a bad gateway (502), not a crash. */
-  async call<T>(work: (backend: AssistantBackend) => Promise<T>): Promise<T> {
-    const backend = this.backend();
-    const now = Date.now();
-    this.recent = this.recent.filter(t => now - t < 60_000);
-    if (this.recent.length >= CALLS_PER_MINUTE) throw new HubError('The AI has been asked a lot in the last minute: wait a little and try again.', 429);
-    if (this.active >= CALLS_AT_ONCE) throw new HubError('The AI is busy with other requests: try again in a moment.', 429);
-    this.recent.push(now);
-    this.active++;
+  /** A failure of the model is a bad gateway (502), a budget used up is 429; neither is a crash. */
+  private async guard<T>(work: () => Promise<T>): Promise<T> {
     try {
-      return await work(backend);
+      return await work();
     } catch (e) {
-      throw e instanceof HubError ? e : new HubError((e as Error).message, 502);
-    } finally {
-      this.active--;
+      if (e instanceof HubError) throw e;
+      throw new HubError((e as Error).message, e instanceof LimitError ? 429 : 502);
     }
+  }
+
+  /** One use of the model for `who`: counted, and held to their budget. */
+  async call<T>(who: Who, work: (backend: AssistantBackend) => Promise<T>): Promise<T> {
+    const backend = this.backend();
+    return this.guard(async () => {
+      const done = this.limiter.enter(who);
+      try { return await work(backend); } finally { done(); }
+    });
   }
 
   // ---- Summaries ------------------------------------------------------------------------
@@ -114,13 +153,16 @@ export class AI {
   }
 
   /** Folds the session's new messages into its summary now (not more than every few seconds for one session). */
-  async updateSummary(sessionId: string): Promise<SessionSummary | null> {
+  async updateSummary(who: Who, sessionId: string): Promise<SessionSummary | null> {
     this.ctx.session(sessionId);
     this.backend();
     const now = Date.now();
-    if (now - (this.lastManual.get(sessionId) ?? 0) < MANUAL_GAP_MS) throw new HubError('The summary was updated a moment ago: wait a few seconds.', 429);
-    this.lastManual.set(sessionId, now);
-    return (await this.call(() => this.summaries.update(sessionId))) ?? null;
+    // Held to a gap for each who asks: one token cannot keep the owner from updating a summary.
+    const asked = `${sessionId}|${who.key}`;
+    if (now - (this.lastManual.get(asked) ?? 0) < MANUAL_GAP_MS) throw new HubError('The summary was updated a moment ago: wait a few seconds.', 429);
+    this.lastManual.set(asked, now);
+    // Each chunk it sends to the model is counted against `who` (summaries.ts).
+    return (await this.guard(() => this.summaries.update(sessionId, who))) ?? null;
   }
 
   private summaryChanged(sessionId: string, event: SummaryEvent): void {
@@ -136,19 +178,19 @@ export class AI {
     return value.trim();
   }
 
-  async askSession(sessionId: string, body: unknown): Promise<{ answer: string }> {
+  async askSession(who: Who, sessionId: string, body: unknown): Promise<{ answer: string }> {
     this.ctx.session(sessionId);
     const question = this.question(fields(body).question);
-    return this.call(async backend => ({ answer: await this.ask.session(backend, sessionId, question) }));
+    return this.call(who, async backend => ({ answer: await this.ask.session(backend, sessionId, question) }));
   }
 
-  async askAll(body: unknown): Promise<{ answer: string }> {
+  async askAll(who: Who, body: unknown): Promise<{ answer: string }> {
     const question = this.question(fields(body).question);
-    return this.call(async backend => ({ answer: await this.ask.all(backend, question) }));
+    return this.call(who, async backend => ({ answer: await this.ask.all(backend, question) }));
   }
 
   /** The AI writes (or improves) a skill's instructions from what it is for. Nothing is saved. */
-  async draftSkill(body: unknown): Promise<{ body: string }> {
+  async draftSkill(who: Who, body: unknown): Promise<{ body: string }> {
     const f = fields(body);
     const name = words(f.name, 'A name', 80, false);
     const description = words(f.description, 'The description', 1_000, false);
@@ -156,6 +198,6 @@ export class AI {
     const cli = skillClis.includes(f.cli as SkillCli) ? f.cli as SkillCli : undefined;
     if (f.cli !== undefined && f.cli !== null && !cli) throw new HubError(`cli is one of ${skillClis.join(', ')}`);
     if (!description && !text) throw new HubError('Say what the skill is for first');
-    return this.call(backend => draftSkill(backend, { name, description, body: text, cli }));
+    return this.call(who, backend => draftSkill(backend, { name, description, body: text, cli }));
   }
 }

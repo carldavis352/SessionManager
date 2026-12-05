@@ -2,7 +2,7 @@
 // device (the worker reads the CLI's own list); the owner chooses one per CLI here, which every
 // session the app starts gets unless it is given others (New session and Overseer can choose for
 // the one session).
-import type { ModelChoice, ProviderName } from '../../../src/shared/protocol/index.ts';
+import type { AssistantInfo, ModelChoice, ProviderName } from '../../../src/shared/protocol/index.ts';
 import { api } from '../lib/api.ts';
 import { h } from '../lib/dom.ts';
 import { aiNames, offered } from '../logic/models.ts';
@@ -11,7 +11,7 @@ import { readerText } from '../logic/readers.ts';
 import { app, pageChanged } from '../app/state.ts';
 import type { ModelPick } from '../ui/modelpick.ts';
 import { fillChoice, modelRow } from '../ui/modelpick.ts';
-import { hint, lazy, makeDialog } from '../ui/dialog.ts';
+import { check, hint, lazy, makeDialog } from '../ui/dialog.ts';
 
 /** The CLI each list is for, and how to read what was chosen. */
 let rows: { provider: ProviderName; choice: ModelPick }[] = [];
@@ -19,6 +19,8 @@ let rows: { provider: ProviderName; choice: ModelPick }[] = [];
 const parts = lazy(() => {
   const list = h('div', { className: 'model-list' });
   const ai = hint();
+  const auto = check('Summarize sessions on their own, once they have gone quiet', false);
+  const prune = check('Replace the messages a summary covers by the summary (saves space; the full conversation stays on the computer)', false);
   const dialog = makeDialog({
     id: 'models-dialog', title: 'Models', submit: 'Save',
     onSubmit: async () => {
@@ -29,8 +31,21 @@ const parts = lazy(() => {
   },
   hint('The model and effort each AI starts with, unless you choose others when you start a session. Sessions the overseer starts get them too. A computer whose CLI does not have the model chosen starts it as that CLI is set there.'),
   list,
-  h('div', { className: 'model-cli' }, h('span', { className: 'field-name', textContent: "The manager's own AI" }), ai));
-  return { dialog, list, ai };
+  h('div', { className: 'model-cli' }, h('span', { className: 'field-name', textContent: "The manager's own AI" }), ai, auto.label, prune.label));
+  // Each choice is saved as soon as it is made. Both start off: nothing is sent to a model behind the owner's back.
+  for (const [pick, key] of [[auto, 'autoSummaries'], [prune, 'pruneSummarized']] as const) {
+    pick.box.addEventListener('change', async () => {
+      try {
+        app.state.assistant = await api<AssistantInfo>('PUT', '/api/assistant', { [key]: pick.box.checked });
+        pageChanged('assistant');
+        dialog.error();
+      } catch (e) {
+        pick.box.checked = !pick.box.checked;
+        dialog.error((e as Error).message);
+      }
+    });
+  }
+  return { dialog, list, ai, auto, prune };
 });
 
 const names = (list: readonly { name: string }[]): string => list.map(d => d.name).join(', ');
@@ -52,7 +67,11 @@ function whereText(provider: ProviderName): string {
 
 /** Opens Models with the owner's choice for each AI CLI that some device has. */
 export function openModels(): void {
-  const { dialog, list, ai } = parts();
+  const { dialog, list, ai, auto, prune } = parts();
+  const a = app.state.assistant;
+  auto.box.checked = !!a?.autoSummaries;
+  prune.box.checked = !!a?.pruneSummarized;
+  auto.box.disabled = prune.box.disabled = !a?.available;
   // Summaries, questions and drafts: which AI is behind them (chosen in manager.json, not here).
   ai.textContent = `${app.state.assistant?.available ? 'Used for summaries, questions and drafts: ' : 'Summaries, questions and drafts are off. '}${assistantText(app.state.assistant)}.`;
   const devices = app.state.devices;

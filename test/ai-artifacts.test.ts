@@ -67,12 +67,15 @@ test('Claude Code is started with an argument array and a fixed prompt, in a cle
     Object.assign(process.env, secrets);
     let list;
     try {
-      list = await listAccountArtifacts({ claude: '/usr/bin/claude', cwd: f.home, home: f.home, spawn: f.spawn, pollMs: 5, settleMs: 5, onStart: id => ids.push(id) });
+      list = await listAccountArtifacts({ claude: { command: '/usr/bin/claude', args: [] }, cwd: f.home, home: f.home, spawn: f.spawn, pollMs: 5, settleMs: 5, onStart: id => ids.push(id) });
     } finally { delete process.env.SM_DASHBOARD_TOKEN; }
     assert.equal(list.length, 3);
     const run = f.started[0]!;
     assert.equal(run.file, '/usr/bin/claude');
-    assert.deepEqual(run.args.slice(0, 7), ['--safe-mode', '--model', 'haiku', '--effort', 'low', '--allowedTools', 'Artifact']);
+    // The Artifact tool and no other (allowedTools alone would leave Bash and the rest available), nothing asked, nothing of the account's set-up.
+    assert.deepEqual(run.args.slice(0, 9), ['--safe-mode', '--strict-mcp-config', '--permission-mode', 'dontAsk', '--disable-slash-commands', '--tools', 'Artifact', '--allowedTools', 'Artifact']);
+    assert.deepEqual(run.args.slice(9, 13), ['--model', 'haiku', '--effort', 'low']);
+    assert.ok(!run.args.includes('--dangerously-skip-permissions') && !run.args.includes('--add-dir'));
     assert.match(run.args.at(-1)!, /^Call the Artifact tool once/);
     assert.equal(run.args[run.args.indexOf('--session-id') + 1], ids[0]);
     assert.equal(run.env.SM_DASHBOARD_TOKEN, undefined);
@@ -89,12 +92,12 @@ test('what stood in the way is said: a trust question, no sign-in, no Artifact t
   for (const [how, message] of expectations) {
     const f = fakeClaude(how);
     try {
-      await assert.rejects(listAccountArtifacts({ claude: 'claude', cwd: f.home, home: f.home, spawn: f.spawn, pollMs: 5, settleMs: 5, timeoutMs: 2_000 }), message, how);
+      await assert.rejects(listAccountArtifacts({ claude: { command: 'claude', args: [] }, cwd: f.home, home: f.home, spawn: f.spawn, pollMs: 5, settleMs: 5, timeoutMs: 2_000 }), message, how);
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   }
   const f = fakeClaude('none');
   try {
-    await assert.rejects(listAccountArtifacts({ claude: 'claude', cwd: f.home, home: f.home, spawn: f.spawn, pollMs: 5, settleMs: 5, timeoutMs: 300 }), /did not list the artifacts in time/);
+    await assert.rejects(listAccountArtifacts({ claude: { command: 'claude', args: [] }, cwd: f.home, home: f.home, spawn: f.spawn, pollMs: 5, settleMs: 5, timeoutMs: 300 }), /did not list the artifacts in time/);
   } finally { rmSync(f.home, { recursive: true, force: true }); }
 });
 

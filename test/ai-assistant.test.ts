@@ -16,7 +16,8 @@ import { ConfigError } from '../src/shared/config.ts';
 import { fakeSecret } from './ai-helpers.ts';
 
 const cwd = realpathSync.native(tmpdir());
-const deps = (env: NodeJS.ProcessEnv, claude?: string) => ({ env, cwd, findClaude: async () => claude });
+const launch = (command: string) => ({ command, args: [] as string[] });
+const deps = (env: NodeJS.ProcessEnv, claude?: string) => ({ env, cwd, findClaude: async () => (claude ? launch(claude) : undefined) });
 
 test('the backend is chosen by the setting, the keys that are set and the CLI that is installed', async () => {
   const key = { ANTHROPIC_API_KEY: fakeSecret() };
@@ -38,7 +39,7 @@ test('the backend is chosen by the setting, the keys that are set and the CLI th
 
 test('a headless run has no tools, no set-up of the account and nothing kept; the prompt is not an argument', () => {
   const args = cliArgs('claude-opus-5-5', { system: 'You summarize.', prompt: 'SECRET PROMPT', effort: 'low' });
-  assert.deepEqual(args, ['-p', '--model', 'claude-opus-5-5', '--effort', 'low', '--tools', '', '--safe-mode', '--no-session-persistence',
+  assert.deepEqual(args, ['-p', '--model', 'claude-opus-5-5', '--effort', 'low', '--tools', '', '--safe-mode', '--strict-mcp-config', '--permission-mode', 'dontAsk', '--disable-slash-commands', '--no-session-persistence',
     '--output-format', 'text', '--system-prompt', 'You summarize.']);
   assert.ok(!args.join(' ').includes('SECRET PROMPT'));
   assert.equal(cliArgs('claude-haiku-5', { system: 's', prompt: 'p', effort: 'high' }).includes('--effort'), false);
@@ -62,8 +63,8 @@ test('the run\'s environment has no Session Manager settings, tokens or keys, ex
 
 test('the CLI is started with an argument array and the prompt on standard input', async () => {
   const seen: { file: string; args: string[]; input: string; env: Record<string, string>; cwd: string }[] = [];
-  const run: RunCli = async (file, args, input, _timeout, dir, env) => { seen.push({ file, args, input, env, cwd: dir }); return 'summary'; };
-  const backend = claudeCli('/usr/bin/claude', DEFAULT_MODEL, 1000, cwd, run, { PATH: '/bin', SM_WORKER_TOKEN: 'x', ANTHROPIC_API_KEY: fakeSecret() });
+  const run: RunCli = async (l, args, input, _timeout, dir, env) => { seen.push({ file: l.command, args, input, env, cwd: dir }); return 'summary'; };
+  const backend = claudeCli(launch('/usr/bin/claude'), DEFAULT_MODEL, 1000, cwd, run, { PATH: '/bin', SM_WORKER_TOKEN: 'x', ANTHROPIC_API_KEY: fakeSecret() });
   assert.equal(await backend.complete({ system: 'sys', prompt: 'the prompt; rm -rf /', effort: 'medium' }), 'summary');
   assert.equal(seen[0]!.file, '/usr/bin/claude');
   assert.equal(seen[0]!.input, 'the prompt; rm -rf /');
@@ -83,13 +84,13 @@ test('a CLI that does not know the model is asked with its own alias from then o
   const log = console.log;
   console.log = () => {};
   try {
-    const backend = claudeCli('/usr/bin/claude', DEFAULT_MODEL, 1000, cwd, run, {});
+    const backend = claudeCli(launch('/usr/bin/claude'), DEFAULT_MODEL, 1000, cwd, run, {});
     assert.equal(await backend.complete({ system: 's', prompt: 'p', effort: 'low' }), 'ok');
     assert.equal(await backend.complete({ system: 's', prompt: 'p', effort: 'low' }), 'ok');
     assert.deepEqual(models, [DEFAULT_MODEL, 'opus', 'opus']);
     assert.equal(backend.model, 'opus');
     // Any other failure is not hidden.
-    const broken = claudeCli('/usr/bin/claude', DEFAULT_MODEL, 1000, cwd, async () => { throw new Error('Claude CLI failed (exit 2): not signed in'); }, {});
+    const broken = claudeCli(launch('/usr/bin/claude'), DEFAULT_MODEL, 1000, cwd, async () => { throw new Error('Claude CLI failed (exit 2): not signed in'); }, {});
     await assert.rejects(broken.complete({ system: 's', prompt: 'p', effort: 'low' }), /not signed in/);
   } finally { console.log = log; }
 });
@@ -99,9 +100,9 @@ test('runCli passes the prompt on standard input and the cleaned environment, an
   try {
     // Node itself stands in for the CLI: it is not Claude, and nothing is called over the network.
     const echo = ['-e', 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(s+"|"+(process.env.SM_X??"none")+"|"+process.env.KEPT))'];
-    assert.equal(await runCli(process.execPath, echo, 'a prompt', 10_000, dir, { KEPT: 'yes', PATH: process.env.PATH ?? '' }), 'a prompt|none|yes');
-    await assert.rejects(runCli(process.execPath, ['-e', 'setTimeout(()=>{},20000)'], 'x', 300, dir, { PATH: process.env.PATH ?? '' }), /did not finish within/);
-    await assert.rejects(runCli(process.execPath, ['-e', 'console.error("boom");process.exit(3)'], 'x', 5_000, dir, { PATH: process.env.PATH ?? '' }), /exit 3\): boom/);
+    assert.equal(await runCli({ command: process.execPath, args: [] }, echo, 'a prompt', 10_000, dir, { KEPT: 'yes', PATH: process.env.PATH ?? '' }), 'a prompt|none|yes');
+    await assert.rejects(runCli({ command: process.execPath, args: [] }, ['-e', 'setTimeout(()=>{},20000)'], 'x', 300, dir, { PATH: process.env.PATH ?? '' }), /did not finish within/);
+    await assert.rejects(runCli({ command: process.execPath, args: [] }, ['-e', 'console.error("boom");process.exit(3)'], 'x', 5_000, dir, { PATH: process.env.PATH ?? '' }), /exit 3\): boom/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

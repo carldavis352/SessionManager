@@ -3,14 +3,19 @@
 // scheduled when enough new messages piled up and the session went quiet, run one at a time, and
 // leave a gap between model calls and between updates of one session.
 import type { ChatMessage, SessionSummary } from '../../shared/protocol/index.ts';
-import { shorten } from '../../shared/transcripts/redact.ts';
 import type { Store, StoredMessage } from '../store/index.ts';
 import type { AssistantBackend } from './assistant.ts';
-import { Prompt, answerText } from './prompt.ts';
+import { SYSTEM } from './limits.ts';
+import type { Limiter, Who } from './limits.ts';
+import { Prompt, answerText, redactedShort } from './prompt.ts';
 import { describeSession } from './world.ts';
 import type { World } from './world.ts';
 
 export interface SummaryOptions {
+  /** Automatic updates at all: the owner turns them on (Models); until then summaries are made only when asked for. */
+  auto?: boolean;
+  /** Delete the messages a summary covers, keeping the newest few: the owner turns it on; until then every message is kept. */
+  prune?: boolean;
   /** New messages that trigger an automatic update. 0 turns automatic updates off. */
   summarizeEvery?: number;
   /** The same for sessions started outside the app; 0 (the default) leaves those to be asked for. */
@@ -48,6 +53,7 @@ Use these headings, each on its own line: Goal, Done so far, Current state, Next
 export class SummaryService {
   private store: Store;
   private world: World;
+  private limiter: Limiter;
   private backend?: AssistantBackend;
   private onChange: (sessionId: string, event: SummaryEvent) => void;
   private o: Required<SummaryOptions>;
@@ -60,11 +66,14 @@ export class SummaryService {
   /** Automatic updates run one at a time to keep model use steady. */
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(store: Store, world: World, onChange: (sessionId: string, event: SummaryEvent) => void, options: SummaryOptions = {}) {
+  constructor(store: Store, world: World, limiter: Limiter, onChange: (sessionId: string, event: SummaryEvent) => void, options: SummaryOptions = {}) {
     this.store = store;
+    this.limiter = limiter;
     this.world = world;
     this.onChange = onChange;
     this.o = {
+      auto: options.auto ?? false,
+      prune: options.prune ?? false,
       summarizeEvery: options.summarizeEvery ?? 40,
       summarizeFoundEvery: options.summarizeFoundEvery ?? 0,
       quietMs: options.quietMs ?? 60_000,
@@ -79,7 +88,8 @@ export class SummaryService {
 
   /** Different settings (from manager.json). */
   configure(options: SummaryOptions): void {
-    for (const [key, value] of Object.entries(options)) if (value !== undefined) (this.o as Record<string, number>)[key] = value;
+    for (const [key, value] of Object.entries(options)) if (value !== undefined) (this.o as Record<string, number | boolean>)[key] = value;
+    if (!this.o.auto) this.stop();
   }
 
   use(backend: AssistantBackend | undefined): void {
@@ -104,7 +114,7 @@ export class SummaryService {
   noteMessages(sessionId: string, added: number): void {
     const found = !!this.world.session(sessionId)?.external;
     const every = found ? this.o.summarizeFoundEvery : this.o.summarizeEvery;
-    if (!this.backend || !every) return;
+    if (!this.backend || !this.o.auto || !every) return;
     const before = this.pending.get(sessionId);
     const count = before === undefined ? this.store.chat.countAfter(sessionId, this.store.chat.summary(sessionId)?.throughSeq ?? 0) : before + added;
     this.pending.set(sessionId, count);
@@ -113,7 +123,8 @@ export class SummaryService {
 
   /** The session ended: capture where it left off. */
   noteEnded(sessionId: string): void {
-    if (!this.backend) return;
+    const every = this.world.session(sessionId)?.external ? this.o.summarizeFoundEvery : this.o.summarizeEvery;
+    if (!this.backend || !this.o.auto || !every) return;
     if (this.store.chat.countAfter(sessionId, this.store.chat.summary(sessionId)?.throughSeq ?? 0) > 0) this.schedule(sessionId, this.o.endedDelayMs);
   }
 
@@ -130,10 +141,10 @@ export class SummaryService {
   }
 
   /** Folds any new messages into the summary now. Concurrent calls share one run. */
-  update(sessionId: string): Promise<SessionSummary | undefined> {
+  update(sessionId: string, who: Who = SYSTEM): Promise<SessionSummary | undefined> {
     const running = this.inFlight.get(sessionId);
     if (running) return running;
-    const run = this.fold(sessionId).finally(() => this.inFlight.delete(sessionId));
+    const run = this.fold(sessionId, who).finally(() => this.inFlight.delete(sessionId));
     this.inFlight.set(sessionId, run);
     return run;
   }
@@ -154,15 +165,15 @@ export class SummaryService {
         // A gap between model calls, whichever session they are for.
         const wait = this.o.minGapMs - (Date.now() - this.lastCall);
         if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-        if (!this.backend || !this.world.session(sessionId)) return;
-        await this.update(sessionId);
+        if (!this.backend || !this.o.auto || !this.world.session(sessionId)) return;
+        await this.update(sessionId, SYSTEM);
       }).catch(() => {});
     }, delayMs);
     timer.unref?.();
     this.timers.set(sessionId, timer);
   }
 
-  private async fold(sessionId: string): Promise<SessionSummary | undefined> {
+  private async fold(sessionId: string, who: Who): Promise<SessionSummary | undefined> {
     const backend = this.backend;
     if (!backend) throw new Error('The manager\'s AI is not available.');
     const session = this.world.session(sessionId);
@@ -182,8 +193,12 @@ export class SummaryService {
           .say(text ? '' : 'There is no previous summary: this is the start of the session.')
           .data('conversation', this.formatMessages(chunk))
           .build(SUMMARY_SYSTEM);
+        // Every call to the model is counted, one per chunk.
+        const done = this.limiter.enter(who);
         this.lastCall = Date.now();
-        text = answerText(await backend.complete({ ...request, effort: 'low' }), MAX_SUMMARY_CHARS);
+        try {
+          text = answerText(await backend.complete({ ...request, effort: 'low' }), MAX_SUMMARY_CHARS);
+        } finally { done(); }
         if (!text) throw new Error('The AI gave no summary.');
         covered += chunk.length;
         // Saved per chunk, so a long backlog keeps its progress if a later chunk fails.
@@ -191,7 +206,7 @@ export class SummaryService {
           text, throughSeq: chunk.at(-1)!.seq, covered, updatedAt: new Date().toISOString(), model: backend.model,
         });
       }
-      this.store.chat.pruneSummarized(sessionId, this.o.keepRecent);
+      if (this.o.prune) this.store.chat.pruneSummarized(sessionId, this.o.keepRecent);
       this.pending.delete(sessionId);
       this.lastRun.set(sessionId, Date.now());
       const summary = this.get(sessionId);
@@ -205,7 +220,7 @@ export class SummaryService {
 
   /** Messages as lines of a block, each cut to size. */
   formatMessages(messages: ChatMessage[]): string {
-    return messages.map(m => `[${m.role}] ${shorten(m.text, this.o.maxMessageChars)}`).join('\n\n');
+    return messages.map(m => `[${m.role}] ${redactedShort(m.text, this.o.maxMessageChars)}`).join('\n\n');
   }
 
   private chunks(messages: StoredMessage[]): StoredMessage[][] {

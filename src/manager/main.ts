@@ -1,14 +1,13 @@
 // The manager: serves the dashboard and its API, and takes the workers' connections.
 // `node src/manager/main.ts init` writes a manager.json with fresh tokens.
-import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { dataDir } from '../shared/config.ts';
-import { findExecutable } from '../shared/executables.ts';
 import { onRestartRequest } from '../shared/files.ts';
 import { tailscaleStatus } from '../shared/tailscale.ts';
 import { listAccountArtifacts, ptySpawner } from './ai/accountartifacts.ts';
-import { createAssistant } from './ai/assistant.ts';
+import { createAssistant, findClaudeCli } from './ai/assistant.ts';
 import { assistantSettings } from './ai/settings.ts';
 import { Hosts, tailnetAddresses } from './auth/hosts.ts';
 import { ConfigError, initManagerConfig, loadManagerConfig, managerConfigPath } from './config.ts';
@@ -48,14 +47,17 @@ try {
   process.exit(1);
 }
 const assistant = await createAssistant(settings.assistant, dataDir());
-hub.ai.use(assistant, settings.summaries);
+hub.ai.use(assistant, settings.summaries, settings.limits);
 console.log(assistant.available ? `The manager's AI: ${assistant.backend.name} (${assistant.backend.model})` : `The manager's AI is off: ${assistant.reason}`);
 
 // The owner's whole list of claude.ai artifacts, read through Claude Code here in a folder it
 // trusts: soon after starting, every six hours, and when the Artifacts view asks.
-const claude = await findExecutable('claude');
-const artifactsFolder = config.artifactsFolder ?? (config.overseer && existsSync(config.overseer.folder) ? config.overseer.folder : undefined);
-if (claude && !/.(cmd|bat)$/i.test(claude) && artifactsFolder) {
+// It runs in a folder of its own, empty, in the data folder (or the one the owner names): never in a
+// folder with a project's files in it.
+const claude = await findClaudeCli();
+const artifactsFolder = config.artifactsFolder ?? join(dataDir(), 'artifacts-run');
+if (claude) {
+  await mkdir(artifactsFolder, { recursive: true, mode: 0o700 });
   hub.artifacts.useLister(async onStart => listAccountArtifacts({ claude, cwd: artifactsFolder, home: homedir(), spawn: await ptySpawner(), onStart }));
   const refreshArtifacts = () => hub.artifacts.refresh().then(list => { if (list.listError) console.log(`Artifact list: ${list.listError}`); }, () => {});
   setTimeout(refreshArtifacts, 2 * 60_000).unref();
