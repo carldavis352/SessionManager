@@ -120,3 +120,9 @@ test('the manager\'s address for the tools comes from the one the worker connect
   assert.equal(managerHttpUrl('ws://127.0.0.1:7400/worker'), 'http://127.0.0.1:7400');
   assert.equal(managerHttpUrl('wss://manager.example.ts.net:7443/worker'), 'https://manager.example.ts.net:7443');
 });
+
+test('icacls is given the account with its domain', async () => {
+  const { currentUser } = await import('../src/worker/sessiontools.ts');
+  assert.equal(currentUser({ USERDOMAIN: 'OFFICE', USERNAME: 'alex' }), 'OFFICE\\alex');
+  assert.equal(currentUser({ USERNAME: 'alex' }), 'alex');
+});

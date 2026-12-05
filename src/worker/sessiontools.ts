@@ -24,9 +24,9 @@ const TOKEN = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 const SESSION = /^(?!-)[\w-]{1,80}$/;
 
 /** The account the worker runs as, as icacls names it. */
-function currentUser(env = process.env): string {
+export function currentUser(env = process.env): string {
   const name = env.USERNAME?.trim() || userInfo().username;
-  return env.USERDOMAIN?.trim() ? `${env.USERDOMAIN.trim()}\${name}` : name;
+  return env.USERDOMAIN?.trim() ? `${env.USERDOMAIN.trim()}\\${name}` : name;
 }
 
 /** Windows: only this account may open the folder and what is in it (inherited rights removed). */
@@ -64,6 +64,8 @@ export class SessionToolsFiles {
   private readonly script: string;
   private readonly options: SessionToolsOptions;
   private tools = new Map<string, SessionTools>();
+  /** Folders already limited to this account (icacls is run once per folder). */
+  private restricted = new Set<string>();
   /** set() and clear() one after another, so files are never written and removed at once. */
   private queue: Promise<void> = Promise.resolve();
 
@@ -118,7 +120,10 @@ export class SessionToolsFiles {
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await chmod(folder, 0o700).catch(() => {});
     // Before the token goes in: on Windows the mode bits above mean little.
-    if ((this.options.platform ?? process.platform) === 'win32') await (this.options.restrict ?? restrictToUser)(folder);
+    if ((this.options.platform ?? process.platform) === 'win32' && !this.restricted.has(folder)) {
+      await (this.options.restrict ?? restrictToUser)(folder);
+      this.restricted.add(folder);
+    }
     const tokenFile = join(folder, 'token');
     await writePrivate(tokenFile, token);
     const tools: SessionTools = {
