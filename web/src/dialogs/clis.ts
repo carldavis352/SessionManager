@@ -2,7 +2,7 @@
 // it is signed in, as each computer's app last asked it: when it starts, every hour, and on Check
 // now. Under them, GitHub: whether git there has a login it can use without asking, and the GitHub
 // CLI. To sign in or update, the owner runs what it says on that computer, in a terminal there.
-import type { CliInfo, DeviceView } from '../../../src/shared/protocol/index.ts';
+import type { CliCheckAnswer, CliInfo, DeviceView } from '../../../src/shared/protocol/index.ts';
 import { api } from '../lib/api.ts';
 import type { Child } from '../lib/dom.ts';
 import { h } from '../lib/dom.ts';
@@ -122,7 +122,7 @@ const parts = lazy(() => {
     note = '';
     render(true);
     try {
-      const { notChecked } = await api<{ checked: string[]; notChecked: { device: string; why: string }[] }>('POST', '/api/clis/check', {});
+      const { notChecked } = await api<CliCheckAnswer>('POST', '/api/clis/check', {});
       note = notCheckedText(notChecked);
     } catch (e) {
       note = `Could not check: ${(e as Error).message}`;

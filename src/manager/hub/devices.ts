@@ -1,7 +1,7 @@
 // Questions for a device: its folders (the picker), its files (the Explorer), its tmux sessions,
 // its repositories, and its CLIs' health. Each is asked of its worker, which keeps to its approved
 // folders; the manager checks the device can answer before asking.
-import type { BrowseListing, FolderListing, PublishedVersions, RepoInfo, TailnetDevice, TmuxSession } from '../../shared/protocol/index.ts';
+import type { BrowseListing, CliCheckAnswer, FolderListing, PublishedVersions, RepoInfo, TailnetDevice, TmuxSession } from '../../shared/protocol/index.ts';
 import { isTerminal, isTmuxName } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -86,7 +86,7 @@ export class Devices {
   }
 
   /** Check now: each device (or the one named) asks its AI CLIs about themselves again. */
-  async checkClis(deviceId?: string): Promise<{ checked: string[]; notChecked: { device: string; why: string }[] }> {
+  async checkClis(deviceId?: string): Promise<CliCheckAnswer> {
     const devices = [...this.ctx.devices.values()].map(d => d.info).filter(d => !deviceId || d.id === deviceId);
     if (deviceId && !devices.length) throw new HubError('Unknown device', 404);
     const checked: string[] = [];
