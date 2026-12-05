@@ -121,8 +121,42 @@ test('the manager\'s address for the tools comes from the one the worker connect
   assert.equal(managerHttpUrl('wss://manager.example.ts.net:7443/worker'), 'https://manager.example.ts.net:7443');
 });
 
-test('icacls is given the account with its domain', async () => {
-  const { currentUser } = await import('../src/worker/sessiontools.ts');
-  assert.equal(currentUser({ USERDOMAIN: 'OFFICE', USERNAME: 'alex' }), 'OFFICE\\alex');
-  assert.equal(currentUser({ USERNAME: 'alex' }), 'alex');
+test('icacls is given the account by its SID, from whoami, never from the environment', async () => {
+  const { currentUserSid, parseWhoamiSid } = await import('../src/worker/sessiontools.ts');
+  assert.equal(parseWhoamiSid('"office\\alex","S-1-5-21-1000-2000-3000-1001"\r\n'), 'S-1-5-21-1000-2000-3000-1001');
+  for (const odd of ['', 'alex', '"office\\alex","S-1-5-21-x"', '"a","S-1-5-21-1 /grant Everyone:F"']) assert.equal(parseWhoamiSid(odd), undefined, odd);
+  let asked = 0;
+  const run = async () => { asked++; return '"office\\alex","S-1-5-21-1000-2000-3000-1001"'; };
+  assert.equal(await currentUserSid(run), 'S-1-5-21-1000-2000-3000-1001');
+  assert.equal(await currentUserSid(run), 'S-1-5-21-1000-2000-3000-1001');
+  assert.equal(asked, 1, 'asked once and kept');
+});
+
+test('a session folder made again after it was removed is restricted again', async () => {
+  const f = setup('win32');
+  try {
+    await f.files.set({ 's-1': 'aaa.bbb.ccc' });
+    await f.files.set({});
+    await f.files.set({ 's-1': 'aaa.bbb.ccc' });
+    const folder = join(f.data, 'session-tools', 's-1');
+    assert.deepEqual(f.restricted, [folder, folder]);
+    // Removed by something else meanwhile: made again, restricted again.
+    rmSync(folder, { recursive: true, force: true });
+    await f.files.set({ 's-1': 'aaa.bbb.ccc' });
+    assert.deepEqual(f.restricted, [folder, folder, folder]);
+  } finally { f.cleanup(); }
+});
+
+test('a token that could not be written still takes back every token not sent again', async () => {
+  const f = setup();
+  try {
+    await f.files.set({ 's-1': 'aaa.bbb.ccc', 's-2': 'ddd.eee.fff' });
+    // s-2's folder is in the way of its files: its write fails.
+    rmSync(join(f.data, 'session-tools', 's-2'), { recursive: true, force: true });
+    writeFileSync(join(f.data, 'session-tools', 's-2'), 'in the way');
+    await assert.rejects(f.files.set({ 's-2': 'ggg.hhh.iii', 's-3': 'jjj.kkk.lll' }));
+    assert.ok(!existsSync(join(f.data, 'session-tools', 's-1')), 'the token taken back is gone');
+    assert.equal(f.files.current('s-1'), undefined);
+    assert.equal(f.files.current('s-2'), undefined);
+  } finally { f.cleanup(); }
 });

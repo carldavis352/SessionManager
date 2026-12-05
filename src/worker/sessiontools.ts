@@ -6,7 +6,6 @@
 // take MCP servers for one run are given them that way (cli/claude.ts, cli/codex.ts).
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SessionTools } from './cli/types.ts';
@@ -23,16 +22,42 @@ export function managerHttpUrl(workerUrl: string): string {
 const TOKEN = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 const SESSION = /^(?!-)[\w-]{1,80}$/;
 
-/** The account the worker runs as, as icacls names it. */
-export function currentUser(env = process.env): string {
-  const name = env.USERNAME?.trim() || userInfo().username;
-  return env.USERDOMAIN?.trim() ? `${env.USERDOMAIN.trim()}\\${name}` : name;
+/** A Windows security identifier (S-1-5-21-…). */
+const SID = /^S-1-\d+(?:-\d+){1,14}$/;
+
+/** The SID in `whoami /user /fo csv /nh` output ("domain\name","S-1-5-…"); undefined when there is none. */
+export function parseWhoamiSid(out: string): string | undefined {
+  const sid = out.trim().split(/\r?\n/)[0]?.match(/"(S-1-[\d-]+)"\s*$/)?.[1];
+  return sid && SID.test(sid) ? sid : undefined;
+}
+
+export type RunWhoami = () => Promise<string>;
+const runWhoami: RunWhoami = () => new Promise((resolve, reject) => {
+  execFile('whoami', ['/user', '/fo', 'csv', '/nh'], { timeout: 15_000, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
+});
+
+let ownSid: Promise<string> | undefined;
+
+/**
+ * The security identifier of the account this process runs as, asked of Windows once (whoami) and
+ * kept: not the USERNAME and USERDOMAIN variables, which the environment could set to anything.
+ */
+export function currentUserSid(run: RunWhoami = runWhoami): Promise<string> {
+  ownSid ??= run().then(out => {
+    const sid = parseWhoamiSid(out);
+    if (!sid) throw new Error('whoami did not say which account this is');
+    return sid;
+  });
+  ownSid.catch(() => { ownSid = undefined; });
+  return ownSid;
 }
 
 /** Windows: only this account may open the folder and what is in it (inherited rights removed). */
-export function restrictToUser(folder: string, user = currentUser()): Promise<void> {
+export async function restrictToUser(folder: string, sid?: string): Promise<void> {
+  const who = sid ?? (await currentUserSid());
+  if (!SID.test(who)) throw new Error('Not an account identifier');
   return new Promise((resolve, reject) => {
-    execFile('icacls', [folder, '/inheritance:r', '/grant:r', `${user}:(OI)(CI)F`], { timeout: 15_000, windowsHide: true }, error =>
+    execFile('icacls', [folder, '/inheritance:r', '/grant:r', `*${who}:(OI)(CI)F`], { timeout: 15_000, windowsHide: true }, error =>
       (error ? reject(new Error(`Could not restrict ${folder} to this account: ${error.message}`)) : resolve()));
   });
 }
@@ -85,14 +110,18 @@ export class SessionToolsFiles {
     return this.serial(async () => {
       const kept = new Map<string, SessionTools>();
       const given = tokens && typeof tokens === 'object' ? Object.entries(tokens) : [];
-      await mkdir(this.folder, { recursive: true, mode: 0o700 });
-      for (const [sessionId, token] of given) {
-        if (!SESSION.test(sessionId) || typeof token !== 'string' || !TOKEN.test(token)) continue;
-        if (known && !known(sessionId)) continue;
-        kept.set(sessionId, await this.write(sessionId, token));
+      try {
+        await mkdir(this.folder, { recursive: true, mode: 0o700 });
+        for (const [sessionId, token] of given) {
+          if (!SESSION.test(sessionId) || typeof token !== 'string' || !TOKEN.test(token)) continue;
+          if (known && !known(sessionId)) continue;
+          kept.set(sessionId, await this.write(sessionId, token));
+        }
+      } finally {
+        // Even when a write failed: only what was written now is kept, and every token taken back goes.
+        this.tools = kept;
+        await this.removeOthers();
       }
-      this.tools = kept;
-      await this.removeOthers();
     });
   }
 
@@ -117,9 +146,11 @@ export class SessionToolsFiles {
 
   private async write(sessionId: string, token: string): Promise<SessionTools> {
     const folder = join(this.folder, sessionId);
-    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const made = await mkdir(folder, { recursive: true, mode: 0o700 });
     await chmod(folder, 0o700).catch(() => {});
-    // Before the token goes in: on Windows the mode bits above mean little.
+    // Before the token goes in: on Windows the mode bits above mean little. A folder made again
+    // (after it was removed, by this worker or anything else) is restricted again.
+    if (made !== undefined) this.restricted.delete(folder);
     if ((this.options.platform ?? process.platform) === 'win32' && !this.restricted.has(folder)) {
       await (this.options.restrict ?? restrictToUser)(folder);
       this.restricted.add(folder);
@@ -146,6 +177,7 @@ export class SessionToolsFiles {
     }
     for (const name of names) {
       if (this.tools.has(name)) continue;
+      this.restricted.delete(join(this.folder, name));
       try {
         await rm(join(this.folder, name), { recursive: true, force: true });
       } catch (e) {
