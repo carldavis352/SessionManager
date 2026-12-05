@@ -24,6 +24,9 @@ const CASES: Record<string, string> = {
   'a run of line breaks': `x${'\n'.repeat(SIZE)}y`, 'a run of spaces': `x${' '.repeat(SIZE)}y`, 'an open fence of blank lines': `\`\`\`\n${' \n'.repeat(SIZE / 2)}`,
 };
 
+/** 50 ms, scaled by SM_PERF_SLACK on slow shared machines such as CI runners (a quadratic case takes seconds). */
+const LIMIT = 50 * (Number(process.env.SM_PERF_SLACK) || 1);
+
 /** The quickest of three runs, in milliseconds: one slow moment of the machine is not the code. */
 function fastest(run: () => void): number {
   let best = Infinity;
@@ -39,9 +42,9 @@ for (const [name, text] of Object.entries(CASES)) {
   test(`markdown stays fast: ${name}`, () => {
     assert.ok(text.length >= SIZE * 0.9, 'a big input');
     const ms = fastest(() => parse(text));
-    assert.ok(ms < 50, `parse took ${ms.toFixed(1)} ms`);
+    assert.ok(ms < LIMIT, `parse took ${ms.toFixed(1)} ms`);
     const parts = fastest(() => messageParts(text));
-    assert.ok(parts < 50, `messageParts took ${parts.toFixed(1)} ms`);
+    assert.ok(parts < LIMIT, `messageParts took ${parts.toFixed(1)} ms`);
   });
 }
 

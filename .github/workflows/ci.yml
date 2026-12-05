@@ -24,6 +24,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        env:
+          # Shared runners are slower and noisier than a desktop; timing tests still catch runaway cases.
+          SM_PERF_SLACK: 3
 
   checks:
     runs-on: ubuntu-latest
