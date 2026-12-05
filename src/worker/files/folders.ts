@@ -3,7 +3,7 @@
 import { opendir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { FolderEntry, FolderListing } from '../../shared/protocol/index.ts';
-import { insideGit, realRoots, rootOf } from './roots.ts';
+import { insideGit, localPath, realRoots, rootOf } from './roots.ts';
 
 export interface FolderLimits {
   /** Entries returned when listing one folder. */
@@ -36,6 +36,7 @@ export const searchWords = (query: string): string[] => query.toLowerCase().spli
  * `path` as a real folder inside one of the real `places`, never inside .git; throws otherwise.
  */
 export async function placeFolder(places: string[], path: string): Promise<string> {
+  localPath(path);
   let real: string;
   try { real = await realpath(path); } catch { throw new Error(`Folder does not exist: ${path}`); }
   const root = rootOf(places, real);

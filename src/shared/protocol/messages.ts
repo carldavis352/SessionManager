@@ -6,7 +6,7 @@ import type { DashboardState } from './dashboard.ts';
 import type { DeviceInfo } from './devices.ts';
 import type { BrowseListing, DocFile, FolderListing } from './files.ts';
 import type { RepoAnswer, RepoAsk, RepoInfo } from './repos.ts';
-import type { ProviderName, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
+import type { PromptSource, ProviderName, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
 import type { BoardWork, Work } from './work.ts';
 
 /** A worker's answer to a manager request that carries a requestId. */
@@ -80,7 +80,8 @@ export type WorkerMessage =
 export type ManagerMessage =
   | ({ type: 'start'; requestId: string } & StartRequest)
   | { type: 'input'; sessionId: string; data: string }
-  | { type: 'prompt'; requestId: string; sessionId: string; text: string }
+  /** source: who typed it (see PromptSource); a worker treats a prompt without one as from a tool. */
+  | { type: 'prompt'; requestId: string; sessionId: string; text: string; source?: PromptSource }
   | { type: 'resize'; sessionId: string; cols: number; rows: number }
   | { type: 'redraw'; sessionId: string }
   /**

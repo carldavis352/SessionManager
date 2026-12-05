@@ -103,6 +103,14 @@ export interface ExternalInfo {
   background?: boolean;
 }
 
+/**
+ * Who a prompt comes from. owner: typed by the owner in the dashboard. tool: anything else (the
+ * session tools, an overseer, a schedule). A worker treats a prompt without one as from a tool: such
+ * a prompt may not start with "!" (a shell command in Claude Code and Codex).
+ */
+export type PromptSource = 'owner' | 'tool';
+export const promptSources: readonly PromptSource[] = ['owner', 'tool'];
+
 export interface StartRequest {
   provider: ProviderName;
   cwd: string;
@@ -112,6 +120,8 @@ export interface StartRequest {
    */
   dirs?: string[];
   prompt?: string;
+  /** Who the first prompt comes from (see PromptSource); absent counts as a tool. */
+  source?: PromptSource;
   /** For an AI CLI: the model and effort to use; absent for the CLI's own. */
   model?: string;
   effort?: string;

@@ -8,7 +8,9 @@ import { setAgyMap } from './cli/agy.ts';
 import type { ExternalSessions } from './discovery/index.ts';
 import { browse } from './files/browse.ts';
 import { listFolders } from './files/folders.ts';
-import { chosenFolder } from './files/uploads.ts';
+import { confinedUploads } from './files/uploads.ts';
+import { Limiter } from './limits.ts';
+import type { ReportedTranscripts } from './reported.ts';
 import type { SessionManager } from './sessions/manager.ts';
 import type { SessionToolsFiles } from './sessiontools.ts';
 import { listSubagents, subagentChat } from './subagents.ts';
@@ -27,6 +29,9 @@ export interface WorkerContext {
   /** The owner's Check now: agy asked again, each CLI asked about itself, the device sent again. */
   checkNow: () => Promise<void>;
   log: (line: string) => void;
+  /** The conversations this worker reported: the only ones a request may name by path. */
+  reported?: ReportedTranscripts;
+  limiter?: Limiter;
 }
 
 /** Repositories (git) come in a later version: the request is answered, plainly. */
@@ -37,11 +42,21 @@ type Answer = Omit<WorkerReply, 'type' | 'requestId' | 'ok' | 'error'>;
 
 export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => void {
   const { sessions, found } = ctx;
+  const limiter = ctx.limiter ?? new Limiter();
+  let kind = '';
+  /** Answers a request once its work is done; a few of each heavy kind at a time (limits.ts). */
   const answer = (requestId: string, work: () => Answer | Promise<Answer>) => {
-    Promise.resolve().then(work).then(
+    limiter.run(kind, work).then(
       result => ctx.send({ type: 'reply', requestId, ok: true, ...result }),
       e => ctx.send({ type: 'reply', requestId, ok: false, error: (e as Error).message }));
   };
+  /** A conversation file the manager names: read only when this worker reported it (reported.ts). */
+  const reported = (path: string) => {
+    if (!ctx.reported?.has(path)) throw new Error('That conversation is not one this device has reported.');
+    return path;
+  };
+  /** The folder the owner chose for uploads, when it is one the worker may write in (uploads.ts). */
+  const uploadsTo = (given: string) => confinedUploads(given, { home: ctx.home, uploads: ctx.uploadFolder, roots: ctx.roots });
   /** A request about a session this worker runs: refused for one it only found running. */
   const own = (sessionId: string) => {
     if (found?.has(sessionId)) throw new Error(READ_ONLY);
@@ -49,6 +64,7 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
   const tmuxPath = () => ctx.clis().find(c => c.provider === 'tmux')?.path;
 
   return message => {
+    kind = message.type;
     switch (message.type) {
       case 'input': return found?.has(message.sessionId) ? undefined : sessions.input(message.sessionId, message.data);
       case 'resize': return sessions.resize(message.sessionId, message.cols, message.rows);
@@ -60,7 +76,12 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
         const { type: _type, requestId, ...request } = message;
         return answer(requestId, async () => ({ session: await sessions.start(request) }));
       }
-      case 'prompt': return answer(message.requestId, async () => { own(message.sessionId); await sessions.prompt(message.sessionId, message.text); return {}; });
+      case 'prompt': return answer(message.requestId, async () => {
+        own(message.sessionId);
+        // Without a source it is from a tool, never taken as the owner's own typing.
+        await sessions.prompt(message.sessionId, message.text, { source: message.source ?? 'tool' });
+        return {};
+      });
       case 'stop': return answer(message.requestId, () => { own(message.sessionId); return { session: sessions.stop(message.sessionId) }; });
       case 'resume': return answer(message.requestId, async () => { own(message.sessionId); return { session: await sessions.resume(message.sessionId, message.session) }; });
       case 'forget': return answer(message.requestId, async () => { own(message.sessionId); await sessions.forget(message.sessionId); return {}; });
@@ -75,18 +96,18 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
       });
       case 'chat': return answer(message.requestId, async () => {
         // A session this worker no longer follows is read where the manager says it was kept, if
-        // that is inside its CLI's own folder for conversations.
+        // this worker reported it there and that is inside its CLI's own folder for conversations.
         let chat = (await sessions.wholeChat(message.sessionId)) ?? (await found?.wholeChat(message.sessionId));
         if (!chat && message.transcriptPath && !isTerminal(message.provider)) {
           chat = await wholeChat(providers[message.provider], ctx.home, {
-            provider: message.provider, path: message.transcriptPath, providerSessionId: message.providerSessionId,
+            provider: message.provider, path: reported(message.transcriptPath), providerSessionId: message.providerSessionId,
           }, true);
         }
         if (!chat) throw new Error('Its conversation is not kept on this device.');
         return { chat };
       });
       case 'subagents': return answer(message.requestId, async () => {
-        const source = { provider: providers[message.provider], home: ctx.home, transcriptPath: message.transcriptPath };
+        const source = { provider: providers[message.provider], home: ctx.home, transcriptPath: reported(message.transcriptPath) };
         if (!message.agentId) return { subagents: await listSubagents(source) };
         const { messages, cut } = await subagentChat(source, message.agentId);
         return { chat: messages, ...(cut ? { cut } : {}) };
@@ -95,14 +116,16 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
       case 'doc': return answer(message.requestId, async () => ({ doc: await sessions.readDoc(message.sessionId, message.path) }));
       case 'folders': return answer(message.requestId, async () => ({ folders: await listFolders(ctx.roots, message.path, message.query) }));
       case 'browse': return answer(message.requestId, async () => {
-        // The owner's uploads folder for the device, where one is chosen, in place of this worker's own.
+        // The owner's uploads folder for the device, where one is chosen and allowed, in place of this
+        // worker's own; it is inside a place listed anyway, so nothing more becomes browsable.
         let uploads = ctx.uploadFolder;
-        try { if (message.uploads) uploads = chosenFolder(message.uploads, ctx.home); } catch { /* this worker's own */ }
+        if (message.uploads) uploads = await uploadsTo(message.uploads).catch(() => ctx.uploadFolder);
         return { browse: await browse(ctx.roots, uploads, message.path, message.query, message.hidden === true) };
       });
       case 'file': return answer(message.requestId, async () => {
         if (found?.has(message.sessionId)) throw new Error('This session was started outside the app, so nothing can be sent to it.');
-        const folder = message.folder ? chosenFolder(message.folder, ctx.home) : undefined;
+        const folder = message.folder ? await uploadsTo(message.folder) : undefined;
+
         return { file: await sessions.addUpload(message.sessionId, message.name, message.data, message.kind === 'file' ? 'file' : 'picture', folder) };
       });
       case 'terminals': return answer(message.requestId, async () => {

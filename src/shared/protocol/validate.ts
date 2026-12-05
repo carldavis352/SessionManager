@@ -9,6 +9,7 @@ import type { BrowserMessage, ManagerMessage, WorkerMessage } from './messages.t
 import { fileName, label } from './names.ts';
 import { COMMIT_EMAIL } from './repos.ts';
 import type { RepoAskKind } from './repos.ts';
+import { promptSources } from './sessions.ts';
 import { chatMessage, deviceInfo, effort, model, provider, replyFields, sessionInfo, toolStep } from './shapes.ts';
 
 /** Terminal sizes a page or the manager may ask for. */
@@ -98,10 +99,10 @@ const resumeFor: Check = (v, at) => {
 const managerShapes: Record<ManagerMessage['type'], Check> = {
   start: both(request({
     provider, cwd: text, dirs: opt(list(text, 100)), prompt: optText, model: opt(model), effort: opt(effort),
-    resume: opt(str(128)), cols: opt(cols), rows: opt(rows), startedBy: text,
+    resume: opt(str(128)), cols: opt(cols), rows: opt(rows), startedBy: text, source: opt(oneOf(promptSources)),
   }), resumeFor),
   input: shape({ sessionId: id, data: text }),
-  prompt: request({ sessionId: id, text }),
+  prompt: request({ sessionId: id, text, source: opt(oneOf(promptSources)) }),
   resize: shape({ sessionId: id, cols, rows }),
   redraw: shape({ sessionId: id }),
   resend: shape({ sessionId: id, messagesAfter: opt(count), snapshot: optBool }),

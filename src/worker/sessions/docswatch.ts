@@ -1,6 +1,5 @@
 // A running session's documents folder, looked at now and then (staggered, never two looks at once)
 // so its page lists what it wrote for the owner.
-import { join } from 'node:path';
 import { isTerminal } from '../../shared/protocol/index.ts';
 import { listDocs } from '../files/docs.ts';
 import type { Live } from './live.ts';
@@ -8,7 +7,7 @@ import type { Live } from './live.ts';
 /** Looks at a session's documents folder. Returns whether what is in it changed. */
 export async function scanDocs(root: string | undefined, live: Live): Promise<boolean> {
   if (!root || isTerminal(live.info.provider) || live.info.external) return false;
-  const docs = await listDocs(join(root, live.info.id)).catch(() => []);
+  const docs = await listDocs(root, live.info.id).catch(() => []);
   if (JSON.stringify(docs) === JSON.stringify(live.info.docs ?? [])) return false;
   if (docs.length) live.info.docs = docs;
   else delete live.info.docs;

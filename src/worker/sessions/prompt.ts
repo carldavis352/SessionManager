@@ -1,5 +1,6 @@
 // Typing a prompt into a CLI's terminal and pressing Enter at the right moment. Nothing here holds
 // up other sessions: it waits on timers, and the terminal's own input is never queued behind it.
+import type { PromptSource } from '../../shared/protocol/index.ts';
 import { isTerminal } from '../../shared/protocol/index.ts';
 import { plainScreen, waitingForKey } from '../../shared/screen.ts';
 import type { Live } from './live.ts';
@@ -55,24 +56,49 @@ function echoed(live: Live, typedAt: number, length: number, timing: PromptTimin
   });
 }
 
+/** What the screen asking for a key makes of a prompt: it is refused, as its Enter would answer that. */
+export const WAITS_FOR_KEY = 'The session waits for a key (an approval or a question): answer it in its terminal first.';
+
 /**
- * Types `text` and presses Enter once the CLI has settled. `whenFree`: wait while its screen asks
- * for a key first (whether to trust its folder, say), as typed there its Enter would answer that.
+ * A prompt as it may be typed: text only. Line breaks become \n; every other control character
+ * (Enter's \r, ESC and so every escape sequence, including the one that ends a bracketed paste,
+ * and C1 controls) is taken out, so a prompt can never act as keys. Keys go only through input.
  */
-export async function typePrompt(live: Live, text: string, timing: PromptTiming, whenFree = false): Promise<void> {
+export function promptText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+}
+
+/**
+ * Refuses a prompt from a tool that starts with "!": Claude Code and Codex run that as a shell
+ * command. The owner may type one in the dashboard.
+ */
+export function checkPromptSource(text: string, source: PromptSource): void {
+  if (source !== 'owner' && /^\s*!/.test(text)) throw new Error('A prompt from a tool may not start with "!", which the CLI would run as a shell command.');
+}
+
+/**
+ * Types `text` (promptText) and presses Enter once the CLI has settled. While its screen asks for a
+ * key (an approval, whether to trust its folder) a prompt is refused, as typed there its Enter would
+ * answer that; `whenFree` (the first prompt of a start) waits for it to be answered instead.
+ */
+export async function typePrompt(live: Live, raw: string, timing: PromptTiming, whenFree = false): Promise<void> {
+  const text = promptText(raw);
   // A CLI started again has a new readiness to wait for.
   for (let ready = live.ready; ; ready = live.ready) {
     await ready;
     if (live.ready !== ready) continue;
-    if (!whenFree || !live.pty || !asksForKey(live)) break;
+    if (!live.pty || !asksForKey(live)) break;
+    if (!whenFree) throw new Error(WAITS_FOR_KEY);
     await quietAgain(live, timing.readyQuietMs);
   }
   const pty = live.pty;
   if (!pty) throw new Error('Session is not running');
-  // Bracketed paste keeps a multi-line prompt from being sent line by line and gets a long one taken
-  // in at once. Windows PowerShell does not understand it, and there each line is meant to be entered.
-  if (live.info.provider === 'powershell') pty.write(text.replace(/\r?\n/g, '\r'));
-  else pty.write(text.includes('\n') || text.length > 200 ? `\x1b[200~${text}\x1b[201~` : text);
+  // An AI CLI gets every prompt as a bracketed paste, so nothing in it is read as a key and a
+  // multi-line one is not sent line by line. A shell reads lines: Windows PowerShell does not
+  // understand paste, and there each line is meant to be entered; tmux gets paste for several lines.
+  if (live.info.provider === 'powershell') pty.write(text.replace(/\n/g, '\r'));
+  else if (isTerminal(live.info.provider)) pty.write(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
+  else pty.write(text.length > 1 ? `\x1b[200~${text}\x1b[201~` : text);
   // A CLI still taking in a prompt takes an Enter into it as a new line, so it is pressed once the CLI
   // has had time for its length, shown something since and been quiet a while. A shell reads lines.
   if (isTerminal(live.info.provider)) await new Promise(resolve => setTimeout(resolve, 150));

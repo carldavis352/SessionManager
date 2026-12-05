@@ -11,5 +11,5 @@ export * from './dashboard.ts';
 export * from './messages.ts';
 export { checkBrowserMessage, checkManagerMessage, checkWorkerMessage, isBrowserMessage, isManagerMessage, isWorkerMessage, parseMessage } from './validate.ts';
 export type { Check } from './checks.ts';
-export { idPattern, isGitRef } from './checks.ts';
+export { appSessionIdPattern, idPattern, isAppSessionId, isGitRef } from './checks.ts';
 export { fileName, isLabel, isSafeId, isTmuxName, label, MAX_FILE_NAME_BYTES, sanitizeFileName } from './names.ts';

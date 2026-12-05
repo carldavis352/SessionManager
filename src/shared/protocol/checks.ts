@@ -18,6 +18,12 @@ export const str = (max = Infinity): Check => (v, at) =>
  */
 export const idPattern = /^\w[\w.-]{0,127}$/;
 
+/** The IDs this app gives the sessions it starts (UUIDs); sessions found running outside the app have other IDs. */
+export const appSessionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Whether a value is an ID this app gives its own sessions: the only names a session's folders on a device have. */
+export const isAppSessionId = (v: unknown): v is string => typeof v === 'string' && appSessionIdPattern.test(v);
+
 /** A session's, device's, request's, message's or step's ID (see idPattern). */
 export const id: Check = (v, at) =>
   typeof v !== 'string' || !v ? `${at} must be a non-empty string`

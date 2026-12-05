@@ -120,12 +120,13 @@ test('a CLI that asks whether to trust its folder gets its typed first prompt on
     pty.output('Trust this folder? Codex can read, edit, and run files here.\r\n\r\n\x1b[1m›\x1b[0m 1. Trust and continue\r\n  2. Back\r\n');
     await new Promise(resolve => setTimeout(resolve, 400));
     assert.deepEqual(pty.written, []);
-    // Typed by someone at the terminal it goes as it is.
-    await f.manager.prompt(t.id, '2');
-    assert.deepEqual(pty.written, ['2', '\r']);
+    // A prompt is refused while it asks; keys typed at the terminal go as they are.
+    await assert.rejects(f.manager.prompt(t.id, 'Something else'), /waits for a key/);
+    f.manager.input(t.id, '2\r');
+    assert.deepEqual(pty.written, ['2\r']);
     pty.output('\x1b[2J\x1b[H› Ask Codex to do anything\r\n  ? for shortcuts\r\n');
     await until(() => pty.written.some(w => w.includes('Look')));
-    assert.deepEqual(pty.written[2], 'Look');
+    assert.deepEqual(pty.written[1], '\x1b[200~Look\x1b[201~');
   } finally { f.cleanup(); }
 });
 

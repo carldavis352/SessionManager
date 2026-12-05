@@ -9,6 +9,8 @@ import { SessionManager } from '../src/worker/sessions/manager.ts';
 import type { SessionManagerOptions } from '../src/worker/sessions/manager.ts';
 import { CODEX_EDITS, CODEX_NO_UPDATE, fakeSpawner, grokEdits, until, wait } from './helpers.ts';
 
+const paste = (text: string) => `\x1b[200~${text}\x1b[201~`;
+
 export function setup(saved: SessionInfo[] = [], extra: Partial<SessionManagerOptions> = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-sessions-')));
   const home = join(base, 'home');
@@ -90,8 +92,11 @@ test('prompts wait for the CLI to settle, then type and press Enter', async () =
     assert.deepEqual(pty.written, [], 'nothing typed while output is still arriving');
     await sending;
     assert.deepEqual(pty.written, ['\x1b[200~line one\nline two\x1b[201~', '\r']);
+    // Every prompt of more than one character goes as a paste, so nothing in it is taken as a key.
     await f.manager.prompt(s.id, 'single');
-    assert.deepEqual(pty.written.slice(2), ['single', '\r']);
+    assert.deepEqual(pty.written.slice(2), [paste('single'), '\r']);
+    await f.manager.prompt(s.id, '1');
+    assert.deepEqual(pty.written.slice(4), ['1', '\r']);
     await assert.rejects(f.manager.prompt(s.id, '   '), /empty/);
   } finally { f.cleanup(); }
 });
@@ -107,9 +112,9 @@ test('the Enter after a typed prompt waits until the CLI has shown it and been q
     await wait(100);
     pty.output('a long prompt');
     await wait(100);
-    assert.deepEqual(pty.written, ['a long prompt'], 'not while it is still showing it');
+    assert.deepEqual(pty.written, [paste('a long prompt')], 'not while it is still showing it');
     await sending;
-    assert.deepEqual(pty.written, ['a long prompt', '\r']);
+    assert.deepEqual(pty.written, [paste('a long prompt'), '\r']);
     // A longer one is given time for its length (60 characters, 10 ms each), shown or not.
     const longer = 'x'.repeat(60);
     const again = f.manager.prompt(s.id, longer);
@@ -117,9 +122,9 @@ test('the Enter after a typed prompt waits until the CLI has shown it and been q
     await wait(50);
     pty.output(longer);
     await wait(400);
-    assert.deepEqual(pty.written.slice(2), [longer]);
+    assert.deepEqual(pty.written.slice(2), [paste(longer)]);
     await again;
-    assert.deepEqual(pty.written.slice(2), [longer, '\r']);
+    assert.deepEqual(pty.written.slice(2), [paste(longer), '\r']);
   } finally { f.cleanup(); }
 });
 
@@ -132,12 +137,15 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     // Nothing reached its conversation: once more, and only once.
     await f.manager.prompt(s.id, 'go');
     await wait(450);
-    assert.deepEqual(pty.written, ['go', '\r', '\r']);
-    // Its screen asks for a key: an Enter would answer it.
-    pty.output('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\n');
+    assert.deepEqual(pty.written, [paste('go'), '\r', '\r']);
+    // Its screen asks for a key after the prompt went in: an Enter would answer it.
     await f.manager.prompt(s.id, 'next');
+    pty.output('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\n');
     await wait(300);
-    assert.deepEqual(pty.written.slice(3), ['next', '\r']);
+    assert.deepEqual(pty.written.slice(3), [paste('next'), '\r']);
+    // While it asks, a prompt is refused rather than typed into the question.
+    await assert.rejects(f.manager.prompt(s.id, 'more'), /waits for a key/);
+    assert.equal(pty.written.length, 5);
     // It reached its conversation.
     pty.output('\x1b[2J\x1b[H> \r\n');
     await f.manager.prompt(s.id, 'third');
@@ -146,7 +154,7 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     writeFileSync(join(dir, `${s.providerSessionId}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'third' }, timestamp: new Date().toISOString() }) + '\n');
     await until(() => !!f.manager.list()[0]!.transcriptPath);
     await wait(300);
-    assert.deepEqual(pty.written.slice(5), ['third', '\r']);
+    assert.deepEqual(pty.written.slice(5), [paste('third'), '\r']);
   } finally { f.cleanup(); }
 });
 
@@ -341,11 +349,11 @@ test('a worker that lost its state can adopt a session the manager still knows',
   const f = setup();
   try {
     const known: SessionInfo = {
-      id: 'sess-9', deviceId: 'dev-1', provider: 'claude', providerSessionId: '11111111-1111-4111-8111-111111111111',
+      id: '9a9a9a9a-0000-4000-8000-000000000009', deviceId: 'dev-1', provider: 'claude', providerSessionId: '11111111-1111-4111-8111-111111111111',
       cwd: f.project, status: 'running', createdAt: new Date().toISOString(), startedBy: 't',
       transcriptPath: join(f.home, 'missing.jsonl'),
     };
-    const s = await f.manager.resume('sess-9', known);
+    const s = await f.manager.resume(known.id, known);
     assert.equal(s.status, 'running');
     assert.equal(f.ptys[0]!.args[0], '--session-id', 'transcript is missing on this device, so it starts fresh');
     await assert.rejects(f.manager.resume('nope'), /Unknown session/);

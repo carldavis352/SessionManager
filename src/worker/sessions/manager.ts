@@ -3,27 +3,27 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChatMessage, CliInfo, DocFile, ProviderName, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
+import type { ChatMessage, CliInfo, DocFile, PromptSource, ProviderName, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
 import { isTerminal } from '../../shared/protocol/index.ts';
-import { normPath, promptTitle } from '../../shared/transcripts/index.ts';
+import { promptTitle } from '../../shared/transcripts/index.ts';
 import { wholeChat } from '../chat.ts';
 import { providers as defaultProviders } from '../cli/index.ts';
 import type { Provider, SessionTools } from '../cli/types.ts';
-import { approvedFolder } from '../files/roots.ts';
-import { readDoc, removeDocs } from '../files/docs.ts';
+import { approvedFolder, isLocalPath } from '../files/roots.ts';
+import { docsPath, readDoc, removeDocs } from '../files/docs.ts';
 import { saveUpload } from '../files/uploads.ts';
 import type { UploadKind } from '../files/uploads.ts';
+import { MAX_SESSIONS, adoptable } from './adopt.ts';
 import type { ChatUpdate } from './chatlog.ts';
 import { scanDocs, watchDocs } from './docswatch.ts';
 import { forkConversation, runCli as defaultRunCli } from './fork.ts';
 import type { ForkRequest, RunCli } from './fork.ts';
-import { MAX_DIRS, MAX_PROMPT, NO_TERMINALS, checkConversationId, docsFor, finishArgs, modelChoice, resumePlan } from './launch.ts';
+import { MAX_PROMPT, NO_TERMINALS, checkConversationId, restartArgs, startArgs } from './launch.ts';
 import { blank } from './live.ts';
 import type { Live } from './live.ts';
-import { promptTiming, typePrompt } from './prompt.ts';
+import { checkPromptSource, promptText, promptTiming, typePrompt } from './prompt.ts';
 import type { SpawnPty } from './pty.ts';
 import { REPAINT_MS, Runner } from './runner.ts';
-import { isShim } from './shim.ts';
 import { TranscriptFollower } from './transcript.ts';
 
 /** save keeps the list; it may write it later (debounced). */
@@ -82,7 +82,7 @@ export class SessionManager {
       spawn: options.spawn,
       emit: options.emit,
       sessionTools: options.sessionTools,
-      docsOf: id => (options.docsRoot ? join(options.docsRoot, id) : undefined),
+      docsOf: id => { try { return options.docsRoot ? docsPath(options.docsRoot, id) : undefined; } catch { return undefined; } },
       readyQuietMs: options.readyQuietMs,
       readyMaxMs: options.readyMaxMs,
       activityMs: options.activityMs,
@@ -167,25 +167,12 @@ export class SessionManager {
     const cli = this.options.clis.find(c => c.provider === request.provider)!;
     if (request.prompt && request.prompt.length > MAX_PROMPT) throw new Error('Prompt is too long');
     const terminal = isTerminal(request.provider);
-    if (terminal && request.dirs?.length) throw new Error('A terminal is not started in folders.');
-    if ((request.dirs?.length ?? 0) > MAX_DIRS) throw new Error(`At most ${MAX_DIRS} other folders`);
-    // A project's other repositories: approved folders too, each once, and not the one it starts in.
-    const approved = await Promise.all((request.dirs ?? []).map(dir => approvedFolder(this.options.roots, dir)));
-    const dirs = [...new Set(approved)].filter(dir => normPath(dir) !== normPath(cwd));
-    const choice = modelChoice(request);
-    if (terminal && (choice.model || choice.effort)) throw new Error('A terminal has no model or effort.');
+    // Text only (prompt.ts), and from a tool never a shell command.
+    const asked = request.prompt ? promptText(request.prompt) : undefined;
+    if (asked && !terminal) checkPromptSource(asked, request.source ?? 'tool');
     const id = randomUUID();
-    const docs = await docsFor(this.options.docsRoot, id, provider, cli);
-    const firstPrompt = request.prompt && docs && !docs.args.length ? `${request.prompt}\n\n${docs.note}` : request.prompt;
-    // Through a shim (or in a terminal, where it is a first command) the prompt is typed, never an argument.
-    const promptViaArgs = !terminal && !isShim(cli.path);
-    const prompt = promptViaArgs ? firstPrompt : undefined;
-    const withDocs = docs ? [...dirs, docs.folder] : dirs;
-    // Only tmux can open something by name; a PowerShell is always a new one.
-    const plan = request.resume && request.provider !== 'powershell'
-      ? { args: provider.resume(request.resume, prompt, withDocs, choice, cli), providerSessionId: request.resume }
-      : provider.launch(prompt, withDocs, choice, cli);
-    const args = await finishArgs(provider, this.options.home, plan.args, [cwd, ...withDocs], docs?.args);
+    const { home, roots, docsRoot } = this.options;
+    const { dirs, choice, plan, args, firstPrompt, promptViaArgs } = await startArgs(request, cwd, asked, id, { provider, cli, home, roots, docsRoot });
     const info: SessionInfo = {
       id,
       deviceId: this.options.deviceId,
@@ -195,7 +182,7 @@ export class SessionManager {
       ...(dirs.length ? { dirs } : {}),
       ...choice,
       // A resumed conversation is titled from its own first prompt once it is read.
-      title: terminal ? `Terminal: ${plan.providerSessionId ?? 'PowerShell'}` : request.prompt && !request.resume ? promptTitle(request.prompt) : undefined,
+      title: terminal ? `Terminal: ${plan.providerSessionId ?? 'PowerShell'}` : asked && !request.resume ? promptTitle(asked) : undefined,
       status: 'running',
       createdAt: new Date().toISOString(),
       startedBy: request.startedBy,
@@ -209,7 +196,7 @@ export class SessionManager {
       this.persist();
       throw e;
     }
-    if (!promptViaArgs && firstPrompt) void this.prompt(id, firstPrompt, { whenFree: true }).catch(() => {});
+    if (!promptViaArgs && firstPrompt) void this.prompt(id, firstPrompt, { whenFree: true, source: request.source }).catch(() => {});
     return { ...info };
   }
 
@@ -217,14 +204,14 @@ export class SessionManager {
   async readDoc(sessionId: string, path: unknown): Promise<DocFile> {
     const live = this.require(sessionId);
     if (!this.options.docsRoot || isTerminal(live.info.provider)) throw new Error('This session has no documents');
-    return readDoc(join(this.options.docsRoot, live.info.id), path);
+    return readDoc(this.options.docsRoot, live.info.id, path);
   }
 
   /** All of a session's conversation, read again from its CLI's own files; undefined when it has none. */
   async wholeChat(sessionId: string): Promise<ChatMessage[] | undefined> {
     const info = this.sessions.get(sessionId)?.info;
     if (!info?.transcriptPath || isTerminal(info.provider)) return undefined;
-    return wholeChat(this.providers[info.provider], this.options.home, { provider: info.provider, path: info.transcriptPath, providerSessionId: info.providerSessionId }, false);
+    return wholeChat(this.providers[info.provider], this.options.home, { provider: info.provider, path: info.transcriptPath, providerSessionId: info.providerSessionId }, true);
   }
 
   /** Keystrokes go straight to the terminal, never queued behind output or other work. */
@@ -232,11 +219,16 @@ export class SessionManager {
     this.sessions.get(sessionId)?.pty?.write(data);
   }
 
-  /** Types a prompt and presses Enter once the CLI has settled (see prompt.ts). */
-  async prompt(sessionId: string, text: string, options: { whenFree?: boolean } = {}): Promise<void> {
+  /**
+   * Types a prompt (text only) and presses Enter once the CLI has settled (see prompt.ts). source:
+   * who it is from; without one it is from a tool, which may not start a shell command with "!".
+   */
+  async prompt(sessionId: string, raw: string, options: { whenFree?: boolean; source?: PromptSource } = {}): Promise<void> {
     const live = this.require(sessionId);
+    const text = promptText(raw);
     if (!text.trim()) throw new Error('Prompt is empty');
     if (text.length > MAX_PROMPT) throw new Error('Prompt is too long');
+    if (!isTerminal(live.info.provider)) checkPromptSource(text, options.source ?? 'tool');
     if (!live.pty) throw new Error('Session is not running');
     await typePrompt(live, text, promptTiming(this.options), options.whenFree);
     if (!live.info.title) {
@@ -287,17 +279,31 @@ export class SessionManager {
     return { ...live.info };
   }
 
+  /** Starts a session again. `known`: the manager's record of one this worker lost (adopt.ts). */
   async resume(sessionId: string, known?: SessionInfo): Promise<SessionInfo> {
+    let adopted = false;
     if (!this.sessions.has(sessionId) && known?.id === sessionId) {
-      const adopted = this.blank({ ...known, deviceId: this.options.deviceId, status: 'interrupted' });
-      delete adopted.info.pid;
-      this.sessions.set(sessionId, adopted);
+      if (this.sessions.size >= MAX_SESSIONS) throw new Error('This device keeps too many sessions to take another back.');
+      const info = await adoptable(known, this.providers, this.options.home, this.options.deviceId);
+      // Another resume may have taken it back meanwhile.
+      if (!this.sessions.has(sessionId)) {
+        this.sessions.set(sessionId, this.blank(info));
+        adopted = true;
+      }
     }
     const live = this.require(sessionId);
     if (live.pty || live.starting) throw new Error('Session is already running');
     live.starting = true;
     try {
       return await this.restart(live);
+    } catch (e) {
+      // One taken back that could not start is not kept: the manager still has it.
+      if (adopted && this.sessions.get(sessionId) === live && !live.pty) {
+        this.dispose(live);
+        this.sessions.delete(sessionId);
+        this.persist();
+      }
+      throw e;
     } finally {
       live.starting = false;
     }
@@ -308,20 +314,13 @@ export class SessionManager {
     const cli = this.options.clis.find(c => c.provider === live.info.provider);
     const terminal = isTerminal(live.info.provider);
     if (!provider || !cli) throw new Error(terminal ? NO_TERMINALS : `${live.info.provider} is not installed on this device`);
-    if (!terminal) live.info.cwd = await approvedFolder(this.options.roots, live.info.cwd);
-    if (live.info.providerSessionId) checkConversationId(live.info.provider, live.info.providerSessionId);
-    // The other folders it was started with, where still there and approved.
-    const dirs = (await Promise.all((live.info.dirs ?? []).map(dir => approvedFolder(this.options.roots, dir).catch(() => undefined)))).filter(d => d !== undefined);
-    const choice = terminal ? {} : modelChoice(live.info);
-    const docs = await docsFor(this.options.docsRoot, live.info.id, provider, cli);
-    if (docs) dirs.push(docs.folder);
-    if (live.info.transcriptPath && !(await stat(live.info.transcriptPath).then(() => true, () => false))) {
+    const kept = live.info.transcriptPath;
+    if (kept && !(isLocalPath(kept) && (await stat(kept).then(() => true, () => false)))) {
       delete live.info.transcriptPath;
       live.tail = undefined;
     }
-    const plan = resumePlan(provider, live.info, dirs, choice, cli);
-    if (plan.fresh) live.info.providerSessionId = plan.providerSessionId;
-    const args = await finishArgs(provider, this.options.home, plan.args, [live.info.cwd, ...dirs], docs?.args);
+    const { home, roots, docsRoot } = this.options;
+    const args = await restartArgs(live.info, { provider, cli, home, roots, docsRoot });
     live.info.status = 'running';
     delete live.info.exitCode;
     await this.runner.run(live, cli.path, args);

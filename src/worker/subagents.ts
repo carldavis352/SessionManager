@@ -13,6 +13,7 @@ import { confined } from '../shared/transcripts/index.ts';
 import type { Parser } from '../shared/transcripts/index.ts';
 import { readAll, wholeFileTail } from './chat.ts';
 import type { Provider } from './cli/types.ts';
+import { localPath } from './files/roots.ts';
 
 /** The CLIs whose sub-agents can be read. */
 export const SUBAGENT_CLIS: ProviderName[] = ['claude', 'grok'];
@@ -38,7 +39,7 @@ const listOf = (dir: string) => readdir(dir).catch(() => [] as string[]);
 
 async function checked(source: SubagentSource): Promise<string> {
   if (!SUBAGENT_CLIS.includes(source.provider.name)) throw new Error(`${source.provider.name} sessions have no sub-agents to read`);
-  return confined(source.provider.transcriptRoot(source.home), source.transcriptPath);
+  return confined(source.provider.transcriptRoot(source.home), localPath(source.transcriptPath, 'Conversation'));
 }
 
 /** Claude's folder of sub-agents for a conversation file (…/<id>.jsonl → …/<id>/subagents). */

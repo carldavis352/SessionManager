@@ -1,0 +1,49 @@
+// How many requests of one kind the worker works on at once. A request that starts a process (a
+// fork runs Claude, Check now runs every CLI) or reads much (a whole conversation, a folder search)
+// waits for its turn past a few of its kind, and past a bounded line of them is refused, so a burst
+// of requests can never start processes or reads without end beside every terminal.
+import type { ManagerMessage } from '../shared/protocol/index.ts';
+
+/** The kinds that are limited, and how many of each run at once. Keystrokes and prompts are never held. */
+export const LIMITS: Partial<Record<ManagerMessage['type'], number>> = {
+  fork: 1, checkClis: 1, takeover: 1, start: 4, resume: 4, chat: 4, subagents: 4, browse: 4, folders: 4,
+  file: 4, doc: 4, terminals: 2, endTerminal: 2, capture: 2,
+};
+
+/** Requests of one kind that may wait for their turn; more are refused. */
+export const MAX_WAITING = 16;
+
+export class Limiter {
+  private running = new Map<string, number>();
+  private waiting = new Map<string, (() => void)[]>();
+  private limits: Partial<Record<string, number>>;
+  private maxWaiting: number;
+
+  constructor(limits: Partial<Record<string, number>> = LIMITS, maxWaiting = MAX_WAITING) {
+    this.limits = limits;
+    this.maxWaiting = maxWaiting;
+  }
+
+  /** Runs `work` when a request of `kind` may; throws at once when too many already wait. */
+  async run<T>(kind: string, work: () => T | Promise<T>): Promise<T> {
+    const max = this.limits[kind];
+    if (max === undefined) return work();
+    const busy = this.running.get(kind) ?? 0;
+    if (busy >= max) {
+      const line = this.waiting.get(kind) ?? [];
+      if (line.length >= this.maxWaiting) throw new Error('This device is busy with requests like this one; try again shortly.');
+      this.waiting.set(kind, line);
+      // The turn is handed over by the one that finishes: the count stays as it is.
+      await new Promise<void>(resolve => line.push(resolve));
+    } else {
+      this.running.set(kind, busy + 1);
+    }
+    try {
+      return await work();
+    } finally {
+      const next = this.waiting.get(kind)?.shift();
+      if (next) next();
+      else this.running.set(kind, (this.running.get(kind) ?? 1) - 1);
+    }
+  }
+}

@@ -123,7 +123,7 @@ export class ExternalSessions {
     if (!f?.info.transcriptPath) return undefined;
     return wholeChat(this.providers[f.info.provider], this.options.home, {
       provider: f.info.provider, path: f.info.transcriptPath, providerSessionId: f.info.providerSessionId, root: f.transcriptRoot,
-    }, false);
+    }, true);
   }
 
   /**

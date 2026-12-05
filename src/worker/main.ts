@@ -14,6 +14,7 @@ import { deviceInfoBuilder } from './device.ts';
 import { ExternalSessions } from './discovery/index.ts';
 import { uploadsFolder } from './files/uploads.ts';
 import { createHandler } from './handlers.ts';
+import { ReportedTranscripts } from './reported.ts';
 import { checkClis } from './health.ts';
 import { agySignedIn, refreshAgyModels } from './models.ts';
 import { systemProbe } from './processes.ts';
@@ -44,7 +45,12 @@ let clis: CliInfo[] = await detectClis(config.terminals, platform(), home, data)
 const uploadFolder = uploadsFolder(config.uploadFolder, home);
 
 let connection: ManagerConnection | undefined;
-const send = (message: WorkerMessage) => { connection?.send(message); };
+// The conversations reported to the manager: the only ones it may later name by path (reported.ts).
+const reported = new ReportedTranscripts();
+const send = (message: WorkerMessage) => {
+  reported.note(message);
+  connection?.send(message);
+};
 
 // The session tools for the sessions the owner gave them to, with the tokens the manager sends.
 const tools = new SessionToolsFiles(data, config.managerUrl);
@@ -112,7 +118,7 @@ function checkHealth(): Promise<void> {
 }
 
 const handle = createHandler({
-  home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools,
+  home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools, reported,
   clis: () => clis, send, log,
   checkNow: () => refreshAgy(true).then(() => checkHealth()),
 });
@@ -124,7 +130,9 @@ connection = new ManagerConnection({
   hello: async () => {
     lastDevice = await deviceInfo();
     // Each session with how far its streams have got: the manager asks (resend) for what it lacks.
-    return { type: 'hello', device: lastDevice, sessions: [...sessions.list(), ...(found?.list() ?? [])], heads: { ...sessions.heads(), ...(found?.heads() ?? {}) } };
+    const hello: WorkerMessage = { type: 'hello', device: lastDevice, sessions: [...sessions.list(), ...(found?.list() ?? [])], heads: { ...sessions.heads(), ...(found?.heads() ?? {}) } };
+    reported.note(hello);
+    return hello;
   },
   onMessage: handle,
   snapshot: id => sessions.snapshot(id),

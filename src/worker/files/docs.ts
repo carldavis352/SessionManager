@@ -1,9 +1,11 @@
 // Documents a session writes for the owner: files in a folder of its own, shown on its page (the
 // Docs tab) to read, copy and download, instead of somewhere in a project to go and find. The
-// folder is the session's only (removed with it), and nothing outside it is listed or read.
+// folder is the session's only (removed with it), and nothing outside it is listed or read. Its name
+// is the session's ID, which must be one this app gives (a UUID), so no ID can name a folder elsewhere.
 import { mkdir, opendir, readFile, realpath, rm, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { DocFile, DocInfo } from '../../shared/protocol/index.ts';
+import { isAppSessionId } from '../../shared/protocol/index.ts';
 import { insideOrEqual } from '../../shared/transcripts/index.ts';
 
 /** The most documents listed for one session, and how deep in its folder. */
@@ -24,15 +26,32 @@ export function docsNote(folder: string): string {
     `Keep such documents out of the project and other folders, unless they ask for that.`;
 }
 
+/** The session's folder for documents (not made): only for an ID this app gives, directly inside `root`. */
+export function docsPath(root: string, sessionId: string): string {
+  const folder = resolve(root, String(sessionId));
+  if (!isAppSessionId(sessionId) || dirname(folder) !== resolve(root)) throw new Error('That is not a session with documents');
+  return folder;
+}
+
+/** The real path of a session's folder, checked again on disk to be directly inside the real root. */
+async function realDocsFolder(root: string, sessionId: string): Promise<string> {
+  const folder = docsPath(root, sessionId);
+  const [own, top] = await Promise.all([realpath(folder), realpath(root)]);
+  if (dirname(own) !== top) throw new Error('That is not a session with documents');
+  return own;
+}
+
 /** The session's folder for documents, made when it is not there yet. */
 export async function docsFolder(root: string, sessionId: string): Promise<string> {
-  const folder = join(root, sessionId);
+  const folder = docsPath(root, sessionId);
   await mkdir(folder, { recursive: true });
   return folder;
 }
 
-/** The documents in a folder (and the folders in it, a few deep), newest first; none of what is hidden. */
-export async function listDocs(folder: string): Promise<DocInfo[]> {
+/** A session's documents (and those in folders in its folder, a few deep), newest first; none of what is hidden. */
+export async function listDocs(root: string, sessionId: string): Promise<DocInfo[]> {
+  let folder: string;
+  try { folder = await realDocsFolder(root, sessionId); } catch { return []; }
   const docs: DocInfo[] = [];
   const walk = async (dir: string, depth: number): Promise<void> => {
     let entries;
@@ -69,14 +88,15 @@ function asText(bytes: Buffer): string | undefined {
   }
 }
 
-/** One document: its text, or its bytes (base64) when it is not text; only from inside the folder. */
-export async function readDoc(folder: string, path: unknown): Promise<DocFile> {
-  if (typeof path !== 'string' || !path.trim() || isAbsolute(path) || path.split(/[\\/]/).some(part => part === '..')) {
+/** One of a session's documents: its text, or its bytes (base64) when it is not text; only from inside its folder. */
+export async function readDoc(root: string, sessionId: string, path: unknown): Promise<DocFile> {
+  if (typeof path !== 'string' || !path.trim() || isAbsolute(path) || /^[\\/]/.test(path) || path.includes('\0') || path.split(/[\\/]/).some(part => part === '..')) {
     throw new Error('Which document?');
   }
+  const own = await realDocsFolder(root, sessionId).catch(() => undefined);
+  if (!own) return { path, size: 0, missing: true };
   let real: string;
-  try { real = await realpath(resolve(folder, path)); } catch { return { path, size: 0, missing: true }; }
-  const own = await realpath(folder);
+  try { real = await realpath(resolve(own, path)); } catch { return { path, size: 0, missing: true }; }
   if (!insideOrEqual(own, real) || real === own) throw new Error('Which document?');
   const s = await stat(real);
   if (!s.isFile()) throw new Error('That is not a document');
@@ -88,7 +108,7 @@ export async function readDoc(folder: string, path: unknown): Promise<DocFile> {
 
 /** Removes a session's folder, with what is in it; only ever one inside the documents root. */
 export async function removeDocs(root: string, sessionId: string): Promise<void> {
-  const folder = join(root, sessionId);
-  if (!/^[\w-]+$/.test(sessionId) || !insideOrEqual(root, folder) || folder === root) return;
+  let folder: string;
+  try { folder = docsPath(root, sessionId); } catch { return; }
   await rm(folder, { recursive: true, force: true });
 }

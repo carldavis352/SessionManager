@@ -6,6 +6,7 @@ import type { ChatMessage, ProviderName, ToolStep } from '../shared/protocol/ind
 import { JsonlTail, confined } from '../shared/transcripts/index.ts';
 import type { Parser, Tail } from '../shared/transcripts/index.ts';
 import type { Provider } from './cli/types.ts';
+import { localPath } from './files/roots.ts';
 
 /** Where a session's conversation is kept. `root`: the folder it must be in, where not its CLI's usual one. */
 export interface ChatSource {
@@ -51,10 +52,11 @@ function stepLine({ input: _input, output: _output, ...line }: ToolStep): ToolSt
 export async function wholeChat(provider: Provider, home: string, source: ChatSource, checked: boolean): Promise<ChatMessage[]> {
   const root = source.root ?? provider.transcriptRoot(home);
   if (!root) throw new Error('A terminal has no conversation to read.');
-  if (checked) await confined(root, source.path);
+  // A network or device path is refused as text, before any file call; then it is read where it really is.
+  const path = checked ? await confined(root, localPath(source.path, 'Conversation')) : localPath(source.path, 'Conversation');
   const tail = provider.tail && source.providerSessionId
-    ? provider.tail({ path: source.path, providerSessionId: source.providerSessionId }, home)
-    : wholeFileTail(source.path, provider.parse, root);
+    ? provider.tail({ path, providerSessionId: source.providerSessionId }, home)
+    : wholeFileTail(path, provider.parse, root);
   // A call and its result come as two steps with the same ID, the result later: one line for both, where the call was.
   const byId = new Map<string, ToolStep>();
   return (await readAll(tail)).map(m => {

@@ -6,6 +6,7 @@ import { isTerminal } from '../../shared/protocol/index.ts';
 import { JsonlTail, confined, noteRan, promptTitle } from '../../shared/transcripts/index.ts';
 import type { Batch, Tail } from '../../shared/transcripts/index.ts';
 import type { Provider } from '../cli/types.ts';
+import { localPath } from '../files/roots.ts';
 import type { ChatUpdate } from './chatlog.ts';
 import { MAX_HISTORY } from './chatlog.ts';
 import type { Live } from './live.ts';
@@ -28,6 +29,7 @@ export interface FollowOptions {
 
 /** A tail for a conversation: the CLI's own reader, or a file of JSON lines confined to its folder. */
 export function tailFor(provider: Provider, home: string, path: string, providerSessionId?: string, crumb?: string, root = provider.transcriptRoot(home)): Tail {
+  localPath(path, 'Conversation');
   return provider.tail && providerSessionId
     ? provider.tail({ path, providerSessionId, crumb }, home)
     : new JsonlTail(path, provider.parse, { validate: () => confined(root, path).then(() => undefined) });
