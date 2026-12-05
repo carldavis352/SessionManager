@@ -179,14 +179,17 @@ export function readWorkPlace(params: URLSearchParams): { scope: Scope | null; t
  * The company's commit email, and how many copies of its repositories do not commit with it yet
  * (naming the devices whose app cannot set it). '' without one.
  */
-export function commitsAs(email: string | undefined, copies: readonly { deviceId: string; email?: string }[],
+export function commitsAs(email: string | undefined, copies: readonly { deviceId: string; email?: string; ownEmail?: boolean }[],
   canSet: (deviceId: string) => boolean, deviceName: (deviceId: string) => string): string {
   if (!email) return '';
-  const behind = copies.filter(c => c.email !== email);
-  if (!behind.length) return `commits as ${email}`;
+  // A copy the owner gave an email of its own keeps it: said so, and not counted as behind.
+  const own = copies.filter(c => c.ownEmail && c.email !== email).length;
+  const behind = copies.filter(c => c.email !== email && !c.ownEmail);
+  const owns = own ? `${own} ${own === 1 ? 'copy uses its' : 'copies use their'} own email` : '';
+  if (!behind.length) return `commits as ${email}${owns ? ` (${owns})` : ''}`;
   const old = [...new Set(behind.filter(c => !canSet(c.deviceId)).map(c => deviceName(c.deviceId)))];
   return `commits as ${email} (not yet in ${behind.length} of ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}` +
-    `${old.length ? `; the app on ${old.join(', ')} needs an update to set it` : ''})`;
+    `${old.length ? `; the app on ${old.join(', ')} needs an update to set it` : ''}${owns ? `; ${owns}` : ''})`;
 }
 
 /** What the manager's AI suggests, by where it would go ("Acme Co (new) › Website"), in the order it said them. */

@@ -7,7 +7,7 @@ import {
 import type { Check } from './checks.ts';
 import type { BrowserMessage, ManagerMessage, WorkerMessage } from './messages.ts';
 import { fileName, label } from './names.ts';
-import { COMMIT_EMAIL } from './repos.ts';
+import { COMMIT_EMAIL, GIT_EMAIL } from './repos.ts';
 import type { RepoAskKind } from './repos.ts';
 import { promptSources } from './sessions.ts';
 import { chatMessage, deviceInfo, effort, model, provider, replyFields, sessionInfo, toolStep } from './shapes.ts';
@@ -85,7 +85,7 @@ const repoAskShapes: Record<RepoAskKind, Check> = {
   switch: shape({ branch: gitRef, track: opt(gitRef), create: optBool, leave: optBool }),
   restore: shape({}),
   dropLeft: shape({ id: commitHash }),
-  commitEmail: shape({ email: commitEmail, was: optEmail, back: optEmail }),
+  commitEmail: shape({ email: commitEmail, was: optEmail, back: opt(pattern(GIT_EMAIL, 'an email')) }),
   trust: shape({ id: pattern(/^[0-9a-f]{24}$/, 'the id of what was shown') }),
 };
 

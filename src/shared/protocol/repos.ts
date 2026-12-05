@@ -197,6 +197,13 @@ export type RepoAskKind = RepoAsk['what'];
  */
 export const COMMIT_EMAIL = /^(?!-)(?=[^]{3,254}$)[^\s\x00-\x1f\x7f@<>"'`\\]+@[^\s\x00-\x1f\x7f@<>"'`\\]+\.[^\s\x00-\x1f\x7f@<>"'`\\.]{2,}$/;
 
+/**
+ * An email a repository's own git config may hold, as people write them (alex@localhost,
+ * o'brien@example.com): what the manager puts back when it takes a company's email out again. At
+ * most 254 characters, no spaces, control characters or angle brackets, and never an option (-x).
+ */
+export const GIT_EMAIL = /^(?!-)[^\s\x00-\x1f\x7f<>]{1,254}$/;
+
 /** Uncommitted changes left on a branch when another was switched to, kept in git's stash. */
 export interface RepoLeft {
   /** Which lot they are (the stash's commit). */
@@ -276,6 +283,8 @@ export interface RepoAnswer {
 /** One repository as it is on one device. */
 export interface RepoCopy extends RepoInfo {
   deviceId: string;
+  /** Set by the manager: the owner gave it an email of its own, over its company's, which is left as it is. */
+  ownEmail?: boolean;
 }
 
 /** The same repository (same origin) across the devices that have it. */

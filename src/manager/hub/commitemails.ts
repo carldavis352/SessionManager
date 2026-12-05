@@ -4,6 +4,7 @@
 // (the Repos view, a session starting, a device connecting) and when which repositories want
 // which email changes. The manager notes where it set one, so it only ever takes back its own.
 import type { RepoInfo } from '../../shared/protocol/index.ts';
+import { GIT_EMAIL } from '../../shared/protocol/index.ts';
 import type { FolderEmail, SetEmail } from '../text/commitemails.ts';
 import { emailStep, emailsFor, wantedEmails, wantedKey } from '../text/commitemails.ts';
 import { repoKey } from '../text/repos.ts';
@@ -46,9 +47,9 @@ export class CommitEmails {
   private note(deviceId: string, path: string, set: SetEmail | null): void {
     const notes = this.notes();
     const mine = notes[deviceId] ?? {};
-    // Set again: what the repository had before the first time is what it goes back to.
-    const before = mine[path]?.before ?? set?.before;
-    if (set) mine[path] = { email: set.email, ...(before ? { before } : {}) };
+    // Set again: what the repository had before the first time is what it goes back to, never replaced.
+    const was = mine[path];
+    if (set) mine[path] = { email: set.email, before: was ? (was.before ?? null) : set.before, ...(set.own ? { own: true } : {}) };
     else delete mine[path];
     if (Object.keys(mine).length) notes[deviceId] = mine;
     else delete notes[deviceId];
@@ -91,6 +92,8 @@ export class CommitEmails {
       const email = wanted.get(repoKey(repo, deviceId))?.email;
       const step = emailStep(repo, email, set[repo.path]);
       if (step.forget) this.note(deviceId, repo.path, null);
+      if (step.keep) this.note(deviceId, repo.path, { ...step.keep, before: null });
+      if (step.keep && step.keep.own !== !!set[repo.path]?.own) changed = true;
       if (!step.ask || !this.canSet(deviceId)) continue;
       try {
         const answer = (await this.ctx.ask(deviceId, { type: 'repo', path: repo.path, ask: step.ask })).repo;
@@ -98,7 +101,7 @@ export class CommitEmails {
         // The list kept says so now, so it is not asked again.
         if (answer?.email) repo.email = answer.email;
         else delete repo.email;
-        if (email && answer?.emailSet) this.note(deviceId, repo.path, { email, ...(answer.emailBefore ? { before: answer.emailBefore } : {}) });
+        if (email && answer?.emailSet) this.note(deviceId, repo.path, { email, before: this.before(answer.emailBefore, set[repo.path], email, deviceId) });
         else if (!email) this.note(deviceId, repo.path, null);
       } catch (e) {
         console.error(`Could not set the commit email in a repository on ${this.ctx.device(deviceId)?.name ?? deviceId}: ${(e as Error).message}`);
@@ -109,6 +112,25 @@ export class CommitEmails {
       // Pages showing which copies commit with it see it now.
       this.dashboards.toAll({ type: 'reposChanged', deviceId });
     }
+  }
+
+  /**
+   * What a repository had before the manager first set an email, as its device said: none when it
+   * is the manager's own (one it set earlier, or the company's), or not an email git could be given
+   * back (an old worker wrote over it all the same; it is said in the log).
+   */
+  private before(said: string | undefined, noted: SetEmail | undefined, email: string, deviceId: string): string | null {
+    if (!said || said === email || said === noted?.email) return null;
+    if (!GIT_EMAIL.test(said)) {
+      console.error(`A repository on ${this.ctx.device(deviceId)?.name ?? deviceId} had an own email that cannot be put back later.`);
+      return null;
+    }
+    return said;
+  }
+
+  /** Whether the owner gave a repository an email of its own over its company's (left as it is). */
+  isOwn(deviceId: string, path: string): boolean {
+    return !!this.notes()[deviceId]?.[path]?.own;
   }
 
   /** Every device's repositories are listed again (which sets them): soon, and once for several changes. */

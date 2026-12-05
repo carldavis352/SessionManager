@@ -164,3 +164,11 @@ test('what the AI suggests is grouped by where it would go, new ones marked; rep
   assert.equal(looseRepos({ companies: [{ id: 'c1', repos: [1, 2] }, { repos: [1, 2, 3] }] }), 3);
   assert.equal(looseRepos(null), 0);
 });
+
+test('a copy the owner gave its own email is said to use it, and not counted as behind', () => {
+  const name = (id: string) => id;
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }, { deviceId: 'b', email: 'me@laptop.example', ownEmail: true }], () => true, name),
+    'commits as dev@acme.example (1 copy uses its own email)');
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a' }, { deviceId: 'b', email: 'x@y.example', ownEmail: true }], () => true, name),
+    'commits as dev@acme.example (not yet in 1 of 2 copies; 1 copy uses its own email)');
+});

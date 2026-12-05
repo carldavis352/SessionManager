@@ -56,6 +56,8 @@ export class Repos {
   private ctx: HubContext;
   private devices: Devices;
   private dashboards: Dashboards;
+  /** Whether the owner gave a copy an email of its own over its company's (set by the hub: commitemails.ts). */
+  ownEmail: (deviceId: string, path: string) => boolean = () => false;
 
   constructor(ctx: HubContext, devices: Devices, dashboards: Dashboards) {
     this.ctx = ctx;
@@ -69,7 +71,9 @@ export class Repos {
     const devices = await Promise.all(connected.map(async (device): Promise<DeviceRepos> => {
       try { return { deviceId: device.id, repos: await this.devices.repos(device.id, fresh) }; } catch (e) { return { deviceId: device.id, error: (e as Error).message }; }
     }));
-    return repoBoard(devices, this.ctx.store.work.companies());
+    const board = repoBoard(devices, this.ctx.store.work.companies());
+    for (const copy of board.companies.flatMap(c => c.repos.flatMap(g => g.copies))) if (this.ownEmail(copy.deviceId, copy.path)) copy.ownEmail = true;
+    return board;
   }
 
   /** A repository's changes, history, folders or branches, a file to read or save, or a commit, discard, sync or switch. */

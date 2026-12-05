@@ -21,13 +21,20 @@ test('each repository is asked only what changes it, and only the manager\'s own
   const want = 'dev@acme.example';
   assert.deepEqual(emailStep(repo(), want, undefined), { ask: { what: 'commitEmail', email: want } });
   assert.deepEqual(emailStep(repo({ email: want }), want, undefined), {}, 'git uses it already');
-  assert.deepEqual(emailStep(repo({ email: want }), want, { email: 'old@acme.example' }), { forget: true });
+  assert.deepEqual(emailStep(repo({ email: want }), want, { email: 'old@acme.example', before: null }), { keep: { email: want, own: false } },
+    'the company\'s email changed and it has the new one: noted, keeping what it had first');
+  // The owner gave it an email of its own since the manager set one: left as it is, and noted as its own.
+  assert.deepEqual(emailStep(repo({ email: 'me@laptop.example' }), want, { email: want, before: null }), { keep: { email: want, own: true } });
+  assert.deepEqual(emailStep(repo({ email: 'me@laptop.example' }), want, { email: want, before: null, own: true }), {});
+  // Back to what it had before, or still the manager's earlier one (the company's email changed): set again.
+  assert.deepEqual(emailStep(repo({ email: 'me@home.example' }), want, { email: 'x@acme.example', before: 'me@home.example' }), { ask: { what: 'commitEmail', email: want } });
+  assert.deepEqual(emailStep(repo({ email: 'x@acme.example' }), want, { email: 'x@acme.example', before: null }), { ask: { what: 'commitEmail', email: want } });
   assert.deepEqual(emailStep(repo({ error: 'broken' }), want, undefined), {});
   assert.deepEqual(emailStep(repo({ untrusted: { id: 'u1', keys: ['core.sshCommand'] } }), want, undefined), {}, 'nothing is done in an untrusted repository');
   // No longer wanted: put back what it had, where it still says what the manager set.
   assert.deepEqual(emailStep(repo({ email: want }), undefined, { email: want, before: 'me@home.example' }),
     { ask: { what: 'commitEmail', email: null, was: want, back: 'me@home.example' } });
-  assert.deepEqual(emailStep(repo({ email: 'mine@home.example' }), undefined, { email: want }), { forget: true }, 'changed by someone since: left alone');
+  assert.deepEqual(emailStep(repo({ email: 'mine@home.example' }), undefined, { email: want, before: null }), { forget: true }, 'changed by someone since: left alone');
   assert.deepEqual(emailStep(repo(), undefined, undefined), {});
 });
 
@@ -61,7 +68,7 @@ function setup(over: Partial<RepoInfo> = {}) {
     return { repo: state.email ? { email: state.email } : {} };
   });
   w.hello(device({ repos: true, commitEmail: true }));
-  return { hub, w, asks, state: () => state };
+  return { hub, w, asks, state: () => state, setEmail: (email: string) => { state = { ...state, email }; } };
 }
 
 test('the manager sets a company\'s email in its repositories, and puts back what was there when it is cleared', async () => {
@@ -136,4 +143,63 @@ test('filing into or out of a company with a commit email is the owner\'s; token
     // The owner (dashboard token) may.
     assert.equal((await s.api('POST', `/api/companies/${acme.id}/repos`, { add: [KEY] })).status, 200);
   } finally { await s.close(); }
+});
+
+test('a repository that had no email of its own gets none back, however often the company\'s email changed', async () => {
+  const { hub, asks, state } = setup();
+  try {
+    const acme = hub.tasks.addCompany({ name: 'Acme Co', commitEmail: 'a@acme.example' });
+    hub.tasks.fileCompanyRepos(acme.id, { add: [KEY] });
+    await until(() => state().email === 'a@acme.example');
+    hub.tasks.updateCompany(acme.id, { commitEmail: 'b@acme.example' });
+    await until(() => state().email === 'b@acme.example');
+    hub.tasks.updateCompany(acme.id, { commitEmail: '' });
+    await until(() => asks.length === 3);
+    await hub.commitEmails.idle;
+    assert.deepEqual(asks[2], { what: 'commitEmail', email: null, was: 'b@acme.example' }, 'not back to the manager\'s own earlier email');
+    assert.equal(state().email, undefined);
+  } finally { hub.close(); }
+});
+
+test('an own email as people write it is given back, and is accepted as one to give back', async () => {
+  const { checkManagerMessage } = await import('../src/shared/protocol/index.ts');
+  for (const back of ["o'brien@example.com", 'alex@localhost']) {
+    assert.equal(checkManagerMessage({ type: 'repo', requestId: 'r', path: API, ask: { what: 'commitEmail', email: null, was: 'dev@acme.example', back } }, 'request'), undefined, back);
+    const { hub, state } = setup({ email: back });
+    try {
+      const acme = hub.tasks.addCompany({ name: 'Acme Co', commitEmail: 'dev@acme.example' });
+      hub.tasks.fileCompanyRepos(acme.id, { add: [KEY] });
+      await until(() => state().email === 'dev@acme.example');
+      hub.tasks.updateCompany(acme.id, { commitEmail: '' });
+      await until(() => state().email === back);
+    } finally { hub.close(); }
+  }
+  for (const back of ['-x@example.com', 'a@b.com\n[core]', 'a b@c.com']) {
+    assert.match(checkManagerMessage({ type: 'repo', requestId: 'r', path: API, ask: { what: 'commitEmail', email: null, was: 'dev@acme.example', back } }, 'request') ?? '', /back/, JSON.stringify(back));
+  }
+});
+
+test('an email the owner gave a repository over its company\'s is left as it is, and said so', async () => {
+  const { hub, asks, state, setEmail } = setup();
+  try {
+    const acme = hub.tasks.addCompany({ name: 'Acme Co', commitEmail: 'dev@acme.example' });
+    hub.tasks.fileCompanyRepos(acme.id, { add: [KEY] });
+    await until(() => state().email === 'dev@acme.example');
+    setEmail('me@laptop.example');
+    for (let i = 0; i < 2; i++) {
+      await hub.devices.repos('dev-1', true);
+      await hub.commitEmails.idle;
+    }
+    assert.equal(asks.length, 1, 'not written over');
+    assert.equal(state().email, 'me@laptop.example');
+    assert.equal(hub.commitEmails.isOwn('dev-1', API), true);
+    const board = await hub.repos.board(true);
+    assert.equal(board.companies.find(c => c.name === 'Acme Co')!.repos[0]!.copies[0]!.ownEmail, true);
+    // Cleared: the owner's own stays too.
+    hub.tasks.updateCompany(acme.id, { commitEmail: '' });
+    await wait(1_200);
+    await hub.commitEmails.idle;
+    assert.equal(state().email, 'me@laptop.example');
+    assert.equal(asks.length, 1);
+  } finally { hub.close(); }
 });

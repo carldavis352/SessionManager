@@ -10,12 +10,6 @@ export interface WantedEmail {
   company: string;
 }
 
-/** What the manager set in one repository: the email, and the repository's own before it (none when it had none). */
-export interface SetEmail {
-  email: string;
-  before?: string;
-}
-
 /** The commit email for each repository (by key): its company's. One in two companies gets the first one's (by name) that has one. */
 export function wantedEmails(companies: readonly Company[]): Map<string, WantedEmail> {
   const wanted = new Map<string, WantedEmail>();
@@ -28,16 +22,38 @@ export function wantedEmails(companies: readonly Company[]): Map<string, WantedE
 }
 
 /**
- * What to ask a device for one of its repositories, as it was listed: set its company's email where
- * commits are not made with it; take back the one the manager set where the repository has no
- * company email any more, as long as it is still that one (the owner's own is left alone).
- * `forget`: the note of what was set is out of date (someone changed it since).
+ * What the manager set in one repository: the email, and the repository's own email before the
+ * manager first set one (null: it had none), which is what it goes back to. `own`: the owner has
+ * given it another email since, which is left as it is.
  */
-export function emailStep(repo: RepoInfo, wanted: string | undefined, set: SetEmail | undefined): { ask?: RepoAsk; forget?: boolean } {
+export interface SetEmail {
+  email: string;
+  before: string | null;
+  own?: boolean;
+}
+
+/** What to do for one repository as it was listed (emailStep). */
+export interface EmailStep {
+  /** Ask its device this. */
+  ask?: RepoAsk;
+  /** The note of what was set is out of date (someone changed it since, with no company email wanted): dropped. */
+  forget?: boolean;
+  /** The note stands, with this email and `own` as given (its `before` is kept). */
+  keep?: { email: string; own: boolean };
+}
+
+/**
+ * What to ask a device for one of its repositories, as it was listed. With a company email wanted:
+ * set it where commits are not made with it, unless the owner has given the repository an email of
+ * its own since the manager set one (neither the manager's nor what it had before), which is left as
+ * it is. With none wanted any more: put back what it had, where it still has the manager's.
+ */
+export function emailStep(repo: RepoInfo, wanted: string | undefined, set: SetEmail | undefined): EmailStep {
   if (repo.error || repo.untrusted) return {};
   if (wanted) {
-    if (repo.email !== wanted) return { ask: { what: 'commitEmail', email: wanted } };
-    return set && set.email !== wanted ? { forget: true } : {};
+    if (repo.email === wanted) return set && (set.email !== wanted || set.own) ? { keep: { email: wanted, own: false } } : {};
+    if (set && repo.email !== set.email && repo.email !== (set.before ?? undefined)) return set.own ? {} : { keep: { email: set.email, own: true } };
+    return { ask: { what: 'commitEmail', email: wanted } };
   }
   if (!set) return {};
   if (repo.email !== set.email) return { forget: true };

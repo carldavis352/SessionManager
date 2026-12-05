@@ -96,6 +96,7 @@ export class Hub {
     this.filing.board = fresh => this.repos.board(fresh);
     this.commitEmails = new CommitEmails(ctx, this.devices, this.dashboards);
     this.sessions.emailsAt = (deviceId, folders) => this.commitEmails.at(deviceId, folders);
+    this.repos.ownEmail = (deviceId, path) => this.commitEmails.isOwn(deviceId, path);
     ctx.changes.onWork.push(() => this.commitEmails.workChanged());
     this.tools = new SessionTools(ctx, this.sessions);
     this.chat = new Chat(ctx);

@@ -101,6 +101,13 @@ test('the email commits are made with is read, set in the repository, and put ba
     assert.equal(own(solo), undefined);
     run(api, 'config', 'user.email', 'mine@example.com');
     assert.deepEqual(await repos.ask(api, { what: 'commitEmail', email: null, was: 'test@example.com' }), { email: 'mine@example.com' });
+    // An own email as people write them is given back; one that could not be is never written over.
+    run(api, 'config', 'user.email', "o'brien@localhost");
+    assert.deepEqual(await repos.ask(api, { what: 'commitEmail', email: 'dev@acme.example' }), { email: 'dev@acme.example', emailSet: true, emailBefore: "o'brien@localhost" });
+    assert.deepEqual(await repos.ask(api, { what: 'commitEmail', email: null, was: 'dev@acme.example', back: "o'brien@localhost" }), { email: "o'brien@localhost" });
+    run(api, 'config', 'user.email', '-odd <value>');
+    await assert.rejects(repos.ask(api, { what: 'commitEmail', email: 'dev@acme.example' }), /could be put back later/);
+    assert.equal(own(api), '-odd <value>');
   } finally {
     for (const [key, value] of [['GIT_CONFIG_GLOBAL', saved[0]], ['GIT_CONFIG_NOSYSTEM', saved[1]]] as const) {
       if (value === undefined) delete process.env[key];
