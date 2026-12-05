@@ -112,7 +112,7 @@ test('starting and moving go to the device named, and refusals come back as read
   assert.match((await call(api, 'start_session', { device: 'pi-kitchen', cli: 'tmux', folder: '/x' })).content[0]!.text, /cli must be one of claude, codex, grok, hermes, agy/);
 
   const moved = await call(api, 'move_session', { session_id: 's-1', to_device: 'workstation', note: 'Tests first.' });
-  assert.match(moved.content[0]!.text, /Continuing on workstation as session s-10.*The original is stopped\./);
+  assert.match(moved.content[0]!.text, /^Moved s-1 "Fix the login bug" \(claude on pi-kitchen\): continuing on workstation as session s-10.*The original is stopped\./);
   assert.deepEqual(calls.at(-1)![2], { deviceId: 'dev-2', cwd: undefined, provider: undefined, note: 'Tests first.', stopOriginal: true });
 
   const refused = await call(api, 'stop_session', { session_id: 's-1' });
@@ -163,7 +163,7 @@ test('agy sessions are started, stopped and moved like any other', async () => {
   await call(api, 'stop_session', { session_id: 'agy-1' });
   assert.deepEqual(calls.at(-1), ['POST', '/api/sessions/agy-1/stop', {}]);
   const moved = await call(api, 'move_session', { session_id: 'agy-1', to_device: 'workstation', cli: 'agy' });
-  assert.match(moved.content[0]!.text, /Continuing on workstation as session agy-3/);
+  assert.match(moved.content[0]!.text, /continuing on workstation as session agy-3/);
   assert.equal((calls.at(-1)![2] as any).provider, 'agy');
   assert.ok(JSON.stringify(tools.find(t => t.name === 'start_session')!.inputSchema).includes('agy'));
 });

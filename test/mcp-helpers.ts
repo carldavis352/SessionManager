@@ -62,6 +62,8 @@ export function stdioServer(env: Record<string, string>, script = MAIN) {
     waiting.delete(reply.id);
   });
   child.stderr.on('data', d => { stderr += String(d); });
+  // A server that stopped reading (a refused line) makes later writes fail: that is what is tested.
+  child.stdin.on('error', () => {});
   const request = (method: string, params?: unknown): Promise<any> => new Promise(resolve => {
     const id = next++;
     waiting.set(id, resolve);

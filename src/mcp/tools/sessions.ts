@@ -3,7 +3,10 @@
 // outside the app and typing keys into a terminal stay with the owner.
 import type { ChatMessage, DashboardState, SessionInfo, SessionSummary, Work } from '../../shared/protocol/index.ts';
 import type { Api, Tool } from './common.ts';
-import { TERMINAL, aiSession, ago, cli, clip, describe, deviceName, findDevice, findSession, isAi, modelOf, sessionId, startable, text } from './common.ts';
+import {
+  SHORTEST_ID_TO_ACT, TERMINAL, actingId, aiSession, ago, cli, clip, describe, deviceName, findDevice, findSession, isAi, modelOf, sessionId, sessionLabel,
+  startable, text,
+} from './common.ts';
 import { findSkill, findTask, keepGoing, skillNames, skillsOf, taskNumber } from './work.ts';
 
 /** The API path of a session (IDs are checked by the manager; this keeps one from changing the path). */
@@ -78,13 +81,14 @@ async function startSession(args: Record<string, any>, api: Api): Promise<string
     (session.skills?.length ? ` Skills given: ${skillsOf(session.skills, work ??= await api('GET', '/api/work'))}.` : '');
 }
 
-/** A tool that does one thing to a session the app runs and says so. */
+/** A tool that does one thing to a session the app runs and says which session it did it to. */
 const action = (name: string, description: string, verb: string, done: string): Tool => ({
   name, description,
-  inputSchema: { type: 'object', properties: { session_id: sessionId }, required: ['session_id'] },
+  inputSchema: { type: 'object', properties: { session_id: actingId }, required: ['session_id'] },
   async run(args, api) {
-    await api('POST', `${sessionPath(await aiSession(api, args.session_id))}/${verb}`, {});
-    return done;
+    const { session, state } = await aiSession(api, args.session_id);
+    await api('POST', `${sessionPath(session)}/${verb}`, {});
+    return `${done} ${sessionLabel(session, state)}.`;
   },
 });
 
@@ -138,17 +142,17 @@ export const sessionTools: Tool[] = [
     },
     run: startSession,
   },
-  action('stop_session', 'Stops a session the app runs. Its conversation is kept and it can be resumed later.', 'stop', 'Stopped.'),
+  action('stop_session', 'Stops a session the app runs. Its conversation is kept and it can be resumed later.', 'stop', 'Stopped'),
   action('restart_session', 'Stops a running session the app runs and starts it again on the same conversation, with the same model and effort, so its CLI picks up what changed (a newer version, its settings, MCP servers, instructions files). Whatever it is doing at that moment is cut off.',
-    'restart', 'Restarted on its conversation.'),
-  action('resume_session', 'Reopens a stopped or interrupted session the app runs, on its own device, with its conversation.', 'resume', 'Resumed.'),
+    'restart', 'Restarted on its conversation:'),
+  action('resume_session', 'Reopens a stopped or interrupted session the app runs, on its own device, with its conversation.', 'resume', 'Resumed'),
   {
     name: 'move_session',
     description: 'Moves a session\'s work to another device: starts a new session there that continues from the old one\'s summary and last messages, and stops the old one. Files the old session changed but did not commit and push do not come along.',
     inputSchema: {
       type: 'object',
       properties: {
-        session_id: sessionId,
+        session_id: actingId,
         to_device: deviceName,
         folder: { type: 'string', description: 'Folder on the target device. Default: the same folder under its approved folders.' },
         cli: { ...cli, description: 'Default: the same CLI.' },
@@ -161,13 +165,13 @@ export const sessionTools: Tool[] = [
       if (args.cli) startable(args.cli);
       const state: DashboardState = await api('GET', '/api/state');
       const device = findDevice(state, args.to_device);
-      const source = findSession(state, args.session_id);
+      const source = findSession(state, args.session_id, SHORTEST_ID_TO_ACT);
       if (!isAi(source.provider)) throw new Error(TERMINAL);
       const result: { session: SessionInfo; originalStopped: boolean } = await api('POST', `${sessionPath(source)}/move`, {
         deviceId: device.id, cwd: args.folder || undefined, provider: args.cli || undefined,
         note: args.note || undefined, stopOriginal: args.stop_original !== false,
       });
-      return `Continuing on ${device.name} as session ${result.session.id}, in ${result.session.cwd}. ` +
+      return `Moved ${sessionLabel(source, state)}: continuing on ${device.name} as session ${result.session.id}, in ${result.session.cwd}. ` +
         (result.originalStopped ? 'The original is stopped.'
           : args.stop_original === false ? 'The original was left as it was.'
             : 'The original could not be stopped yet (its device is offline, or it runs outside the app); if the app runs it, it is stopped when its device returns.');

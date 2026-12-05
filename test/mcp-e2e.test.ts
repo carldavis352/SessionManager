@@ -3,12 +3,14 @@
 // session the owner gave the tools to on its page (the worker's token file, read on each call).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ManagerMessage, SessionInfo } from '../src/shared/protocol/index.ts';
+import { addressProblem } from '../src/shared/address.ts';
 import { SessionToolsFiles } from '../src/worker/sessiontools.ts';
 import { device, session, sid, until } from './manager-helpers.ts';
 import { DASHBOARD_TOKEN, signIn, socketWorker, startServer } from './manager-server-helpers.ts';
@@ -53,17 +55,22 @@ test('an AI app with its own token lists, starts and prompts sessions; the manag
     assert.equal(starts()[0]!.startedBy, 'Helper app');
 
     // A short ID is enough; the prompt is text only, so a shell command arrives as words.
-    assert.equal((await mcp.tool('send_prompt', { session_id: S1.slice(0, 8), text: 'Carry on', wait_seconds: 0 })).text, 'Prompt delivered.');
+    assert.match((await mcp.tool('send_prompt', { session_id: S1.slice(0, 8), text: 'Carry on', wait_seconds: 0 })).text, new RegExp(`^Prompt delivered to ${S1} `));
     await mcp.tool('send_prompt', { session_id: S1, text: '!rm -rf build', wait_seconds: 0 });
     // One that has not drawn its screen yet may be waiting for a key: the prompt is held, and the agent told.
-    assert.match((await mcp.tool('send_prompt', { session_id: STARTED, text: 'Hi', wait_seconds: 0 })).text, /^Held, not sent: the session is waiting in its terminal/);
+    assert.match((await mcp.tool('send_prompt', { session_id: STARTED, text: 'Hi', wait_seconds: 0 })).text, new RegExp(`^Held, not sent: ${STARTED} .* is waiting in its terminal`));
     await until(() => prompts().length === 2);
     assert.deepEqual(prompts(), ['Carry on', 'Prompt:\n!rm -rf build']);
 
-    // What this manager cannot do yet, and what this token may not do, as the manager says it.
+    // What this manager cannot do yet, as the manager says it.
     assert.deepEqual(await mcp.tool('list_repos'), { text: 'Not available yet: repositories come in a later version.', isError: true });
-    assert.deepEqual(await mcp.tool('save_skill', { name: 'style', instructions: 'Two spaces.' }),
-      { text: 'This token cannot do that: it is for the owner, signed in on the dashboard.', isError: true });
+    // A new skill it may add (written down under its name); changing it stays the owner's.
+    assert.deepEqual(await mcp.tool('save_skill', { name: 'style', instructions: 'Two spaces.' }), { text: 'Added the skill style.', isError: false });
+    const rewrite = await mcp.tool('save_skill', { name: 'style', instructions: 'Tabs.' });
+    assert.equal(rewrite.isError, true);
+    assert.match(rewrite.text, /only the owner can change it/);
+    const audit = (await s.api('GET', '/api/access')).json.changes as { actor: string; method: string; path: string }[];
+    assert.ok(audit.some(c => c.actor === 'Helper app' && c.method === 'POST' && c.path === '/api/skills'));
 
     // Taken back under Access: the next call says so, and what to do.
     assert.equal((await s.api('DELETE', `/api/access/tokens/${app.info.id}`)).status, 200);
@@ -96,9 +103,90 @@ test('an unreachable manager, a missing token and a broken line are each said pl
     // No token anywhere: not in the environment, and no manager.json in this data folder.
     const none = stdioServer({ SM_URL: `http://127.0.0.1:${port}`, SM_DATA_DIR: data });
     t.after(none.kill);
-    assert.match((await none.tool('list_devices')).text, /^No token for the session manager: set SM_TOKEN/);
+    assert.match((await none.tool('list_devices')).text, /^No token for the session manager: run `session-manager mcp install`/);
     await none.close();
   } finally { rmSync(data, { recursive: true, force: true }); }
+});
+
+test('manager.json\'s token goes only to this machine\'s manager, and no token over plain http beyond the tailnet', async t => {
+  const data = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-mcp-e2e-')));
+  // A server that records the authorization it was sent.
+  const seen: string[] = [];
+  const spy = createHttpServer((req, res) => { seen.push(String(req.headers.authorization ?? '')); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"devices":[],"tailnet":[],"sessions":[],"queued":[]}'); });
+  await new Promise<void>(resolve => spy.listen(0, '127.0.0.1', resolve));
+  const port = (spy.address() as AddressInfo).port;
+  writeFileSync(join(data, 'manager.json'), JSON.stringify({ port, dashboardToken: DASHBOARD_TOKEN, workerToken: 'w'.repeat(30) }));
+  try {
+    // Another manager named in SM_URL: manager.json's token does not go there.
+    const elsewhere = stdioServer({ SM_URL: 'https://manager.example.ts.net', SM_DATA_DIR: data });
+    t.after(elsewhere.kill);
+    assert.match((await elsewhere.tool('list_devices')).text, /^No token for the session manager/);
+    await elsewhere.close();
+    // This machine's manager: its own token, as before.
+    const here = stdioServer({ SM_DATA_DIR: data });
+    t.after(here.kill);
+    assert.equal((await here.tool('list_devices')).isError, false);
+    await here.close();
+    assert.deepEqual(seen, [`Bearer ${DASHBOARD_TOKEN}`]);
+
+    // Plain http to an address outside this machine and the tailnet: refused before anything is sent.
+    const open = stdioServer({ SM_URL: 'http://manager.example.com:7400', SM_TOKEN: 'an-ai-app-token', SM_DATA_DIR: data });
+    t.after(open.kill);
+    assert.match((await open.tool('list_devices')).text, /^http:\/\/manager\.example\.com:7400 is plain http to a machine outside this computer and the tailnet/);
+    await open.close();
+    for (const [url, allowed] of [['http://100.64.0.10:7400', true], ['http://manager.example.ts.net:7400', true], ['http://[fd7a:115c:a1e0::1]:7400', true], ['http://192.168.1.20:7400', false]] as const) {
+      assert.equal(addressProblem(url) === undefined, allowed, url);
+    }
+    assert.equal(addressProblem('http://192.168.1.20:7400', true), undefined, 'unless allowed');
+    // A user name or password in the address is refused, and never shown.
+    assert.doesNotMatch(addressProblem('https://alex:hunter2@manager.example.ts.net')!, /hunter2/);
+  } finally {
+    await new Promise<void>(resolve => spy.close(() => resolve()));
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('a token file holds a token on its first line; anything else is refused without being echoed', async t => {
+  const data = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-mcp-e2e-')));
+  try {
+    const file = join(data, 'app.token');
+    writeFileSync(file, 'not a token\r\nX-Injected: 1\n');
+    const mcp = stdioServer({ SM_URL: 'http://127.0.0.1:9', SM_TOKEN_FILE: file, SM_DATA_DIR: data });
+    t.after(mcp.kill);
+    const bad = await mcp.tool('list_devices');
+    assert.equal(bad.isError, true);
+    assert.match(bad.text, /does not hold a token on its first line/);
+    assert.doesNotMatch(bad.text, /not a token|Injected/);
+    await mcp.close();
+    const env = stdioServer({ SM_URL: 'http://127.0.0.1:9', SM_TOKEN: 'secret value\nX-Injected: 1', SM_DATA_DIR: data });
+    t.after(env.kill);
+    const refused = await env.tool('list_devices');
+    assert.match(refused.text, /^SM_TOKEN does not hold a token/);
+    assert.doesNotMatch(refused.text, /secret/);
+    await env.close();
+  } finally { rmSync(data, { recursive: true, force: true }); }
+});
+
+test('a line longer than any message is refused and the server stops; a cancelled call gets no answer', async t => {
+  const { s, data, close } = await setup();
+  try {
+    const big = stdioServer({ SM_URL: s.base, SM_TOKEN: DASHBOARD_TOKEN, SM_DATA_DIR: data });
+    t.after(big.kill);
+    big.send('x'.repeat(9 * 1024 * 1024));
+    assert.equal(await big.exited, 1);
+    assert.match(big.stdout.join('\n'), /Message too large/);
+
+    const mcp = stdioServer({ SM_URL: s.base, SM_TOKEN: DASHBOARD_TOKEN, SM_DATA_DIR: data });
+    t.after(mcp.kill);
+    const waiting = mcp.request('tools/call', { name: 'send_prompt', arguments: { session_id: S1, text: 'Go on', wait_seconds: 60 } });
+    await until(() => s.hub.state().sessions.length > 0);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    mcp.send(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1, reason: 'test' } })}\n`);
+    assert.equal(await Promise.race([waiting.then(() => 'answered'), new Promise(resolve => setTimeout(() => resolve('none'), 2_500))]), 'none');
+    // It is free again at once.
+    assert.equal((await mcp.request('ping')).result !== undefined, true);
+    await mcp.close();
+  } finally { await close(); }
 });
 
 test('a session given the tools on its page uses them through its worker\'s token file, until they are taken back', async t => {

@@ -31,7 +31,7 @@ type Reply = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: nu
  * Answers one JSON-RPC message of the Model Context Protocol. Returns nothing for notifications,
  * which get no reply, and for anything that is not a request.
  */
-export async function handleMessage(message: any, api: Api): Promise<Reply | undefined> {
+export async function handleMessage(message: any, api: Api, signal?: AbortSignal): Promise<Reply | undefined> {
   if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return undefined;
   const { id, method, params } = message;
   if (id === undefined || id === null) return undefined;
@@ -54,7 +54,7 @@ export async function handleMessage(message: any, api: Api): Promise<Reply | und
       if (!tool) return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${params?.name}` } };
       const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {};
       try {
-        return result({ content: [{ type: 'text', text: await tool.run(args, api) }] });
+        return result({ content: [{ type: 'text', text: await tool.run(args, api, signal) }] });
       } catch (e) {
         // A refusal (offline device, folder not approved, token taken back) is something the agent should read and react to.
         return result({ content: [{ type: 'text', text: (e as Error).message }], isError: true });

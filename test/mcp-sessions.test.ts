@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatMessage, DashboardState } from '../src/shared/protocol/index.ts';
-import { setReplyTiming } from '../src/mcp/server.ts';
+import { ApiError, handleMessage, setReplyTiming, tools } from '../src/mcp/server.ts';
+import { newSince } from '../src/mcp/tools/prompt.ts';
 import { call, fakeApi, state } from './mcp-helpers.ts';
 
 test('send_prompt waits for the reply to finish, and says so when the device is offline', async () => {
@@ -24,7 +25,7 @@ test('send_prompt waits for the reply to finish, and says so when the device is 
     'POST /api/sessions/ext-1/prompt': () => ({ delivered: false }),
   });
   const reply = (await call(api, 'send_prompt', { session_id: 's-1', text: 'what is 17 times 3?' })).content[0]!.text;
-  assert.equal(reply, 'Reply:\n[assistant] Looking…\n\n[assistant] Done: 51');
+  assert.equal(reply, 'Reply from s-1 "Fix the login bug" (claude on pi-kitchen):\n[assistant] Looking…\n\n[assistant] Done: 51');
   const queued = (await call(api, 'send_prompt', { session_id: 'ext-1', text: 'hi' })).content[0]!.text;
   assert.match(queued, /queued/);
   assert.match((await call(api, 'send_prompt', { session_id: 's-1', text: '  ' })).content[0]!.text, /text is the prompt to send: it is missing/);
@@ -33,8 +34,51 @@ test('send_prompt waits for the reply to finish, and says so when the device is 
 test('send_prompt with no wait returns once delivered; with no reply in time it says how to look', async () => {
   setReplyTiming(5, 30);
   const { api } = fakeApi({ 'GET /api/sessions/s-1/messages': () => [], 'POST /api/sessions/s-1/prompt': () => ({ delivered: true }) });
-  assert.equal((await call(api, 'send_prompt', { session_id: 's-1', text: 'go', wait_seconds: 0 })).content[0]!.text, 'Prompt delivered.');
-  assert.match((await call(api, 'send_prompt', { session_id: 's-1', text: 'go', wait_seconds: 0.05 })).content[0]!.text, /^No reply after 0\.05 s\.\n\nUse read_session/);
+  assert.equal((await call(api, 'send_prompt', { session_id: 's-1', text: 'go', wait_seconds: 0 })).content[0]!.text, 'Prompt delivered to s-1 "Fix the login bug" (claude on pi-kitchen).');
+  assert.match((await call(api, 'send_prompt', { session_id: 's-1', text: 'go', wait_seconds: 0.05 })).content[0]!.text,
+    /^Prompt delivered to s-1 .*; no reply after 0\.05 s\.\n\nUse read_session to check on it \(do not send the prompt again\)/);
+  // At most nine minutes, so the whole call stays inside the apps' 660 s.
+  assert.match(JSON.stringify(tools.find(t => t.name === 'send_prompt')!.inputSchema), /at most 540/);
+});
+
+test('once delivered, send_prompt never reports an error: a failed look for the reply says so, and not to send it again', async () => {
+  setReplyTiming(5, 30);
+  let looks = 0;
+  const { api, calls } = fakeApi({
+    'GET /api/sessions/s-1/messages': () => {
+      if (looks++ > 0) throw new ApiError(0, 'The session manager at http://127.0.0.1:7410 did not answer (ECONNRESET).');
+      return [];
+    },
+    'POST /api/sessions/s-1/prompt': () => ({ delivered: true }),
+  });
+  const result = await call(api, 'send_prompt', { session_id: 's-1', text: 'Run the migrations' });
+  assert.equal(result.isError, undefined);
+  assert.match(result.content[0]!.text, /^Prompt delivered to s-1 "Fix the login bug" \(claude on pi-kitchen\), but its reply could not be read \(.*ECONNRESET.*\)\. Do not send it again/);
+  assert.equal(calls.filter(([method]) => method === 'POST').length, 1);
+});
+
+test('cancelled by the agent, send_prompt stops waiting at once', async () => {
+  setReplyTiming(5, 30);
+  const { api } = fakeApi({ 'GET /api/sessions/s-1/messages': () => [], 'POST /api/sessions/s-1/prompt': () => ({ delivered: true }) });
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 30);
+  const started = Date.now();
+  const reply: any = await handleMessage({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'send_prompt', arguments: { session_id: 's-1', text: 'go', wait_seconds: 60 } } }, api, controller.signal);
+  assert.ok(Date.now() - started < 2_000);
+  assert.match(reply.result.content[0].text, /^Stopped waiting; the prompt was delivered to s-1/);
+});
+
+test('a reply is told from what was there before by the messages\' numbers, even when the last one grew', () => {
+  const before: ChatMessage[] = [{ role: 'user', text: 'Go', seq: 1 }, { role: 'assistant', text: 'Work', seq: 2 }];
+  const after: ChatMessage[] = [{ role: 'user', text: 'Go', seq: 1 }, { role: 'assistant', text: 'Working on it, step 2', seq: 2 }, { role: 'user', text: 'Next', seq: 3 }, { role: 'assistant', text: 'Done', seq: 4 }];
+  assert.equal(newSince(before, after), 2);
+  // Without numbers: by time, whatever the text has grown to.
+  const at = (m: ChatMessage, timestamp: string) => ({ role: m.role, text: m.text, timestamp });
+  assert.equal(newSince([at(before[1]!, 't2')], [at(after[1]!, 't2'), at(after[3]!, 't4')]), 1);
+  // Without times either: a message that starts with the old text is that one.
+  assert.equal(newSince([{ role: 'assistant', text: 'Work' }], [{ role: 'assistant', text: 'Working' }, { role: 'assistant', text: 'Done' }]), 1);
+  // Not found at all (summarized away): only what came after as many messages as there were.
+  assert.equal(newSince([{ role: 'user', text: 'x', seq: 99 }], [{ role: 'user', text: 'y', seq: 5 }]), 1);
 });
 
 test('send_prompt says when the prompt is held because the session waits for an approval, and does not wait for a reply', async () => {
@@ -43,7 +87,7 @@ test('send_prompt says when the prompt is held because the session waits for an 
     'POST /api/sessions/s-1/prompt': () => ({ delivered: false, waitsFor: 'an approval', queued: { id: 'q-1', sessionId: 's-1', text: 'Push it', queuedAt: '2026-11-18T18:00:00Z', waitsFor: 'an approval' } }),
   });
   const text = (await call(api, 'send_prompt', { session_id: 's-1', text: 'Push it' })).content[0]!.text;
-  assert.match(text, /^Held, not sent: the session is waiting in its terminal for an approval, and typing the prompt there would answer it\. Only the owner can answer it/);
+  assert.match(text, /^Held, not sent: s-1 "Fix the login bug" \(claude on pi-kitchen\) is waiting in its terminal for an approval, and typing the prompt there would answer it\. Only the owner can answer it/);
   assert.equal(calls.filter(([, path]) => path === '/api/sessions/s-1/messages').length, 1, 'no waiting for a reply');
 });
 
@@ -131,4 +175,16 @@ test('a session can be named by the start of its ID, as agents shorten them', as
   assert.match((await read('4852')).content[0]!.text, /at least its first 6 characters/);
   assert.match((await read('deadbeef')).content[0]!.text, /No session has the ID "deadbeef"/);
   assert.match((await read('')).content[0]!.text, /session_id is missing/);
+
+  // To change a session, six characters are not enough: a slip must not stop or prompt another one.
+  const acting = fakeApi({ 'GET /api/state': () => many, 'POST /api/sessions/4852e9b8-0cfd-4d2b-9b7e-1f0e2a3b4c5d/stop': () => ({}) });
+  for (const tool of ['stop_session', 'restart_session', 'resume_session', 'send_prompt', 'move_session', 'give_skills']) {
+    const short = await call(acting.api, tool, { session_id: '1135b7', text: 'go', to_device: 'workstation', add: ['x'] });
+    assert.equal(short.isError, true, tool);
+    assert.match(short.content[0]!.text, /at least its first 8 characters/, tool);
+  }
+  assert.ok(!acting.calls.some(([method]) => method !== 'GET'), 'nothing changed');
+  // Eight are, and the reply says exactly which session it was.
+  assert.equal((await call(acting.api, 'stop_session', { session_id: '4852e9b8' })).content[0]!.text,
+    'Stopped 4852e9b8-0cfd-4d2b-9b7e-1f0e2a3b4c5d "Fix the login bug" (claude on pi-kitchen).');
 });

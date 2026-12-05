@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RepoBoard, Skill, Work } from '../src/shared/protocol/index.ts';
-import { tools } from '../src/mcp/server.ts';
+import { ApiError, tools } from '../src/mcp/server.ts';
 import { call, fakeApi } from './mcp-helpers.ts';
 
 const now = () => new Date().toISOString();
@@ -159,4 +159,18 @@ test('skills are listed, read in the version for a CLI, given to a session and w
   assert.equal(await say('save_skill', { name: 'deploy', instructions: 'New.', cli: 'grok' }), 'Rewrote the skill deploy\'s grok version.');
   assert.deepEqual((calls.at(-1)![2] as any).versions, { codex: 'Run it with care.', grok: 'New.' });
   assert.equal(await say('save_skill', { name: 'release', instructions: 'Tag it.' }), 'Added the skill release.');
+});
+
+test('with an AI app\'s token a new skill can be added, and changing one is said to be the owner\'s', async () => {
+  const { work } = board();
+  work.skills = [{ id: 'k-1', name: 'deploy', description: '', updatedAt: now(), size: 3, anyCli: true }];
+  const { api } = fakeApi({
+    'GET /api/work': () => work,
+    'PATCH /api/skills/k-1': () => { throw new ApiError(403, 'This token cannot do that: it is for the owner, signed in on the dashboard.'); },
+    'POST /api/skills': body => ({ id: 'k-2', ...body }),
+  });
+  const rewrite = await call(api, 'save_skill', { name: 'Deploy', instructions: 'Push it.' });
+  assert.equal(rewrite.isError, true);
+  assert.match(rewrite.content[0]!.text, /^There is a skill called deploy already, and only the owner can change it \(in the dashboard, under Skills\)\. Save yours under a new name/);
+  assert.equal((await call(api, 'save_skill', { name: 'deploy-staging', instructions: 'Push it.' })).content[0]!.text, 'Added the skill deploy-staging.');
 });

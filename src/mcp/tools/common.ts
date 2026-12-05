@@ -3,7 +3,14 @@
 import type { CliInfo, DashboardState, DeviceView, ModelChoice, RepoBoard, SessionInfo } from '../../shared/protocol/index.ts';
 
 /** One call to the manager's API: the answer's JSON, or an error whose message is meant for the agent. */
-export type Api = (method: string, path: string, body?: unknown) => Promise<any>;
+export type Api = (method: string, path: string, body?: unknown, options?: CallOptions) => Promise<any>;
+
+export interface CallOptions {
+  /** Stops the call (the agent cancelled the tool call). */
+  signal?: AbortSignal;
+  /** How long this call may take, when shorter than the usual. */
+  timeoutMs?: number;
+}
 
 /** The manager refused or failed a call: its own words, and the HTTP status (0: it did not answer). */
 export class ApiError extends Error {
@@ -20,13 +27,19 @@ export interface Tool {
   name: string;
   description: string;
   inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[] };
-  run(args: Record<string, any>, api: Api): Promise<string>;
+  /** `signal`: the agent cancelled the call (notifications/cancelled). */
+  run(args: Record<string, any>, api: Api, signal?: AbortSignal): Promise<string>;
 }
 
 export const text = { type: 'string' };
 export const sessionId = {
   type: 'string',
   description: 'A session ID from list_sessions, or its CLI\'s own conversation ID (what Copy ID on the dashboard gives). Its first eight characters are enough when no other session\'s ID starts with them.',
+};
+/** For tools that change a session: more of its ID, so a slip cannot name another. */
+export const actingId = {
+  type: 'string',
+  description: 'A session ID from list_sessions (or its CLI\'s own conversation ID): whole, or at least its first eight characters when no other session\'s ID starts with them.',
 };
 export const deviceName = { type: 'string', description: 'A device name from list_devices.' };
 /** The CLIs these tools start sessions with (agy too: it is never the overseer, but any session can be one). */
@@ -62,8 +75,10 @@ export function startable(name: unknown): string {
   return String(name);
 }
 
-/** How much of an ID is enough to name a session by its start. */
+/** How much of an ID is enough to name a session by its start, to read it. */
 export const SHORTEST_ID = 6;
+/** ... and to change it (stop, restart, resume, move, prompt): a slip names no other session. */
+export const SHORTEST_ID_TO_ACT = 8;
 
 /** Its CLI's conversation ID; a terminal's tmux name is not one. */
 const conversationOf = (s: SessionInfo) => (isAi(s.provider) ? s.providerSessionId : undefined);
@@ -79,13 +94,13 @@ const preferred = (same: SessionInfo[]) =>
  * enough. A conversation can be listed twice, once found running outside the app and once run by
  * it: the one the app runs is meant.
  */
-export function findSession(state: DashboardState, id: unknown): SessionInfo {
+export function findSession(state: DashboardState, id: unknown, shortest = SHORTEST_ID): SessionInfo {
   const given = typeof id === 'string' ? id : '';
   const wanted = given.trim().replace(/^[`'"]+|[`'"]+$/g, '').replace(/(…|\.{2,})$/, '').replace(/-+$/, '');
   if (!wanted) throw new Error('session_id is missing: give an ID as list_sessions shows it.');
   const exact = state.sessions.find(x => x.id === wanted) ?? preferred(state.sessions.filter(x => conversationOf(x) === wanted));
   if (exact) return exact;
-  const starts = wanted.length >= SHORTEST_ID ? state.sessions.filter(x =>
+  const starts = wanted.length >= shortest ? state.sessions.filter(x =>
     x.id.startsWith(wanted) || x.id.replace(/^ext-[a-z]+-/, '').startsWith(wanted) || conversationOf(x)?.startsWith(wanted)) : [];
   const conversations = new Set(starts.map(x => conversationOf(x) ?? x.id));
   if (conversations.size === 1) return preferred(starts)!;
@@ -93,15 +108,20 @@ export function findSession(state: DashboardState, id: unknown): SessionInfo {
     throw new Error(`"${given}" is the start of more than one session's ID (${starts.map(x => x.id).join(', ')}): give more of it.`);
   }
   throw new Error(`No session has the ID "${given}". Give its whole ID as list_sessions shows it` +
-    (wanted.length < SHORTEST_ID ? `, or at least its first ${SHORTEST_ID} characters.` : ', or the start of it.'));
+    (wanted.length < shortest ? `, or at least its first ${shortest} characters.` : ', or the start of it.'));
 }
 
-/** The session an agent is about to act on, refusing unknown ones and terminals. */
-export async function aiSession(api: Api, id: unknown): Promise<SessionInfo> {
-  const state: DashboardState = await api('GET', '/api/state');
-  const s = findSession(state, id);
-  if (!isAi(s.provider)) throw new Error(TERMINAL);
-  return s;
+/** The session an agent is about to act on (by its whole ID or 8 or more of its first characters), refusing unknown ones and terminals. */
+export async function aiSession(api: Api, id: unknown, options?: CallOptions): Promise<{ session: SessionInfo; state: DashboardState }> {
+  const state: DashboardState = await api('GET', '/api/state', undefined, options);
+  const session = findSession(state, id, SHORTEST_ID_TO_ACT);
+  if (!isAi(session.provider)) throw new Error(TERMINAL);
+  return { session, state };
+}
+
+/** A session as a reply names what was done to it: its whole ID, its name and its device. */
+export function sessionLabel(s: SessionInfo, state: DashboardState): string {
+  return `${s.id} "${s.name ?? s.title ?? '(untitled)'}" (${s.provider} on ${state.devices.find(d => d.id === s.deviceId)?.name ?? 'unknown device'})`;
 }
 
 /** "model opus, effort high" for a session given them; nothing for one on its CLI's own. */

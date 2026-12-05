@@ -3,7 +3,7 @@
 import type { ProviderName, SessionInfo, Skill, SkillCli, Work } from '../../shared/protocol/index.ts';
 import { skillText } from '../../shared/protocol/index.ts';
 import type { Tool } from './common.ts';
-import { aiSession, cli, sessionId } from './common.ts';
+import { ApiError, actingId, aiSession, cli } from './common.ts';
 import { findSkill, skillNames, skillsOf } from './work.ts';
 
 const names = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -60,11 +60,11 @@ export const skillTools: Tool[] = [
     description: 'Gives a running session skills, or takes some away: it is told in a prompt of their own and carries on. For a session that is about to do work a skill is for.',
     inputSchema: {
       type: 'object',
-      properties: { session_id: sessionId, add: { ...skillNames, description: 'Skills to give it.' }, remove: { ...skillNames, description: 'Skills it should no longer follow.' } },
+      properties: { session_id: actingId, add: { ...skillNames, description: 'Skills to give it.' }, remove: { ...skillNames, description: 'Skills it should no longer follow.' } },
       required: ['session_id'],
     },
     async run(args, api) {
-      const session = await aiSession(api, args.session_id);
+      const { session } = await aiSession(api, args.session_id);
       const work: Work = await api('GET', '/api/work');
       const add = names(args.add).map(name => findSkill(work, name));
       const remove = names(args.remove).map(name => findSkill(work, name));
@@ -75,7 +75,7 @@ export const skillTools: Tool[] = [
   },
   {
     name: 'save_skill',
-    description: 'Adds a skill, or rewrites one of the same name: instructions for a kind of work that sessions can be given. Only when the owner asked for it. (A manager may keep skills to the owner alone; it then says so.)',
+    description: 'Adds a skill: instructions for a kind of work that sessions can be given. Only when the owner asked for it. With the dashboard token it rewrites one of the same name; otherwise changing or deleting a skill stays with the owner, and a new one needs a new name.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -95,7 +95,15 @@ export const skillTools: Tool[] = [
         const before: Skill | undefined = existing ? (await api('GET', '/api/skills') as Skill[]).find(s => s.id === existing.id) : undefined;
         fields = { name: args.name, description: args.description ?? undefined, versions: { ...before?.versions, [one]: args.instructions }, ...(before ? {} : { body: '' }) };
       }
-      const skill: Skill = existing ? await api('PATCH', `/api/skills/${existing.id}`, fields) : await api('POST', '/api/skills', fields);
+      let skill: Skill;
+      try {
+        skill = existing ? await api('PATCH', `/api/skills/${existing.id}`, fields) : await api('POST', '/api/skills', fields);
+      } catch (e) {
+        if (existing && e instanceof ApiError && e.status === 403) {
+          throw new Error(`There is a skill called ${existing.name} already, and only the owner can change it (in the dashboard, under Skills). Save yours under a new name, or tell the owner what to change.`);
+        }
+        throw e;
+      }
       return `${existing ? 'Rewrote' : 'Added'} the skill ${skill.name}${one ? `'s ${one} version` : ''}.`;
     },
   },

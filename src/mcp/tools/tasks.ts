@@ -2,7 +2,7 @@
 // asking a session that worked on one for more (or a review) in that same session.
 import type { DashboardState, RepoBoard, SessionInfo, Task, Work } from '../../shared/protocol/index.ts';
 import type { Api, Tool } from './common.ts';
-import { aiSession, ago, describe, reposIfAny, sessionId, text } from './common.ts';
+import { actingId, aiSession, ago, describe, reposIfAny, text } from './common.ts';
 import {
   findCompany, findProject, findSkill, findTask, keepGoing, repoNames, reposNamed, skillNames, skillsOf, statusWords, taskNumber, taskRepos,
   taskStatus,
@@ -174,7 +174,7 @@ export const taskTools: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        task: taskNumber, session_id: sessionId,
+        task: taskNumber, session_id: actingId,
         prompt: { type: 'string', description: 'What it should do next; for a review, anything to look at in particular (optional).' },
         review: { type: 'boolean', description: 'Review the work done instead of doing more.' },
       },
@@ -183,7 +183,7 @@ export const taskTools: Tool[] = [
     async run(args, api) {
       const work: Work = await api('GET', '/api/work');
       const task = findTask(work, args.task);
-      const session = await aiSession(api, args.session_id);
+      const { session } = await aiSession(api, args.session_id);
       const result = await api('POST', `/api/tasks/${task.id}/continue`, { sessionId: session.id, prompt: args.prompt || undefined, review: args.review === true });
       return `${result.delivered ? 'Sent' : 'Queued until its device is back'}: ${args.review ? 'a review' : 'more work'} on #${task.id} in session ${session.id}. Its report will be written on the task.`;
     },
