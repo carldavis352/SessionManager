@@ -7,7 +7,7 @@ import { createHandler } from '../src/worker/handlers.ts';
 import { Limiter } from '../src/worker/limits.ts';
 
 test('a few of a kind run at once, more wait their turn, and past the line they are refused', async () => {
-  const limiter = new Limiter({ fork: 2 }, 3);
+  const limiter = new Limiter({ fork: 2 }, { maxWaiting: 3 });
   let running = 0;
   let most = 0;
   const releases: (() => void)[] = [];
@@ -36,7 +36,7 @@ test('the handler limits heavy requests such as Check now, and answers each', as
   let release: () => void = () => {};
   const handle = createHandler({
     home: '/home/alex', roots: [], uploadFolder: '/home/alex/Downloads', sessionTools: false, sessions: {} as any, tools: {} as any,
-    clis: () => [], send: m => sent.push(m), log: () => {}, limiter: new Limiter({ checkClis: 1 }, 1),
+    clis: () => [], send: m => sent.push(m), log: () => {}, limiter: new Limiter({ checkClis: 1 }, { maxWaiting: 1 }),
     checkNow: () => { checks++; return new Promise<void>(resolve => { release = resolve; }); },
   });
   for (const requestId of ['r1', 'r2', 'r3']) handle({ type: 'checkClis', requestId });
@@ -49,4 +49,15 @@ test('the handler limits heavy requests such as Check now, and answers each', as
   release();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(sent.filter(m => m.type === 'reply' && (m as any).ok).map(m => (m as any).requestId), ['r1', 'r2']);
+});
+
+test('a request that takes too long is answered with an error and gives its turn to the next', async () => {
+  const limiter = new Limiter({ chat: 1 }, { timeoutMs: 40 });
+  const stuck = limiter.run('chat', () => new Promise<string>(() => {}));
+  const next = limiter.run('chat', () => 'read');
+  await assert.rejects(stuck, /longer than/);
+  assert.equal(await next, 'read');
+  // A kind with a longer limit of its own keeps it.
+  const slow = new Limiter({ fork: 1 }, { timeoutMs: 10, timeouts: { fork: 200 } });
+  assert.equal(await slow.run('fork', () => new Promise<string>(resolve => setTimeout(() => resolve('forked'), 50))), 'forked');
 });

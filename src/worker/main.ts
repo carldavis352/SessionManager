@@ -46,7 +46,7 @@ const uploadFolder = uploadsFolder(config.uploadFolder, home);
 
 let connection: ManagerConnection | undefined;
 // The conversations reported to the manager: the only ones it may later name by path (reported.ts).
-const reported = new ReportedTranscripts();
+const reported = new ReportedTranscripts(undefined, state.loadReported(), paths => state.saveReported(paths));
 const send = (message: WorkerMessage) => {
   reported.note(message);
   connection?.send(message);
