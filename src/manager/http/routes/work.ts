@@ -30,7 +30,9 @@ export function workRoutes(router: Router): void {
   router.delete('/api/tasks/:id/notes/:note', r => { r.hub.tasks.deleteNote(r.params[0]!, r.params[1]!); return ok; }, { scope: 'owner' });
 
   router.get('/api/skills', r => r.hub.skills.list());
-  router.post('/api/skills', async r => r.hub.skills.add(await r.body()), { status: 201, scope: 'owner' });
+  // An AI app or a session's tools may add a skill (written down under its name, as every change
+  // they make is); changing or deleting one stays the owner's.
+  router.post('/api/skills', async r => r.hub.skills.add(await r.body()), { status: 201 });
   router.patch('/api/skills/:id', async r => r.hub.skills.update(r.params[0]!, await r.body()), { scope: 'owner' });
   router.delete('/api/skills/:id', r => { r.hub.skills.delete(r.params[0]!); return ok; }, { scope: 'owner' });
   router.put('/api/overseer/skills', async r => ({ skills: await r.hub.skills.setOverseerSkills((await r.body()).skills) }), { scope: 'owner' });

@@ -20,7 +20,8 @@ export class Chat {
 
   messages(sessionId: string): ChatMessage[] {
     this.ctx.session(sessionId);
-    return this.ctx.store.chat.messages(sessionId);
+    // With each one's number (seq), so a reader can tell a message that grew from a new one.
+    return this.ctx.store.chat.messagesAfter(sessionId, 0);
   }
 
   step(sessionId: string, stepId: string): StoredStep {
