@@ -51,6 +51,15 @@ test('sign in, start a session, type, see output, answer Needs you', async ({ pa
   await page.locator('#tab-chat').click();
   await expect(page.locator('#chat')).toContainText('Done with add a dark mode', { timeout: 15_000 });
 
+  // Its summary, written by the demo's pretend AI, and a question about it.
+  await page.locator('#tab-summary').click();
+  await page.locator('#pane-summary button', { hasText: 'Update summary' }).click();
+  await expect(page.locator('#pane-summary .summary-text')).toContainText('Demo AI:', { timeout: 15_000 });
+  await page.locator('#pane-summary input').fill('what is it doing?');
+  await page.locator('#pane-summary button', { hasText: 'Ask' }).click();
+  await expect(page.locator('#pane-summary .summary-answer')).toContainText('Demo AI:');
+  await page.locator('#tab-chat').click();
+
   // A prompt that makes it ask: Needs you, with its choices.
   await page.locator('#prompt').fill('please ask first');
   await page.locator('#send').click();
@@ -58,4 +67,10 @@ test('sign in, start a session, type, see output, answer Needs you', async ({ pa
   await expect(page).toHaveTitle(/^\(1\) /);
   await page.locator('.live-choices button', { hasText: 'Yes' }).click();
   await expect(page.locator('#s-status')).not.toHaveText('Needs you', { timeout: 15_000 });
+
+  // Ask, about everything: the demo's pretend AI answers.
+  await page.locator('#ask-open').click();
+  await page.locator('#ask-dialog textarea').fill('is anything waiting on me?');
+  await page.locator('#ask-dialog button[value=go]').click();
+  await expect(page.locator('#ask-dialog .ask-answer')).toContainText('Demo AI:');
 });

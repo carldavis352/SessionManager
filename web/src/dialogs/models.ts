@@ -6,6 +6,7 @@ import type { ModelChoice, ProviderName } from '../../../src/shared/protocol/ind
 import { api } from '../lib/api.ts';
 import { h } from '../lib/dom.ts';
 import { aiNames, offered } from '../logic/models.ts';
+import { assistantText } from '../logic/ask.ts';
 import { readerText } from '../logic/readers.ts';
 import { app, pageChanged } from '../app/state.ts';
 import type { ModelPick } from '../ui/modelpick.ts';
@@ -17,6 +18,7 @@ let rows: { provider: ProviderName; choice: ModelPick }[] = [];
 
 const parts = lazy(() => {
   const list = h('div', { className: 'model-list' });
+  const ai = hint();
   const dialog = makeDialog({
     id: 'models-dialog', title: 'Models', submit: 'Save',
     onSubmit: async () => {
@@ -26,8 +28,9 @@ const parts = lazy(() => {
     },
   },
   hint('The model and effort each AI starts with, unless you choose others when you start a session. Sessions the overseer starts get them too. A computer whose CLI does not have the model chosen starts it as that CLI is set there.'),
-  list);
-  return { dialog, list };
+  list,
+  h('div', { className: 'model-cli' }, h('span', { className: 'field-name', textContent: "The manager's own AI" }), ai));
+  return { dialog, list, ai };
 });
 
 const names = (list: readonly { name: string }[]): string => list.map(d => d.name).join(', ');
@@ -49,7 +52,9 @@ function whereText(provider: ProviderName): string {
 
 /** Opens Models with the owner's choice for each AI CLI that some device has. */
 export function openModels(): void {
-  const { dialog, list } = parts();
+  const { dialog, list, ai } = parts();
+  // Summaries, questions and drafts: which AI is behind them (chosen in manager.json, not here).
+  ai.textContent = `${app.state.assistant?.available ? 'Used for summaries, questions and drafts: ' : 'Summaries, questions and drafts are off. '}${assistantText(app.state.assistant)}.`;
   const devices = app.state.devices;
   const saved = app.state.models ?? {};
   const providers = (Object.keys(aiNames) as ProviderName[]).filter(p => devices.some(d => d.clis.some(c => c.provider === p)));

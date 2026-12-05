@@ -50,3 +50,15 @@ html, body { overscroll-behavior-y: none; }
 .attachments li.placed { padding-right: 8px; box-shadow: inset 0 0 0 1px var(--ok); }
 .attachments li.attach-said { flex-basis: 100%; background: none; padding: 0; color: var(--muted); }
 .inline-button { padding: 0 6px; font-size: 12px; color: var(--accent); }
+
+/* The Summary tab, and the answers Ask gives */
+.summary-pane { overflow-y: auto; }
+.summary-view { max-width: 70ch; margin: 0 auto; padding: 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.summary-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.summary-head h2 { margin: 0; font-size: 1.1rem; }
+.summary-text, .summary-answer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.summary-text.empty { color: var(--muted, #888); }
+.summary-answer { padding: .6rem .8rem; border-radius: 6px; background: color-mix(in srgb, currentColor 7%, transparent); }
+.summary-ask { display: flex; gap: .4rem; }
+.summary-ask input { flex: 1; min-width: 0; }
+.summary-view h3 { margin: .6rem 0 0; font-size: .95rem; }

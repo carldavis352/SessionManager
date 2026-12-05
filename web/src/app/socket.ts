@@ -11,6 +11,7 @@ export interface SessionStream {
   snapshot(message: Extract<DashboardMessage, { type: 'snapshot' }>): void;
   messages(message: Extract<DashboardMessage, { type: 'messages' }>): void;
   steps(message: Extract<DashboardMessage, { type: 'steps' }>): void;
+  summary(message: Extract<DashboardMessage, { type: 'summary' }>): void;
 }
 
 /** The close code the manager uses when the page's sign-in is taken back. */
@@ -34,7 +35,8 @@ function handle(message: DashboardMessage): void {
     case 'snapshot': if (message.sessionId === app.selected) stream?.snapshot(message); return;
     case 'messages': if (message.sessionId === app.selected) stream?.messages(message); return;
     case 'steps': if (message.sessionId === app.selected) stream?.steps(message); return;
-    // Companies and tasks, repositories and summaries come in later versions of the page.
+    case 'summary': if (message.sessionId === app.selected) stream?.summary(message); return;
+    // Companies and tasks, and repositories, come in later versions of the page.
     default: return;
   }
 }

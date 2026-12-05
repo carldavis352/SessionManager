@@ -159,6 +159,7 @@ export function renderSession(): void {
   copyId.title = `Copy its ID, ${copiedIdOf(s)}`;
   // A terminal is only its command line; a found session has no terminal to type into.
   show($('tab-chat'), !terminal);
+  show($('tab-summary'), !terminal);
   show($('tab-terminal'), !viewOnly);
   show($('keys'), !viewOnly && app.tab === 'terminal');
 }
