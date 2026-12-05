@@ -16,18 +16,21 @@ const cols = int(1, 1000);
 const rows = int(1, 500);
 const optText = opt(text);
 const optBool = opt(bool);
+/** A running count (messages handed over, characters of output). */
+const count = int(0);
 
 // ---- Worker to manager ------------------------------------------------------------------------
 
 const workerShapes: Record<WorkerMessage['type'], Check> = {
   // One session the manager cannot take is left out, not the whole device.
-  hello: shape({ device: deviceInfo, sessions: someOf(sessionInfo, 10_000) }),
+  hello: shape({ device: deviceInfo, sessions: someOf(sessionInfo, 10_000), heads: opt(record(shape({ messages: count, output: count }), 10_000)) }),
   device: shape({ device: deviceInfo }),
   session: shape({ session: sessionInfo }),
   gone: shape({ sessionId: id }),
-  output: shape({ sessionId: id, data: text }),
-  snapshot: shape({ sessionId: id, data: text }),
-  messages: shape({ sessionId: id, messages: list(chatMessage), replace: optBool, steps: opt(list(toolStep)) }),
+  output: shape({ sessionId: id, data: text, end: opt(count) }),
+  snapshot: shape({ sessionId: id, data: text, end: opt(count) }),
+  messages: shape({ sessionId: id, messages: list(chatMessage), replace: optBool, steps: opt(list(toolStep)), upTo: opt(count) }),
+  activity: shape({ sessionId: id, at: text, busy: optBool }),
   fileChanged: shape({ path: text, file: text }),
   // The sample itself is checked by asAgySample (transcripts/agysample.ts), where it is used.
   readerTrouble: shape({ provider: literal('agy'), sample: anyObject }),
@@ -101,6 +104,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   prompt: request({ sessionId: id, text }),
   resize: shape({ sessionId: id, cols, rows }),
   redraw: shape({ sessionId: id }),
+  resend: shape({ sessionId: id, messagesAfter: opt(count), snapshot: optBool }),
   stop: request({ sessionId: id }),
   resume: request({ sessionId: id, session: opt(sessionInfo) }),
   forget: request({ sessionId: id }),
