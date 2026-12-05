@@ -21,7 +21,7 @@ Requires Node.js 24 or later and git.
 2. Keep files small and focused; add tests under `test/` (no real CLIs, network or personal
    files: use fakes and temp folders).
 3. Commit with [conventional commits](https://www.conventionalcommits.org): `feat: …`,
-   `fix: …`, `docs: …`. The commit type decides the next version number.
+   `fix: …`, `docs: …`. The commit type decides the next version number (see `docs/releasing.md`).
 4. Open a pull request. CI runs the type check, tests, a secrets scan and a dependency audit.
 
 ## Keep it free of personal details

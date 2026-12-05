@@ -175,6 +175,12 @@ fetch_app() {
     [ -e "$APP_DIR" ] && fail "$APP_DIR exists and is not a git checkout: move it away first"
     git clone --quiet --depth 1 --branch "$REF" "$REPO" "$APP_DIR"
   fi
+  # A release is its tag: the repository says 0.0.0-development, so a copy made from a tag is stamped
+  # with that version (a release tarball already is), and `session-manager manager pair` and the
+  # dashboard then give join commands for the same version.
+  if [ -z "${SM_TARBALL:-}" ] && [[ $REF =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    "$NODE" "$APP_DIR/scripts/stamp-version.ts" "$REF" "$APP_DIR" >/dev/null || say "Warning: could not record the version $REF in $APP_DIR/package.json."
+  fi
   chmod -R go-w "$APP_DIR"
   say "Session Manager is in $APP_DIR"
 }

@@ -1,0 +1,36 @@
+name: Build the Windows installer
+description: >
+  Installs the pinned Inno Setup (checked by its SHA-256 before it runs) and builds
+  installer/output/session-manager-setup-<version>.exe with scripts/build-installer.ts. The caller has
+  checked out the code, run npm ci and built the dashboard (npm run build:web) already. Used by
+  installer.yml (by hand) and release.yml.
+
+inputs:
+  version:
+    description: The version to build (v1.2.3 or 1.2.3). Empty uses package.json's.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Inno Setup (pinned, checked)
+      shell: pwsh
+      env:
+        INNO_VERSION: 6.7.3
+        INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
+        INNO_SHA256: 9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732
+      run: |
+        $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
+        Invoke-WebRequest -Uri $env:INNO_URL -OutFile $setup
+        $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
+        if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup $env:INNO_VERSION does not match its pinned SHA-256 ($hash)" }
+        $dir = Join-Path $env:RUNNER_TEMP 'inno'
+        $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
+        if ($p.ExitCode -ne 0) { throw "Inno Setup did not install ($($p.ExitCode))" }
+        "ISCC=$(Join-Path $dir 'ISCC.exe')" >> $env:GITHUB_ENV
+    - name: Build the installer
+      shell: pwsh
+      run: node scripts/build-installer.ts
+      env:
+        SM_VERSION: ${{ inputs.version }}
