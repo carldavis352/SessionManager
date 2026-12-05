@@ -140,7 +140,17 @@ const hub = new Hub(store);
 // A pretend AI behind summaries and questions: it answers from the size of what it was sent, and calls no model.
 hub.ai.use({
   available: true,
-  backend: { name: 'claude-cli', model: 'demo-model', complete: async r => `Demo AI: this pretend answer was written from ${r.prompt.length} characters of data.` },
+  backend: {
+    name: 'claude-cli', model: 'demo-model',
+    complete: async r => {
+      // Asked where repositories go: each one listed goes to a made-up company.
+      if (/keep their git repositories in order/.test(r.system ?? '')) {
+        const repos = [...new Set(r.prompt.match(/demo-workstation:[^\s"]+/g) ?? [])];
+        return JSON.stringify({ suggestions: repos.map(repo => ({ repo, company: 'Example Co', project: 'Website', why: 'a demo guess' })) });
+      }
+      return `Demo AI: this pretend answer was written from ${r.prompt.length} characters of data.`;
+    },
+  },
 }, { minGapMs: 0 });
 const { server, close } = createManagerServer(hub, { workerToken, dashboardToken });
 await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
