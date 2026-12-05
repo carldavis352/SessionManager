@@ -56,7 +56,7 @@ test('each AI session gets a documents folder and is told of it, and what it wri
     assert.equal(grok.title, 'Notes please');
     // Through a shim the prompt is typed, the note with it.
     const codex = await f.manager.start({ provider: 'codex', cwd: f.project, prompt: 'A report', startedBy: 't' });
-    assert.ok(f.ptys[2]!.args.includes(join(docsRoot, codex.id)));
+    assert.ok(f.ptys[2]!.args.join(' ').includes(`"${join(docsRoot, codex.id)}"`), 'through cmd.exe, each argument quoted');
     await until(() => f.ptys[2]!.written.some(w => w.includes(`A report\n\n${docsNote(join(docsRoot, codex.id))}`)));
     // A terminal has none.
     const terminal = await f.manager.start({ provider: 'tmux', cwd: '', startedBy: 't' });

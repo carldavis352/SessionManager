@@ -45,7 +45,7 @@ async function createdAt(path: string): Promise<number> {
   try {
     const s = await stat(path);
     if (s.birthtimeMs > 0) return s.birthtimeMs;
-    const first = readAgySteps(path, 0, 1)[0];
+    const first = readAgySteps(path, 0, { max: 1 }).steps[0];
     return (first && readStep(first, map)?.at) ?? s.mtimeMs;
   } catch {
     return 0;
@@ -61,7 +61,7 @@ async function lastWritten(path: string): Promise<number> {
 /** Whether a conversation was had in this folder: agy notes the folder it may read in its first step. */
 function inFolder(path: string, cwd: string): boolean {
   try {
-    const first = readAgySteps(path, 0, 1)[0];
+    const first = readAgySteps(path, 0, { max: 1 }).steps[0];
     if (!first) return false;
     const words = Buffer.from(first.payload).toString('utf8').replaceAll('\\', '/').toLowerCase();
     return words.includes(`(${normPath(cwd)})`) || words.includes(`(${normPath(cwd)}/`);

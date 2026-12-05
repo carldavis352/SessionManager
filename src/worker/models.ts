@@ -6,7 +6,6 @@
 //
 // Everything here is asynchronous and read again only when a file changes: the device's details
 // are looked at every minute, and one worker serves every terminal on its computer.
-import { spawn } from 'node:child_process';
 import { readFile as readText, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +14,7 @@ import { effortPattern, modelPattern } from '../shared/protocol/index.ts';
 import { agyHome, agySaysSignedOut, groupAgyModels, hermesHome, parseAgyModelList } from '../shared/transcripts/index.ts';
 import { childEnv } from '../shared/executables.ts';
 import { readJson, writeJsonAtomic } from '../shared/files.ts';
+import { resolveCommand, spawnCommand } from './sessions/shim.ts';
 
 export type ModelList = Pick<CliInfo, 'models' | 'efforts' | 'defaultModel' | 'defaultEffort'>;
 
@@ -208,12 +208,11 @@ export async function refreshAgyModels(path: string, _home: string, dataDir: str
 }
 
 /** Runs agy without a window and with the sessions' environment; stopped at once when it says it is signed out. */
-export function runAgy(path: string, args: string[], timeoutMs: number): Promise<{ out: string; signedOut: boolean }> {
+export async function runAgy(path: string, args: string[], timeoutMs: number): Promise<{ out: string; signedOut: boolean }> {
+  // A Windows shim is run as what it starts, or through cmd.exe only with a safe path (shim.ts).
+  const command = await resolveCommand(path, args);
   return new Promise((resolve, reject) => {
-    const shim = /\.(cmd|bat)$/i.test(path);
-    // A Windows shim needs cmd.exe; these arguments are fixed words.
-    const [file, argv] = shim ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', path, ...args]] : [path, args];
-    const child = spawn(file, argv, { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawnCommand(command, { env: childEnv() });
     let out = '';
     let signedOut = false;
     const timer = setTimeout(() => { child.kill(); reject(new Error('agy did not answer in time')); }, timeoutMs);

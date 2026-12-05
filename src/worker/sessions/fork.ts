@@ -1,13 +1,12 @@
 // A new Claude conversation that holds another up to and including one of its messages, for a
 // session to resume. Claude cuts it itself (--fork-session with --resume-session-at), which only its
 // print mode takes, so the copy ends with one short exchange of its own (FORK_NOTE and its answer).
-import { spawn as spawnProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { childEnv } from '../../shared/executables.ts';
 import { uuidRegex } from '../../shared/transcripts/index.ts';
 import type { Provider } from '../cli/types.ts';
 import { modelChoice } from './launch.ts';
-import { resolveCommand } from './shim.ts';
+import { resolveCommand, spawnCommand } from './shim.ts';
 
 /** Runs a CLI to the end outside a terminal; throws if it fails. */
 export type RunCli = (file: string, args: string[], cwd: string) => Promise<void>;
@@ -18,11 +17,11 @@ const FORK_MS = 5 * 60_000;
 export const runCli: RunCli = async (path, args, cwd) => {
   const command = await resolveCommand(path, args);
   return new Promise((resolve, reject) => {
-    const child = spawnProcess(command.file, command.args, { cwd, env: childEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawnCommand(command, { cwd, env: childEnv() });
     let said = '';
     const keep = (d: string) => { said = (said + d).slice(-4_000); };
-    child.stdout!.setEncoding('utf8').on('data', keep);
-    child.stderr!.setEncoding('utf8').on('data', keep);
+    child.stdout.setEncoding('utf8').on('data', keep);
+    child.stderr.setEncoding('utf8').on('data', keep);
     const timer = setTimeout(() => { child.kill(); reject(new Error('Claude did not make the fork within 5 minutes')); }, FORK_MS);
     child.on('error', e => { clearTimeout(timer); reject(new Error(`Claude could not be started: ${e.message}`)); });
     child.on('close', code => {

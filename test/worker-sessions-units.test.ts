@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ChatLog } from '../src/worker/sessions/chatlog.ts';
 import { MAX_SNAPSHOT, TerminalOutput, screenTail } from '../src/worker/sessions/output.ts';
-import { cmdSafe, readShim, resolveCommand } from '../src/worker/sessions/shim.ts';
+import { cmdSafe, forgetShims, resolveCommand, viaCmdExe } from '../src/worker/sessions/shim.ts';
 
 // What npm writes for a package's command on Windows (cmd-shim).
 const npmShim = (script: string) => [
@@ -22,31 +22,37 @@ test('an npm shim is run as node and its script, so cmd.exe never reads the argu
     mkdirSync(join(base, 'node_modules', 'example-cli'), { recursive: true });
     writeFileSync(script, '');
     writeFileSync(join(base, 'example.cmd'), npmShim('node_modules\\example-cli\\cli.js'));
-    assert.deepEqual(await readShim(join(base, 'example.cmd')), { node: process.execPath, target: script });
     const prompt = 'fix "this" & echo %PATH% | more';
+    forgetShims();
     const command = await resolveCommand(join(base, 'example.cmd'), ['--model', 'x', prompt]);
     assert.deepEqual(command, { file: process.execPath, args: [script, '--model', 'x', prompt], viaCmd: false });
     // A node.exe beside the shim is the one npm would use.
     writeFileSync(join(base, 'node.exe'), '');
-    assert.equal((await readShim(join(base, 'example.cmd')))?.node, join(base, 'node.exe'));
-    // A shim that points outside its folder, or at nothing, is not trusted.
+    forgetShims();
+    assert.equal((await resolveCommand(join(base, 'example.cmd'), [])).file, join(base, 'node.exe'));
+    // A shim that points outside its folder, or at nothing, is not trusted: cmd.exe with plain words only.
     writeFileSync(join(base, 'escape.cmd'), npmShim('..\\elsewhere\\cli.js'));
-    assert.equal(await readShim(join(base, 'escape.cmd')), undefined);
+    assert.equal((await resolveCommand(join(base, 'escape.cmd'), [], 'cmd.exe')).viaCmd, true);
     writeFileSync(join(base, 'missing.cmd'), npmShim('node_modules\\gone\\cli.js'));
-    assert.equal(await readShim(join(base, 'missing.cmd')), undefined);
+    assert.equal((await resolveCommand(join(base, 'missing.cmd'), [], 'cmd.exe')).viaCmd, true);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
-test('a shim that cannot be read goes through cmd.exe only with plain words', async () => {
+test('a shim that cannot be read goes through cmd.exe only with plain words, each quoted', async () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-shim-cmd-')));
   try {
-    const shim = join(base, 'odd.cmd');
+    const shim = join(base, 'odd tool.cmd');
     writeFileSync(shim, '@echo off\r\nsomething-else.exe %*\r\n');
-    assert.deepEqual(await resolveCommand(shim, ['--resume', 'abc'], 'cmd.exe'), { file: 'cmd.exe', args: ['/d', '/c', shim, '--resume', 'abc'], viaCmd: true });
+    const inner = `""${shim}" "--resume" "abc""`;
+    assert.deepEqual(await resolveCommand(shim, ['--resume', 'abc'], 'cmd.exe'),
+      { file: 'cmd.exe', args: ['/d', '/s', '/c', inner], viaCmd: true, line: `/d /s /c ${inner}` });
     for (const bad of ['a & calc', '"quoted"', '%USERPROFILE%', 'x|y', 'a^b', 'line\nbreak', '!x!']) {
       assert.equal(cmdSafe(bad), false, bad);
       await assert.rejects(resolveCommand(shim, [bad], 'cmd.exe'), /cmd\.exe/);
     }
+    // A path cmd.exe would take apart is refused before anything starts.
+    assert.throws(() => viaCmdExe(join(base, 'a&calc.cmd'), [], 'cmd.exe'), /path holds characters/);
+    assert.throws(() => viaCmdExe(join(base, '%x%.cmd'), [], 'cmd.exe'), /path holds characters/);
     // Not a shim: started as it is.
     assert.deepEqual(await resolveCommand('/usr/bin/claude', ['a & b']), { file: '/usr/bin/claude', args: ['a & b'], viaCmd: false });
   } finally { rmSync(base, { recursive: true, force: true }); }

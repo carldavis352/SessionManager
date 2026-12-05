@@ -1,6 +1,7 @@
 // The tmux sessions on a device: listed for choosing one, ended, and never handed a name the app cannot use.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { checkWorkerMessage } from '../src/shared/protocol/index.ts';
 import { captureTmux, endTmuxSession, listTmuxSessions, parseTmuxSessions } from '../src/worker/tmux.ts';
 
 test('tmux session lists are read, leaving out names the app cannot use', () => {
@@ -10,6 +11,10 @@ test('tmux session lists are read, leaving out names the app cannot use', () => 
     { name: 'RocketLab', windows: 2, attached: true, createdAt: '2026-06-18T16:00:34.000Z' },
   ]);
   assert.deepEqual(parseTmuxSessions(''), []);
+  // A name the manager's check would refuse is left out here, not sent to make the whole reply fail.
+  const listed = parseTmuxSessions('-x\t1\t0\t1779111058\nwork\t1\t0\t1779111058\n');
+  assert.deepEqual(listed.map(s => s.name), ['work']);
+  for (const s of listed) assert.equal(checkWorkerMessage({ type: 'reply', requestId: 'r', ok: true, terminals: [s] }, 'message'), undefined);
 });
 
 test('only names the app can use are ever handed to tmux', async () => {

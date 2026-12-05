@@ -2,13 +2,13 @@
 // version, a newer one where its own update check found one, and whether it is signed in (and as
 // whom). Asked when the worker starts, every hour, and when the owner asks (Check now). Nothing
 // here changes a CLI: only its --version, its sign-in status and update check, and its own files.
-import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import type { CliHealth, CliInfo, ProviderName } from '../shared/protocol/index.ts';
 import { childEnv } from '../shared/executables.ts';
 import { readJson } from '../shared/files.ts';
 import { agyHome } from '../shared/transcripts/index.ts';
 import { agySignedIn, codexHome } from './models.ts';
+import { resolveCommand, spawnCommand } from './sessions/shim.ts';
 
 export type Run = (path: string, args: string[], timeoutMs: number) => Promise<string>;
 type Check = (path: string, home: string, dataDir: string, run: Run) => Promise<Omit<CliHealth, 'checkedAt'>>;
@@ -108,12 +108,13 @@ export async function checkClis(clis: CliInfo[], home: string, dataDir: string, 
 
 /**
  * Runs a CLI for what it prints (both streams), without a window, with the sessions' environment.
- * A Windows .cmd shim is run through cmd.exe with an argument list; the arguments are fixed words.
+ * A Windows .cmd shim is run as what it starts, or through cmd.exe only when its path and these
+ * fixed words are safe there (shim.ts).
  */
-export function runCli(path: string, args: string[], timeoutMs: number): Promise<string> {
+export async function runCli(path: string, args: string[], timeoutMs: number): Promise<string> {
+  const command = await resolveCommand(path, args);
   return new Promise((resolve, reject) => {
-    const [file, argv] = /\.(cmd|bat)$/i.test(path) ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', path, ...args]] : [path, args];
-    const child = spawn(file, argv, { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawnCommand(command, { env: childEnv() });
     let out = '';
     const timer = setTimeout(() => { child.kill(); reject(new Error(`${args.join(' ')} did not answer in time`)); }, timeoutMs);
     child.stdout.on('data', (d: Buffer) => { if (out.length < 100_000) out += d.toString('utf8'); });

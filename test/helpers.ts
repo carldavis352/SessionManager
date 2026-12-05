@@ -37,7 +37,7 @@ export class FakePty implements PtyProcess {
 export function fakeSpawner(): { spawn: SpawnPty; ptys: FakePty[] } {
   const ptys: FakePty[] = [];
   const spawn: SpawnPty = (file, args, options) => {
-    const pty = new FakePty(file, args, options, 1000 + ptys.length);
+    const pty = new FakePty(file, typeof args === 'string' ? [args] : args, options, 1000 + ptys.length);
     ptys.push(pty);
     return pty;
   };

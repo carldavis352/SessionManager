@@ -17,7 +17,8 @@ export interface PtyOptions {
   env: Record<string, string>;
 }
 
-export type SpawnPty = (file: string, args: string[], options: PtyOptions) => PtyProcess;
+/** args: a list, or (cmd.exe on Windows) the command line after the program, passed as it is. */
+export type SpawnPty = (file: string, args: string[] | string, options: PtyOptions) => PtyProcess;
 
 /** node-pty's spawn, or one that refuses with the reason it could not be loaded. */
 export async function loadPty(): Promise<{ spawn: SpawnPty; problem?: string }> {

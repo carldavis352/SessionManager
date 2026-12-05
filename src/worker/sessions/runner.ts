@@ -46,7 +46,7 @@ export class Runner {
     const tools = isTerminal(live.info.provider) ? undefined : this.options.sessionTools?.(live.info.id);
     const command = await resolveCommand(cliPath, withTools(provider, args, tools, live.info.id));
     const env = sessionEnv(provider, { model: live.info.model, effort: live.info.effort }, live.info.id, isTerminal(live.info.provider) ? undefined : this.options.docsOf?.(live.info.id));
-    const pty = this.options.spawn(command.file, command.args, { cwd: live.info.cwd, cols: live.cols, rows: live.rows, env });
+    const pty = this.options.spawn(command.file, command.line ?? command.args, { cwd: live.info.cwd, cols: live.cols, rows: live.rows, env });
     live.pty = pty;
     live.info.pid = pty.pid;
     live.info.lastActivityAt = new Date().toISOString();
