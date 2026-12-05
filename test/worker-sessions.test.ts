@@ -80,7 +80,7 @@ test('a CLI installed after the worker started can be used without a restart', a
 });
 
 test('prompts wait for the CLI to settle, then type and press Enter', async () => {
-  const f = setup();
+  const f = setup([], { readyQuietMs: 300, readyMaxMs: 2_000 }); // quiet for far longer than a busy machine pauses
   try {
     const s = await f.manager.start({ provider: 'claude', cwd: f.project, startedBy: 't' });
     const pty = f.ptys[0]!;
