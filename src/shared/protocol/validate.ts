@@ -86,6 +86,7 @@ const repoAskShapes: Record<RepoAskKind, Check> = {
   restore: shape({}),
   dropLeft: shape({ id: commitHash }),
   commitEmail: shape({ email: commitEmail, was: optEmail, back: optEmail }),
+  trust: shape({ id: pattern(/^[0-9a-f]{24}$/, 'the id of what was shown') }),
 };
 
 const request = (fields: Record<string, Check>) => shape({ requestId: id, ...fields });
@@ -117,7 +118,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   endTerminal: request({ name: label }),
   file: request({ sessionId: id, name: fileName, data: text, kind: opt(oneOf(['picture', 'file'] as const)), folder: optText }),
   capture: request({ sessionId: id, lines: opt(int(1, 1_000_000)) }),
-  repos: request({}),
+  repos: request({ fresh: optBool }),
   repo: request({ path: text, ask: union('what', repoAskShapes) }),
   doc: request({ sessionId: id, path: text }),
   chat: request({ sessionId: id, provider, transcriptPath: optText, providerSessionId: opt(id) }),

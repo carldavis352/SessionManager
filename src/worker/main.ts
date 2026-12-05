@@ -13,10 +13,15 @@ import { ManagerConnection, createTailnetLookup } from './connection.ts';
 import { deviceInfoBuilder } from './device.ts';
 import { DeviceToken } from './devicetoken.ts';
 import { ExternalSessions } from './discovery/index.ts';
+import { FileFollower } from './files/follow.ts';
 import { uploadsFolder } from './files/uploads.ts';
+import { cliWriter } from './git/drafts.ts';
+import { checkGithub } from './git/github.ts';
+import { RepoTrust, Repos, findGit } from './git/index.ts';
 import { createHandler } from './handlers.ts';
 import { ReportedTranscripts } from './reported.ts';
 import { checkClis } from './health.ts';
+import { findExecutable } from '../shared/executables.ts';
 import { agySignedIn, refreshAgyModels } from './models.ts';
 import { systemProbe } from './processes.ts';
 import { SessionManager } from './sessions/manager.ts';
@@ -44,6 +49,7 @@ const pty = await loadPty();
 if (pty.problem) log(pty.problem);
 let clis: CliInfo[] = await detectClis(config.terminals, platform(), home, data);
 const uploadFolder = uploadsFolder(config.uploadFolder, home);
+let git = await findGit();
 
 let connection: ManagerConnection | undefined;
 // The conversations reported to the manager: the only ones it may later name by path (reported.ts).
@@ -84,13 +90,24 @@ const found = config.discover === 'off' ? undefined : new ExternalSessions({
 });
 
 const deviceInfo = deviceInfoBuilder({
-  deviceId: state.deviceId, deviceName: config.deviceName, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, clis: () => clis,
+  deviceId: state.deviceId, deviceName: config.deviceName, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, clis: () => clis, git: () => git,
+});
+
+// The Repos view: files open in a page are said to have changed the moment they do, and commit
+// messages are written by an AI CLI here, each run in an empty folder of its own.
+const follower = new FileFollower((path, file) => send({ type: 'fileChanged', path, file }));
+const repos = new Repos(config.roots, () => git, {
+  follow: (path, file, real) => follower.follow(path, file, real),
+  writer: cliWriter(() => clis),
+  // Repositories whose own git config names programs, trusted by the owner: kept here, for this device.
+  trust: new RepoTrust(join(data, 'repo-trust.json')),
 });
 let lastDevice: DeviceInfo | undefined;
 
 /** Picks up Tailscale coming up after connecting, and CLIs installed or updated since start. */
 async function refreshDevice(): Promise<void> {
   clis = await detectClis(config.terminals, platform(), home, data);
+  git = await findGit();
   forgetShims();
   sessions.updateClis(clis);
   if (!connection?.connected) return;
@@ -114,7 +131,8 @@ async function refreshAgy(now = false): Promise<void> {
 let checking: Promise<void> | undefined;
 /** Each AI CLI's version, updates and sign-in: one check at a time. */
 function checkHealth(): Promise<void> {
-  checking ??= checkClis(clis, home, data).then(() => refreshDevice()).finally(() => { checking = undefined; });
+  checking ??= Promise.all([checkClis(clis, home, data), findExecutable('gh').then(gh => checkGithub(git, gh))])
+    .then(() => refreshDevice()).finally(() => { checking = undefined; });
   return checking;
 }
 
@@ -123,7 +141,7 @@ const deviceToken = new DeviceToken(data);
 await deviceToken.load();
 
 const handle = createHandler({
-  home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools, reported,
+  home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools, reported, repos,
   clis: () => clis, send, log,
   checkNow: () => refreshAgy(true).then(() => checkHealth()),
   // Approved by the owner: the token is kept, then the manager is told (it sends it again until then).
@@ -174,6 +192,7 @@ every(60_000, 47_000, () => refreshDevice());
 
 async function shutdown(code = 0): Promise<void> {
   found?.stop();
+  follower.close();
   sessions.shutdown();
   connection?.stop();
   await state.flush();

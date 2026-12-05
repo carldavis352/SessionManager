@@ -19,6 +19,7 @@ import { ANSWERED, Router } from './http/router.ts';
 import { accessRoutes } from './http/routes/access.ts';
 import { aiRoutes } from './http/routes/ai.ts';
 import { readingRoutes } from './http/routes/reading.ts';
+import { repoRoutes } from './http/routes/repos.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
 import { workRoutes } from './http/routes/work.ts';
 import { StaticFiles } from './http/static.ts';
@@ -57,6 +58,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   const router = new Router();
   readingRoutes(router);
   aiRoutes(router);
+  repoRoutes(router);
   sessionRoutes(router);
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);

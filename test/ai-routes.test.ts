@@ -96,13 +96,16 @@ const repo = (key: string, subject = 'Initial commit'): RepoGroup => ({
   copies: [{ deviceId: 'dev-1', path: `/home/alex/projects/${key.split('/').pop()}`, name: key.split('/').pop()!, remote: `https://${key}.git`, changed: 0, lastCommit: { hash: 'abc1234', subject, author: 'Alex', at: '2026-10-01T10:00:00Z' } }],
 });
 
-test('repository suggestions: 503 until the Repos part has repositories, then checked against what was asked about', async () => {
+test('repository suggestions come from the Repos board, checked against what was asked about', async () => {
   const { s, ai, close } = await setup();
   try {
     const acme = (await s.api('POST', '/api/companies', { name: 'Acme Co' })).json;
     const shop = (await s.api('POST', '/api/projects', { companyId: acme.id, name: 'Shop', description: 'The web shop' })).json;
-    assert.equal((await s.api('POST', '/api/repos/suggest', {})).status, 503);
-    assert.equal((await s.api('POST', '/api/tasks/suggest-repos', { companyId: acme.id, title: 'Fix it' })).status, 503);
+    // The Repos part's board: no device here has repositories yet, so there is nothing to suggest.
+    const none = await s.api('POST', '/api/repos/suggest', {});
+    assert.equal(none.status, 200, none.text);
+    assert.deepEqual(none.json, []);
+    assert.notEqual((await s.api('POST', '/api/tasks/suggest-repos', { companyId: acme.id, title: 'Fix it' })).status, 503);
 
     const loose = [repo('github.com/acme-co/web'), repo('github.com/acme-co/api'), repo('github.com/example-org/tool')];
     const board: RepoBoard = { companies: [{ id: acme.id, name: 'Acme Co', repos: [] }, { name: 'Other', repos: loose }], devices: [{ deviceId: 'dev-1' }] };

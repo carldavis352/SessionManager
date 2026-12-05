@@ -50,11 +50,4 @@ export function readingRoutes(router: Router): void {
   // Handing tasks to the overseer, asking a session for its report and carrying a task on come in a later version.
   const later = () => { throw new HubError('Not available yet: this comes in a later version.', 503); };
   for (const path of ['/api/tasks/overseer', '/api/tasks/:id/ask-report', '/api/tasks/:id/continue']) router.post(path, later);
-  // The Repos view (git on the devices) comes in a later version too.
-  const reposLater = () => { throw new HubError('Not available yet: repositories come in a later version.', 503); };
-  router.get('/api/repos', reposLater);
-  router.get('/api/sessions/:id/changes', reposLater);
-  router.get('/api/devices/:id/repo', reposLater);
-  router.put('/api/devices/:id/repo/file', reposLater, { scope: 'owner' });
-  router.post('/api/devices/:id/repo/:action', reposLater, { scope: 'owner' });
 }

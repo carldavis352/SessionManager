@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import type { AssistantInfo } from '../../shared/protocol/index.ts';
+import { CLAUDE_LOCKDOWN } from '../../shared/clilockdown.ts';
 import { childEnv, findExecutable, resolveLaunch } from '../../shared/executables.ts';
 import type { Launch } from '../../shared/executables.ts';
 
@@ -98,12 +99,8 @@ export function assistantInfo(assistant: Assistant): AssistantInfo {
 
 // ---- Claude Code CLI ------------------------------------------------------------
 
-/**
- * What every run of the Claude CLI here is given besides its tools: none of the account's
- * customizations (CLAUDE.md, hooks, plugins, skills), no MCP servers, no slash commands, and
- * anything not allowed outright is refused instead of asked (nobody is there to answer).
- */
-export const CLAUDE_LOCKDOWN = ['--safe-mode', '--strict-mcp-config', '--permission-mode', 'dontAsk', '--disable-slash-commands'];
+/** What every run of the Claude CLI here is given besides its tools (shared with the workers' commit messages). */
+export { CLAUDE_LOCKDOWN };
 
 /** The arguments of one headless run: no tools, nothing of the account's set-up, nothing kept in its history. */
 export function cliArgs(model: string, request: CompletionRequest): string[] {
