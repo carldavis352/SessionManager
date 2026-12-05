@@ -60,13 +60,18 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
       let credential: WorkerLink['credential'];
       if (safeEqual(token, tokens.workerToken)) credential = { enrolling: true };
       else if (PairingCodes.isPairing(token)) {
-        // Taken here, once: a code that is wrong, used or run out is refused, and so is an address that keeps guessing.
-        const redeemed = hub.pairing.redeem(token, clientAddress(req));
-        if ('refused' in redeemed) {
-          log(redeemed.refused === 'too many' ? 'Refused a pairing code: too many wrong ones lately' : 'Refused a pairing code that is wrong, used or run out');
-          return refuse(redeemed.refused === 'too many' ? 429 : 401);
-        }
-        credential = { paired: redeemed.ok.name ? { name: redeemed.ok.name } : {} };
+        // Taken here, once. A wrong, used or run-out code is refused; past the limits each try waits its turn.
+        void hub.pairing.redeem(token, clientAddress(req)).then(redeemed => guarded('A pairing code', () => {
+          if (socket.destroyed) return;
+          if ('refused' in redeemed) {
+            log('Refused a pairing code that is wrong, used or run out');
+            return refuse(401);
+          }
+          const { id, name, deviceId } = redeemed.ok;
+          const paired = { codeId: id, ...(name ? { name } : {}), ...(deviceId ? { deviceId } : {}) };
+          workers.handleUpgrade(req, socket, head, ws => workers.emit('connection', ws, req, { paired }));
+        }));
+        return;
       } else {
         const deviceId = hub.ctx.deviceTokens.verify(token);
         if (deviceId) credential = { deviceId };

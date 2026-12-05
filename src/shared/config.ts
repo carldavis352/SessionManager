@@ -190,6 +190,11 @@ export interface ManagerConfig {
    * tailnet name and addresses, localhost and the address it listens on. Any other is refused.
    */
   publicNames?: string[];
+  /**
+   * Believe X-Forwarded-For from a proxy on this machine (for rate limits and the address shown for a
+   * waiting computer). Only for a proxy that sets it itself; `tailscale serve --tcp` does not.
+   */
+  trustProxy: boolean;
 }
 
 /** The shortest token accepted: a guessable one would let anyone on the tailnet in. */
@@ -221,6 +226,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
     ...(o ? { overseer: { deviceId: o.deviceId as string, folder: o.folder as string } } : {}),
     ...(artifactsFolder ? { artifactsFolder } : {}),
     ...(publicNames.length ? { publicNames } : {}),
+    trustProxy: s.bool('trustProxy', 'SM_TRUST_PROXY', false),
   };
   s.done(path, 'Run `session-manager manager init` to make a manager.json with fresh tokens.');
   return config;
@@ -242,6 +248,7 @@ export async function initManagerConfig(path = managerConfigPath(), env: Env = p
     dashboardToken: token(),
     dbPath: join(dataDir(env), 'manager.db'),
     assistant: {},
+    trustProxy: false,
     ...(options.publicNames?.length ? { publicNames: options.publicNames } : {}),
   };
   await ensurePrivateDir(dataDir(env));

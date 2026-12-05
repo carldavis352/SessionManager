@@ -6,7 +6,9 @@
 // sessions are taken in) until the owner approves it. Approving sends it its own token, again
 // until it says it has saved it. A worker that claims a device which is online right now with its
 // own token is refused outright. A worker that brought a pairing code the owner made is approved
-// at once: it is sent its token the same way, and never listed as waiting.
+// at once: it is sent its token the same way, once, and never listed as waiting. A code joins one
+// computer only (the first the link names), and only one new to the manager unless the owner made
+// it to re-pair that computer; a known computer that brings a plain code waits for approval.
 import type { DeviceInfo, PendingDevice, SessionHead, SessionInfo } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -52,31 +54,44 @@ export class Enrollment {
     if (!c) return 'admit';
     if (c.deviceId) return c.deviceId === id ? 'admit' : 'refuse';
     if (!c.enrolling && !c.paired) return 'refuse';
+    // A code is for one device: the first one a hello on its link names (or the one it was made for).
+    if (c.paired) {
+      if (c.paired.bound !== undefined && c.paired.bound !== id) return 'refuse';
+      if (c.paired.deviceId !== undefined && c.paired.deviceId !== id) return 'refuse';
+      c.paired.bound = id;
+    }
     // A device online with its own token: whoever this is, it is not that device.
     const live = this.ctx.workers.get(id);
     if (live?.credential?.deviceId === id) return 'refuse';
     if (!c.paired && (this.rejected.get(id) ?? 0) > Date.now()) return 'refuse';
     const before = this.waiting.get(id);
+    // The same link saying hello again while its token is on the way: nothing more is issued.
+    if (before && before.link === link && before.token) return 'pending';
     if (!before && this.waiting.size >= MAX_PENDING) return 'refuse';
+    // A plain code joins only a computer new here; one the manager knows waits for the owner, unless
+    // the code was made to re-pair that very computer.
+    const known = this.ctx.devices.has(id) || this.ctx.deviceTokens.enrolled(id);
+    const approved = !!c.paired && (!known || c.paired.deviceId === id);
+    if (c.paired && !approved && (this.rejected.get(id) ?? 0) > Date.now()) return 'refuse';
     if (before && before.link !== link) {
       clearInterval(before.timer);
       before.link.close();
     }
     const d = hello.device;
     this.waiting.set(id, {
-      link, hello, ...(c.paired ? { paired: true } : {}),
+      link, hello, ...(approved ? { paired: true } : {}),
       info: {
         id, name: String(d.name).slice(0, 80), hostname: String(d.hostname).slice(0, 80), platform: String(d.platform).slice(0, 40),
-        since: before?.info.since ?? new Date().toISOString(), ...(address ? { address } : {}), ...(this.ctx.devices.has(id) || this.ctx.deviceTokens.enrolled(id) ? { known: true } : {}),
+        since: before?.info.since ?? new Date().toISOString(), ...(address ? { address } : {}), ...(known ? { known: true } : {}),
       },
     });
-    if (c.paired) {
-      this.log(`A computer that says it is ${id.slice(0, 80)} joined with a pairing code${c.paired.name ? ` (for ${c.paired.name})` : ''}.`);
+    if (approved) {
+      this.log(`A computer that says it is ${id.slice(0, 80)} joined with a pairing code${c.paired!.name ? ` (for ${c.paired!.name})` : ''}.`);
       this.rejected.delete(id);
       this.approve(id);
       return 'pending';
     }
-    if (!before) this.log(`A computer that says it is ${id.slice(0, 80)} waits to be approved under Access.`);
+    if (!before) this.log(`A computer that says it is ${id.slice(0, 80)} waits to be approved under Access${c.paired ? ' (it brought a pairing code, but the manager knows that computer already)' : ''}.`);
     this.ctx.changes.part('pendingDevices');
     return 'pending';
   }

@@ -1,6 +1,16 @@
 // The links the hub talks through, and its options.
 import type { DashboardMessage, ManagerMessage } from '../../shared/protocol/index.ts';
 
+/** A link that came with a pairing code: which code, and the one device it may speak for once it said. */
+export interface PairedCredential {
+  codeId: string;
+  name?: string;
+  /** Made to re-pair this known device: no other may use it. */
+  deviceId?: string;
+  /** The device the first hello on this link named: the only one it may ever be. */
+  bound?: string;
+}
+
 export interface WorkerLink {
   send(message: ManagerMessage): void;
   close(): void;
@@ -10,7 +20,7 @@ export interface WorkerLink {
    * (taken at the handshake; the device is given its token without waiting for approval). Absent
    * only for links made in-process (tests).
    */
-  credential?: { deviceId?: string; enrolling?: boolean; paired?: { name?: string } };
+  credential?: { deviceId?: string; enrolling?: boolean; paired?: PairedCredential };
   /** The address it connected from, for the owner to recognise a computer waiting to be approved. */
   address?: string;
 }
