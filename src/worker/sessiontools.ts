@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isSafeId } from '../shared/protocol/index.ts';
 import type { SessionTools } from './cli/types.ts';
+import { windowsTool } from './wintools.ts';
 
 export type { SessionTools } from './cli/types.ts';
 
@@ -33,7 +34,7 @@ export function parseWhoamiSid(out: string): string | undefined {
 
 export type RunWhoami = () => Promise<string>;
 const runWhoami: RunWhoami = () => new Promise((resolve, reject) => {
-  execFile('whoami', ['/user', '/fo', 'csv', '/nh'], { timeout: 15_000, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
+  execFile(windowsTool('whoami'), ['/user', '/fo', 'csv', '/nh'], { timeout: 15_000, windowsHide: true }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))));
 });
 
 let ownSid: Promise<string> | undefined;
@@ -57,7 +58,7 @@ export async function restrictToUser(folder: string, sid?: string): Promise<void
   const who = sid ?? (await currentUserSid());
   if (!SID.test(who)) throw new Error('Not an account identifier');
   return new Promise((resolve, reject) => {
-    execFile('icacls', [folder, '/inheritance:r', '/grant:r', `*${who}:(OI)(CI)F`], { timeout: 15_000, windowsHide: true }, error =>
+    execFile(windowsTool('icacls'), [folder, '/inheritance:r', '/grant:r', `*${who}:(OI)(CI)F`], { timeout: 15_000, windowsHide: true }, error =>
       (error ? reject(new Error(`Could not restrict ${folder} to this account: ${error.message}`)) : resolve()));
   });
 }
@@ -110,18 +111,25 @@ export class SessionToolsFiles {
     return this.serial(async () => {
       const kept = new Map<string, SessionTools>();
       const given = tokens && typeof tokens === 'object' ? Object.entries(tokens) : [];
+      const failed: string[] = [];
       try {
         await mkdir(this.folder, { recursive: true, mode: 0o700 });
         for (const [sessionId, token] of given) {
           if (!isSafeId(sessionId) || typeof token !== 'string' || !TOKEN.test(token)) continue;
           if (known && !known(sessionId)) continue;
-          kept.set(sessionId, await this.write(sessionId, token));
+          // One session's files that cannot be written do not keep the others from theirs.
+          try {
+            kept.set(sessionId, await this.write(sessionId, token));
+          } catch (e) {
+            failed.push(`${sessionId}: ${(e as Error).message}`);
+          }
         }
       } finally {
         // Even when a write failed: only what was written now is kept, and every token taken back goes.
         this.tools = kept;
         await this.removeOthers();
       }
+      if (failed.length) throw new Error(`The session tools could not be given to ${failed.length} session(s): ${failed.join('; ').slice(0, 500)}`);
     });
   }
 

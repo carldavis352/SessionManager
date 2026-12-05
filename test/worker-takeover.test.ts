@@ -13,7 +13,7 @@ import type { ProcessProbe } from '../src/worker/processes.ts';
 const claudeId = '11111111-1111-4111-8111-111111111111';
 const CODEX_NO_UPDATE = ['-c', 'check_for_update_on_startup=false'];
 
-function setup() {
+function setup(registryAt = Date.parse('2026-12-04T09:00:01.500Z')) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-takeover-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
@@ -24,7 +24,7 @@ function setup() {
   const transcript = join(home, '.claude', 'projects', 'p', `${claudeId}.jsonl`);
   writeFileSync(transcript, JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'Add a login page' }, timestamp: '2026-10-04T10:00:01Z' }) + '\n');
   writeFileSync(join(home, '.claude', 'sessions', '500.json'),
-    JSON.stringify({ pid: 500, sessionId: claudeId, cwd: project, startedAt: Date.now(), entrypoint: 'cli', status: 'idle' }));
+    JSON.stringify({ pid: 500, sessionId: claudeId, cwd: project, startedAt: registryAt, entrypoint: 'cli', status: 'idle' }));
   const names = new Map<number, string>([[500, 'claude.exe']]);
   const killed: number[] = [];
   // When each process started: a PID reused by another process starts at another time.
@@ -95,6 +95,15 @@ test('an ended session is handed over without closing anything; a reused PID is 
     assert.deepEqual(h.killed, []);
     assert.ok(h.found.has(h.id), 'still listed, untouched');
   } finally { h.cleanup(); }
+
+  // Claude's registry names a process started at another time than the one with that PID now:
+  // the registry file outlived its process, and the PID went to another run.
+  const k = setup(Date.parse('2026-12-04T08:00:00.000Z'));
+  try {
+    await k.found.scan();
+    await assert.rejects(k.found.release(k.id, true), /could not be confirmed/);
+    assert.deepEqual(k.killed, []);
+  } finally { k.cleanup(); }
 });
 
 test('an unknown session cannot be handed over', async () => {

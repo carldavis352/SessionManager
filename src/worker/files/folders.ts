@@ -3,7 +3,7 @@
 import { opendir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { FolderEntry, FolderListing } from '../../shared/protocol/index.ts';
-import { insideGit, localPath, realRoots, rootOf } from './roots.ts';
+import { insideGit, localPath, plainPath, realRoots, rootOf } from './roots.ts';
 
 export interface FolderLimits {
   /** Entries returned when listing one folder. */
@@ -36,9 +36,9 @@ export const searchWords = (query: string): string[] => query.toLowerCase().spli
  * `path` as a real folder inside one of the real `places`, never inside .git; throws otherwise.
  */
 export async function placeFolder(places: string[], path: string): Promise<string> {
-  localPath(path);
+  const plain = localPath(path, 'Folder', places);
   let real: string;
-  try { real = await realpath(path); } catch { throw new Error(`Folder does not exist: ${path}`); }
+  try { real = plainPath(await realpath(plain)); } catch { throw new Error(`Folder does not exist: ${path}`); }
   const root = rootOf(places, real);
   if (!root) throw new Error(`Folder is not in an approved area: ${path}`);
   if (insideGit(root, real)) throw new Error(`Folders inside .git are not allowed: ${path}`);
@@ -57,7 +57,7 @@ async function subfolders(dir: string, roots: string[]): Promise<string[]> {
       if (entry.isDirectory()) names.push(entry.name);
       else if (entry.isSymbolicLink()) {
         try {
-          const target = await realpath(join(dir, entry.name));
+          const target = plainPath(await realpath(join(dir, entry.name)));
           const root = rootOf(roots, target);
           if (root && !insideGit(root, target) && (await stat(target)).isDirectory()) names.push(entry.name);
         } catch {

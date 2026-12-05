@@ -58,6 +58,35 @@ test('a shim that cannot be read goes through cmd.exe only with plain words, eac
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
+test('through cmd.exe a folder ending in a backslash does not swallow the arguments after it', () => {
+  const { args } = viaCmdExe('C:\\tools\\odd.cmd', ['--add-dir', 'D:\\', '--add-dir', 'C:\\a b\\', 'go'], 'cmd.exe');
+  const inner = args[3]!;
+  assert.equal(inner, '""C:\\tools\\odd.cmd" "--add-dir" "D:\\\\" "--add-dir" "C:\\a b\\\\" "go""');
+  // What the program the .cmd starts reads, by the usual Windows rules, once cmd.exe took the outer quotes off.
+  assert.deepEqual(windowsArgv(inner.slice(1, -1)), ['C:\\tools\\odd.cmd', '--add-dir', 'D:\\', '--add-dir', 'C:\\a b\\', 'go']);
+});
+
+/** A command line split as the Microsoft C runtime does (backslashes before a quote escape it in pairs). */
+function windowsArgv(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  let any = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === '\\') {
+      let n = 0;
+      while (line[i] === '\\') { n++; i++; }
+      if (line[i] === '"') { cur += '\\'.repeat(Math.floor(n / 2)); if (n % 2) { cur += '"'; } else { quoted = !quoted; any = true; } }
+      else { cur += '\\'.repeat(n); i--; }
+    } else if (c === '"') { quoted = !quoted; any = true; }
+    else if ((c === ' ' || c === '\t') && !quoted) { if (cur || any) out.push(cur); cur = ''; any = false; }
+    else cur += c;
+  }
+  if (cur || any) out.push(cur);
+  return out;
+}
+
 test('a snapshot is a bounded tail that starts where the screen was last cleared', () => {
   assert.equal(screenTail('old stuff\x1b[2Jnew screen'), '\x1b[2Jnew screen');
   assert.equal(screenTail('plain lines\r\nmore'), 'plain lines\r\nmore');

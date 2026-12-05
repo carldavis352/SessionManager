@@ -23,7 +23,7 @@ function setup() {
   writeFileSync(join(home, '.claude', 'projects', 'p', `${claudeId}.jsonl`),
     JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'Add a login page' }, timestamp: '2026-10-04T10:00:01Z' }) + '\n');
   writeFileSync(join(home, '.claude', 'sessions', '500.json'),
-    JSON.stringify({ pid: 500, sessionId: claudeId, cwd: project, startedAt: Date.now(), entrypoint: 'cli', status: 'idle' }));
+    JSON.stringify({ pid: 500, sessionId: claudeId, cwd: project, startedAt: Date.parse('2026-12-04T09:00:01.500Z'), entrypoint: 'cli', status: 'idle' }));
   const names = new Map<number, string>([[500, 'claude.exe']]);
   const killed: number[] = [];
   // When each process started: a PID reused by another process starts at another time.

@@ -31,12 +31,15 @@ export interface Command {
 /**
  * cmd.exe running `path` with `args`: /d (no AutoRun), /s /c "…" so only the outer quotes are
  * taken off, and the path and each argument quoted. Refused when any of them holds a character
- * cmd.exe would read even inside quotes.
+ * cmd.exe would read even inside quotes. The program the .cmd starts reads its arguments by the
+ * usual Windows rules, where backslashes before a closing quote escape it ("D:\" would swallow the
+ * next argument), so trailing backslashes are doubled; none is followed by a quote otherwise.
  */
 export function viaCmdExe(path: string, args: string[], comspec = process.env.ComSpec ?? 'cmd.exe'): Command {
   if (!cmdSafe(path)) throw new Error('This program can only be started through cmd.exe here, and its path holds characters cmd.exe would read as commands.');
   if (args.some(a => !cmdSafe(a))) throw new Error('This CLI can only be started through cmd.exe here, and an argument holds characters cmd.exe would read as commands.');
-  const inner = `"${[path, ...args].map(a => `"${a}"`).join(' ')}"`;
+  const quote = (a: string) => `"${a.replace(/(\\+)$/, '$1$1')}"`;
+  const inner = `"${[path, ...args].map(quote).join(' ')}"`;
   return { file: comspec, args: ['/d', '/s', '/c', inner], viaCmd: true, line: `/d /s /c ${inner}` };
 }
 

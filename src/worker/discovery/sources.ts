@@ -40,6 +40,8 @@ export interface Candidate {
   startedAt?: string;
   /** When its process started, where the source looked it up already. */
   processStarted?: string;
+  /** When the CLI's own registry says its process started (Claude): checked again before it is ended. */
+  registryStarted?: string;
   name?: string;
   busy?: boolean;
   source?: string;
@@ -117,7 +119,7 @@ export async function claudeCandidates(ctx: SourceContext, configDirs: Set<strin
         const id: string = r.sessionId;
         return [{
           key: id, provider: 'claude', pid: r.pid, providerSessionId: id, cwd: r.cwd,
-          startedAt: iso(r.startedAt), name: typeof r.name === 'string' ? r.name.slice(0, 200) : undefined,
+          startedAt: iso(r.startedAt), registryStarted: iso(r.startedAt), name: typeof r.name === 'string' ? r.name.slice(0, 200) : undefined,
           busy: r.status === 'busy' ? true : r.status === 'idle' ? false : undefined,
           source: typeof r.entrypoint === 'string' ? r.entrypoint.slice(0, 40) : undefined, match: 'exact',
           ...(background ? { background } : {}), transcriptRoot: transcripts,

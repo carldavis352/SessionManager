@@ -1,6 +1,7 @@
 // Reading the process list, and pacing the slow Windows lookup.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { windowsTool } from '../src/worker/wintools.ts';
 import { createWindowsProbe, parseEnviron, parseProcStat, parseTasklist, parseWindowsDetails, sameStart } from '../src/worker/processes.ts';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -38,7 +39,7 @@ test('PowerShell is started at most once per interval; pids asked meanwhile wait
   assert.equal(probe.runs(), 1);
   assert.equal(first.get(11)!.name, 'codex.exe');
   assert.equal(first.get(13), null, 'looked at and not found');
-  assert.equal(calls[0]![0], 'powershell.exe');
+  assert.equal(calls[0]![0], windowsTool('powershell'), 'Windows PowerShell by its full path');
   assert.ok(calls[0]!.includes('-NoProfile') && calls[0]!.includes('probe.ps1'));
 
   now = 10;

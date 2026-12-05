@@ -147,7 +147,7 @@ test('a session folder made again after it was removed is restricted again', asy
   } finally { f.cleanup(); }
 });
 
-test('a token that could not be written still takes back every token not sent again', async () => {
+test('a token that could not be written still takes back every token not sent again, and the others are kept', async () => {
   const f = setup();
   try {
     await f.files.set({ 's-1': 'aaa.bbb.ccc', 's-2': 'ddd.eee.fff' });
@@ -158,5 +158,8 @@ test('a token that could not be written still takes back every token not sent ag
     assert.ok(!existsSync(join(f.data, 'session-tools', 's-1')), 'the token taken back is gone');
     assert.equal(f.files.current('s-1'), undefined);
     assert.equal(f.files.current('s-2'), undefined);
+    // One that failed does not keep the ones after it from their tools.
+    assert.ok(f.files.current('s-3'));
+    assert.equal(readFileSync(join(f.data, 'session-tools', 's-3', 'token'), 'utf8'), 'jjj.kkk.lll');
   } finally { f.cleanup(); }
 });

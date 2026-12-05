@@ -7,7 +7,7 @@ import { mkdir, open, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { MAX_UPLOAD_BYTES, sanitizeFileName } from '../../shared/protocol/index.ts';
 import { insideOrEqual } from '../../shared/transcripts/index.ts';
-import { insideGit, localPath, realRoots, rootOf } from './roots.ts';
+import { insideGit, localPath, plainPath, realRoots, rootOf } from './roots.ts';
 
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 /** Any other file: as large as an upload into a repository. */
@@ -38,11 +38,11 @@ export function uploadsFolder(configured: string | undefined, home: string): str
  * A folder the owner chose in the dashboard, for the device or one session: a whole path, or one
  * from the home folder (~). Anything else is refused rather than taken from where the worker runs.
  */
-export function chosenFolder(given: string, home: string): string {
+export function chosenFolder(given: string, home: string, shareRoots: string[] = []): string {
   const value = given.trim();
   if (value === '~' || /^~[\\/]/.test(value)) return uploadsFolder(value, home);
   if (!value || !isAbsolute(value) || /[\0\r\n]/.test(value)) throw new Error(`Not a whole path to a folder: ${given.slice(0, 200)}`);
-  return resolve(localPath(value));
+  return resolve(localPath(value, 'Folder', shareRoots));
 }
 
 /** The real path `path` will have: its nearest folder that exists, resolved, with the rest after it. */
@@ -50,7 +50,7 @@ async function realFuture(path: string): Promise<string> {
   const rest: string[] = [];
   for (let at = resolve(path); ;) {
     try {
-      return join(await realpath(at), ...rest.reverse());
+      return join(plainPath(await realpath(at)), ...rest.reverse());
     } catch {
       const up = dirname(at);
       if (up === at) throw new Error(`Folder cannot be used: ${path.slice(0, 200)}`);
@@ -74,7 +74,8 @@ export interface UploadPlaces {
  * can never put a file in a place the system runs things from (a Startup or autostart folder).
  */
 export async function confinedUploads(given: string, places: UploadPlaces): Promise<string> {
-  const folder = chosenFolder(given, places.home);
+  // A share only inside an approved folder or the uploads folder set on one.
+  const folder = chosenFolder(given, places.home, [...places.roots, places.uploads]);
   const real = await realFuture(folder);
   if (insideOrEqual(await realFuture(places.uploads), real)) return real;
   const roots = await realRoots(places.roots);

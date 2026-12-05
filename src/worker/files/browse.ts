@@ -6,7 +6,7 @@ import { dirname, join, relative } from 'node:path';
 import type { BrowseEntry, BrowseListing } from '../../shared/protocol/index.ts';
 import { byName, matchRank, placeFolder, searchWords } from './folders.ts';
 import type { FolderLimits } from './folders.ts';
-import { insideGit, realRoots, rootOf } from './roots.ts';
+import { insideGit, plainPath, realRoots, rootOf } from './roots.ts';
 
 // Looked into by nothing: git's own folder and dependencies (listed, but a search does not go in).
 const heavy = (name: string) => name.toLowerCase() === '.git' || name === 'node_modules';
@@ -22,7 +22,7 @@ async function entriesOf(dir: string, places: string[], hidden: boolean): Promis
       else if (entry.isFile()) files.push(entry.name);
       else if (entry.isSymbolicLink()) {
         try {
-          const target = await realpath(join(dir, entry.name));
+          const target = plainPath(await realpath(join(dir, entry.name)));
           const root = rootOf(places, target);
           if (!root || insideGit(root, target)) continue;
           ((await stat(target)).isDirectory() ? folders : files).push(entry.name);

@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process';
 import { readFile, readdir, readlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { windowsTool } from './wintools.ts';
 
 export interface ProcessDetails {
   pid: number;
@@ -37,8 +38,8 @@ export interface ProcessProbe {
 }
 
 /** Whether two start times are the same process's (they may be written with different precision). */
-export const sameStart = (a: string | undefined, b: string | undefined): boolean =>
-  !!a && !!b && Math.abs(Date.parse(a) - Date.parse(b)) <= 2_000;
+export const sameStart = (a: string | undefined, b: string | undefined, toleranceMs = 2_000): boolean =>
+  !!a && !!b && Math.abs(Date.parse(a) - Date.parse(b)) <= toleranceMs;
 
 /** /proc/<pid>/environ is NUL-separated NAME=value entries. */
 export function parseEnviron(raw: string, name: string): string | undefined {
@@ -46,11 +47,24 @@ export function parseEnviron(raw: string, name: string): string | undefined {
   return raw.split('\0').find(entry => entry.startsWith(prefix))?.slice(prefix.length) || undefined;
 }
 
-export type RunProgram = (file: string, args: string[], timeoutMs: number) => Promise<string>;
+export type RunProgram = (file: string, args: string[], timeoutMs: number, env?: Record<string, string | undefined>) => Promise<string>;
 
-const run: RunProgram = (file, args, timeout) => new Promise((resolve, reject) => {
-  execFile(file, args, { timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+const run: RunProgram = (file, args, timeout, env) => new Promise((resolve, reject) => {
+  execFile(file, args, { timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024, ...(env ? { env } : {}) }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
 });
+
+/** ps answering in the C locale, so a date it prints ("Thu Dec  4 09:00:00 2026") can be read. */
+export const C_LOCALE = (env: Record<string, string | undefined> = process.env) => ({ ...env, LC_ALL: 'C', LANG: 'C', LC_TIME: 'C' });
+
+/** When ps says a process started (`ps -o lstart=`), read in the C locale; undefined when it cannot be read. */
+export async function psStartTime(pid: number, exec: RunProgram = run): Promise<string | undefined> {
+  try {
+    const when = Date.parse((await exec('ps', ['-o', 'lstart=', '-p', String(pid)], 10_000, C_LOCALE())).trim().replace(/\s+/g, ' '));
+    return Number.isNaN(when) ? undefined : new Date(when).toISOString();
+  } catch {
+    return undefined;
+  }
+}
 
 // ---- Windows ----------------------------------------------------------------------
 
@@ -110,7 +124,7 @@ export function createWindowsProbe(options: WindowsProbeOptions = {}): ProcessPr
     queued.clear();
     lastRun = now();
     runs++;
-    running = exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Pids', pids.join(',')], 30_000)
+    running = exec(windowsTool('powershell'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Pids', pids.join(',')], 30_000)
       .then(json => {
         const found = parseWindowsDetails(json);
         for (const pid of pids) known.set(pid, found.get(pid) ?? null);
@@ -122,7 +136,7 @@ export function createWindowsProbe(options: WindowsProbeOptions = {}): ProcessPr
   return {
     runs: () => runs,
     async names() {
-      return parseTasklist(await exec('tasklist', ['/FO', 'CSV', '/NH'], 20_000));
+      return parseTasklist(await exec(windowsTool('tasklist'), ['/FO', 'CSV', '/NH'], 20_000));
     },
     async details(pids) {
       if (running) await running;
@@ -150,7 +164,7 @@ export function createWindowsProbe(options: WindowsProbeOptions = {}): ProcessPr
     // Asked now, outside the paced and cached look-ups: only before ending a process.
     async startTime(pid) {
       try {
-        const json = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Pids', String(pid)], 30_000);
+        const json = await exec(windowsTool('powershell'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Pids', String(pid)], 30_000);
         return parseWindowsDetails(json).get(pid)?.started;
       } catch {
         return undefined;
@@ -239,14 +253,7 @@ const psProbe: ProcessProbe = {
     })));
   },
   env: async () => undefined,
-  async startTime(pid) {
-    try {
-      const when = Date.parse((await run('ps', ['-o', 'lstart=', '-p', String(pid)], 10_000)).trim());
-      return Number.isNaN(when) ? undefined : new Date(when).toISOString();
-    } catch {
-      return undefined;
-    }
-  },
+  startTime: pid => psStartTime(pid),
 };
 
 export const systemProbe: ProcessProbe =
