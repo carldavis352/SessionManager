@@ -15,42 +15,50 @@ import { installStyleShim } from './cspstyles.ts';
 import { forgetDiffKey, renderDiff } from './diffview.ts';
 import { discardable } from './changes.ts';
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- Monaco is loaded at run time, without its types. */
+// Monaco is loaded at run time, without its types: the few parts used are typed in state.ts.
 type Monaco = any;
-declare global { interface Window { monaco?: Monaco; require?: any } }
+declare global { interface Window { MonacoEnvironment?: { getWorker(id: string, label: string): Worker } } }
+
+/** Built by build:web into /monaco (scripts/build-monaco.ts); held in variables so the page's own bundle leaves them alone. */
+const MONACO_JS = '/monaco/monaco.js';
+const MONACO_CSS = '/monaco/monaco.css';
+/** Each language service's worker, by the label Monaco asks for; the editor's own for the rest. */
+const WORKER_FILES: Record<string, string> = {
+  typescript: 'ts.worker.js', javascript: 'ts.worker.js', json: 'json.worker.js',
+  css: 'css.worker.js', scss: 'css.worker.js', less: 'css.worker.js',
+  html: 'html.worker.js', handlebars: 'html.worker.js', razor: 'html.worker.js',
+};
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 let monacoLoading: Promise<Monaco> | undefined;
+let monacoLoaded: Monaco | undefined;
 
 function loadMonaco(): Promise<Monaco> {
-  monacoLoading ??= new Promise((resolve, reject) => {
-    const failed = () => {
-      monacoLoading = undefined;
-      reject(new Error('The editor could not be loaded from the manager.'));
-    };
+  monacoLoading ??= (async () => {
     // Its stylesheets go where the page's strict rules let them (see cspstyles.ts).
     installStyleShim();
-    const script = document.createElement('script');
-    script.src = '/vendor/monaco/vs/loader.js';
-    script.onerror = failed;
-    script.onload = () => {
-      window.require.config({ paths: { vs: '/vendor/monaco/vs' } });
-      window.require(['vs/editor/editor.main'], () => {
-        const monaco = window.monaco;
-        // One file at a time is open here, so what needs the rest of the project would be marked wrong. Syntax is still checked.
-        try {
-          const ts = monaco.typescript ?? monaco.languages.typescript;
-          for (const defaults of [ts.typescriptDefaults, ts.javascriptDefaults]) defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSuggestionDiagnostics: true });
-        } catch { /* a build without the TypeScript service */ }
-        monaco.editor.setTheme(dark.matches ? 'vs-dark' : 'vs');
-        resolve(monaco);
-      }, failed);
-    };
-    document.head.append(script);
+    if (!document.querySelector(`link[href="${MONACO_CSS}"]`)) {
+      document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: MONACO_CSS }));
+    }
+    // Workers from this site, as modules: the page's policy allows them (worker-src 'self').
+    self.MonacoEnvironment = { getWorker: (_id, label) => new Worker(`/monaco/${WORKER_FILES[label] ?? 'editor.worker.js'}`, { type: 'module' }) };
+    const url = MONACO_JS;
+    const monaco: Monaco = await import(/* not bundled */ url);
+    // One file at a time is open here, so what needs the rest of the project would be marked wrong. Syntax is still checked.
+    try {
+      const ts = monaco.typescript ?? monaco.languages.typescript;
+      for (const defaults of [ts.typescriptDefaults, ts.javascriptDefaults]) defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSuggestionDiagnostics: true });
+    } catch { /* a build without the TypeScript service */ }
+    monaco.editor.setTheme(dark.matches ? 'vs-dark' : 'vs');
+    monacoLoaded = monaco;
+    return monaco;
+  })().catch(e => {
+    monacoLoading = undefined;
+    throw new Error(`The editor could not be loaded from the manager (${(e as Error).message}).`);
   });
   return monacoLoading;
 }
-dark.addEventListener('change', () => window.monaco?.editor.setTheme(dark.matches ? 'vs-dark' : 'vs'));
+dark.addEventListener('change', () => monacoLoaded?.editor.setTheme(dark.matches ? 'vs-dark' : 'vs'));
 
 /** A file as it is on the device (no rev) or in a commit. watch: the device says when it changes on its disk. */
 export const read = (copy: { deviceId: string; path: string }, file: string, rev?: string, watch = false): Promise<RepoFile> =>

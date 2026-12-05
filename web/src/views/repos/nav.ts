@@ -13,6 +13,7 @@ import { historyView, loadCommits } from './history.ts';
 import { filesView, loadDir } from './files.ts';
 import { loadDiff } from './diffview.ts';
 import { keepChoice } from './commit.ts';
+import { untrusted } from './trust.ts';
 
 const FOLDED: Section[] = ['compare'];
 const sections = new Set<Section>(loadJson<Section[]>('repo-sections', SECTIONS.filter(s => !FOLDED.includes(s)), v => Array.isArray(v)).filter(s => SECTIONS.includes(s)));
@@ -37,7 +38,8 @@ export function showSection(name: Section): void {
 
 /** What the open sections show, read when first shown; the changes always, for the commit box and the counts. */
 export function loadSections(): void {
-  if (!rs.open) return;
+  // Nothing is asked of a repository not trusted yet: every request for it is refused.
+  if (!rs.open || untrusted()) return;
   void loadStatus();
   const branchesWanted = sectionShown('branches') || sectionShown('compare');
   if (branchesWanted && (rs.branchList?.at !== rs.open || rs.branchList.stale)) void loadBranches();
@@ -48,7 +50,7 @@ export function loadSections(): void {
 
 export async function loadStatus(): Promise<void> {
   const at = rs.open;
-  if (!at || rs.statusBusy) return;
+  if (!at || rs.statusBusy || untrusted()) return;
   rs.statusBusy = true;
   try {
     const answer = await ask(at, 'status');
@@ -85,7 +87,7 @@ function renderNavToggle(): void {
 }
 
 export function renderNav(): void {
-  if (!rs.open) return;
+  if (!rs.open || untrusted()) return;
   $('r-find').hidden = !deviceOf()?.findFiles;
   const branchesWanted = sectionShown('branches') || sectionShown('compare');
   if (branchesWanted && can.switch() && (rs.branchList?.at !== rs.open || rs.branchList.stale)) void loadBranches();

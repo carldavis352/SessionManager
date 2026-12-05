@@ -5,8 +5,12 @@
 // the document, in a holder of its own that no browser applies or checks, and its text goes into
 // a constructed stylesheet adopted by the document (or the shadow root it was meant for), which
 // the policy does not cover. Its `sheet` is that constructed sheet, so rules inserted one by one
-// land there too. Removing the element takes its sheet away again. Style attributes: cspattrs.ts.
+// land there too. Removing the element takes its sheet away again. Only the editor's own <style>
+// elements are taken (logic/editorscope.ts); every other one goes the browser's way, checked by the
+// policy as before. Style attributes: cspattrs.ts.
 
+import { EDITOR_SELECTOR, takesStyleElement } from '../../logic/editorscope.ts';
+import type { StyleTarget } from '../../logic/editorscope.ts';
 import { installAttrShim } from './cspattrs.ts';
 
 interface Mirror { sheet: CSSStyleSheet; root: Document | ShadowRoot; fromText: boolean }
@@ -43,9 +47,18 @@ function sync(style: HTMLStyleElement): void {
   try { mirror.sheet.replaceSync(text); } catch { /* not CSS: as a browser ignores it */ }
 }
 
-/** Whether a node about to be added to `parent` is a <style> to keep out of the document. */
+/** Where a <style> added to `parent` would go: this document's head, inside the editor (or a shadow root it hosts), or elsewhere. */
+function targetOf(parent: Node): StyleTarget {
+  const root = rootOf(parent);
+  if (parent === document.head) return 'head';
+  const host = root instanceof ShadowRoot ? root.host : parent instanceof Element ? parent : parent.parentElement;
+  return host?.closest(EDITOR_SELECTOR) ? 'editor' : 'other';
+}
+
+/** Whether a node about to be added to `parent` is the editor's <style>, to keep out of the document. */
 function takes(node: unknown, parent: Node): node is HTMLStyleElement {
-  return node instanceof HTMLStyleElement && !node.nonce && !!rootOf(parent) && (rootOf(parent) instanceof ShadowRoot || (rootOf(parent) as Document).defaultView === window);
+  if (!(node instanceof HTMLStyleElement) || !rootOf(parent)) return false;
+  return takesStyleElement({ nonce: !!node.nonce, target: targetOf(parent), media: node.media, type: node.type });
 }
 
 /** Puts a <style> in its holder, with its constructed sheet adopted where it was meant to go. */

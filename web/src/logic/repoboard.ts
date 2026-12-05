@@ -229,3 +229,12 @@ export function repoAddress(copy: { deviceId: string; path: string } | null, mor
   for (const [k, v] of Object.entries(more)) if (v) params.set(k, v);
   return `/repos?${params}`;
 }
+
+/**
+ * What is said of a repository whose own git config names programs git would run (filters, an ssh
+ * command, hooks…): which settings, at most `max` of them by name.
+ */
+export function untrustedText(keys: readonly string[], max = 8): string {
+  const named = keys.slice(0, max).join(', ') + (keys.length > max ? `, and ${keys.length - max} more` : '');
+  return `Its own git config has settings that make git run programs${named ? ` (${named})` : ''}. Nothing is done in it from here, not even reading its status, until you trust it.`;
+}

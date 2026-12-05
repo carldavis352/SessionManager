@@ -11,7 +11,7 @@ import { plural } from '../../logic/repoboard.ts';
 import { act, branchesChanged, can, deviceName, deviceOf, redraw, rs } from './state.ts';
 import { forgetDiffs, loadDiff } from './diffview.ts';
 
-const WRITERS: Record<string, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok' };
+const WRITERS: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
 let writersKey = '';
 
 interface Choice { summary: string; description: string; out: string[]; some: Record<string, string[]> }

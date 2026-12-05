@@ -6,7 +6,7 @@ import { api } from '../../lib/api.ts';
 import { $, h } from '../../lib/dom.ts';
 import { load, save, storedSet } from '../../lib/storage.ts';
 import type { RepoSort } from '../../logic/repoboard.ts';
-import { companiesNow, copyMatches, copyWeight, eachRepo, filterWords, plural, sortGroups } from '../../logic/repoboard.ts';
+import { companiesNow, copyMatches, copyWeight, eachRepo, filterWords, plural, sortGroups, untrustedText } from '../../logic/repoboard.ts';
 import { ago } from '../../logic/sessions.ts';
 import { app } from '../../app/state.ts';
 import { allGroups, deviceName, keyAt, leads, mark, place, redraw, rs } from './state.ts';
@@ -59,8 +59,9 @@ function copyRow(group: RepoGroup, copy: RepoCopy, label?: string, title?: strin
   const row = h('a', { className: 'copy', title: title ?? copy.path },
     h('span', { className: `dot ${connected ? 'on' : 'off'}` }),
     h('span', { className: 'copy-device', textContent: label ?? deviceName(copy.deviceId) }),
-    h('span', { className: 'branch', textContent: copy.error ? '' : copy.branch ?? 'no branch' }),
+    h('span', { className: 'branch', textContent: copy.error || copy.untrusted ? '' : copy.branch ?? 'no branch' }),
     h('span', { className: 'marks' },
+      copy.untrusted ? mark('bad', 'not trusted', untrustedText(copy.untrusted.keys)) : null,
       copy.error ? mark('bad', 'unreadable', copy.error) : null,
       copy.changed ? mark('changed', `${copy.changed} changed`, 'Files with uncommitted changes') : null,
       copy.ahead ? mark('ahead', `↑${copy.ahead}`, 'Commits here that are not pushed yet') : null,

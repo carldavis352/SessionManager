@@ -72,7 +72,8 @@ function fileSide(): HTMLElement {
       h('button', { type: 'button', id: 'r-discard', hidden: true, textContent: 'Discard…' }),
       h('button', { type: 'button', id: 'r-save', className: 'primary', disabled: true, textContent: 'Save', title: 'Save to the device (Ctrl+S)' })),
     h('p', { className: 'file-note', id: 'r-file-note', textContent: 'Choose a file on the left.' }),
-    h('div', { className: 'editor', id: 'r-editor', hidden: true }),
+    // The editor's host: what the CSP shims act on (logic/editorscope.ts).
+    h('div', { className: 'editor', id: 'r-editor', hidden: true, data: { editorHost: '' } }),
     h('div', { className: 'diff', id: 'r-diff', hidden: true }));
 }
 
@@ -87,5 +88,5 @@ export function buildLayout(): void {
   $('repos').replaceChildren(sideList(),
     h('main', { className: 'detail' },
       h('div', { className: 'empty', id: 'r-empty' }, h('p', { textContent: 'Choose a repository to see its uncommitted changes, its history and its files.' })),
-      h('section', { className: 'repo', id: 'repo', hidden: true }, head(), h('div', { className: 'repo-body' }, nav, fileSide()))));
+      h('section', { className: 'repo', id: 'repo', hidden: true }, head(), h('div', { className: 'repo-trust', id: 'r-trust', hidden: true }), h('div', { className: 'repo-body', id: 'r-body' }, nav, fileSide()))));
 }

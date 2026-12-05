@@ -11,6 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
+import { buildMonaco } from './build-monaco.ts';
 import { icons } from './web-icons.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -83,6 +84,8 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 await statics();
 await esbuild.build(loginOptions);
+// The Repos view's editor, loaded only when a file is opened (build-monaco.ts): built once, also when watching.
+await buildMonaco(root, dist, TARGET);
 
 if (watch) {
   const finishing: esbuild.Plugin = {

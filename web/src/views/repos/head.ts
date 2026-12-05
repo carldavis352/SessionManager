@@ -7,6 +7,7 @@ import { $, h, icon } from '../../lib/dom.ts';
 import { syncButtons, whereText } from '../../logic/repoboard.ts';
 import { field, lazy, makeDialog } from '../../ui/dialog.ts';
 import { branchesChanged, can, copyOf, deviceName, deviceOf, groupOf, redraw, rs, sameInfo } from './state.ts';
+import { renderTrust } from './trust.ts';
 
 const branchIcon = () => icon('', '0 0 16 16', [
   { d: 'M4.5 2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM4.5 11a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM11.5 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z' },
@@ -26,6 +27,7 @@ export function renderHead(): void {
   renderBranchButton();
   $<HTMLButtonElement>('r-session').disabled = !deviceOf()?.connected;
   renderFiled();
+  renderTrust();
 }
 
 function renderSync(): void {

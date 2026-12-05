@@ -177,3 +177,36 @@ test('paths in a repository', () => {
   assert.equal(repoAddress({ deviceId: 'laptop', path: '/home/alex/site' }, { file: 'a b.md', change: '' }), '/repos?device=laptop&repo=%2Fhome%2Falex%2Fsite&file=a+b.md');
   assert.equal(repoAddress(null), '/repos');
 });
+
+test('the editor\'s CSP shims act only on what the editor makes', async () => {
+  const { rewritesMarkup, rewritesStyleAttribute, takesStyleElement, EDITOR_SELECTOR } = await import('../web/src/logic/editorscope.ts');
+  assert.match(EDITOR_SELECTOR, /\.monaco-editor/);
+  assert.match(EDITOR_SELECTOR, /\[data-editor-host\]/);
+  // Markup: inside the editor or not in the page yet, only with style attributes, never where it parses in context.
+  const markup = (more: Partial<Parameters<typeof rewritesMarkup>[0]>) => rewritesMarkup({ connected: true, inEditor: true, styled: true, contextual: false, ...more });
+  assert.equal(markup({}), true);
+  assert.equal(markup({ inEditor: false }), false);
+  assert.equal(markup({ inEditor: false, connected: false }), true);
+  assert.equal(markup({ styled: false }), false);
+  assert.equal(markup({ contextual: true }), false);
+  // setAttribute('style'): an element not in the page yet, or one inside the editor; the page's own keep the browser's way.
+  assert.equal(rewritesStyleAttribute({ connected: false, inEditor: false }), true);
+  assert.equal(rewritesStyleAttribute({ connected: true, inEditor: true }), true);
+  assert.equal(rewritesStyleAttribute({ connected: true, inEditor: false }), false);
+  // <style>: inside the editor, or in the head as the editor makes its sheets; never one with a nonce.
+  const style = (more: Partial<Parameters<typeof takesStyleElement>[0]>) => takesStyleElement({ nonce: false, target: 'head', media: 'screen', type: 'text/css', ...more });
+  assert.equal(style({}), true);
+  assert.equal(style({ type: 'TEXT/CSS' }), true);
+  assert.equal(style({ media: '' }), false);
+  assert.equal(style({ type: '' }), false);
+  assert.equal(style({ target: 'other' }), false);
+  assert.equal(style({ target: 'editor', media: '', type: '' }), true);
+  assert.equal(style({ target: 'editor', nonce: true }), false);
+});
+
+test('an untrusted repository says which of its settings make git run programs', async () => {
+  const { untrustedText } = await import('../web/src/logic/repoboard.ts');
+  assert.match(untrustedText(['core.fsmonitor', 'filter.lfs.clean']), /core\.fsmonitor, filter\.lfs\.clean/);
+  assert.match(untrustedText(Array.from({ length: 10 }, (_, i) => `filter.f${i}.clean`)), /and 2 more/);
+  assert.match(untrustedText([]), /trust it/);
+});
