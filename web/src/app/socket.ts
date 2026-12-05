@@ -5,6 +5,7 @@
 import type { BrowserMessage, DashboardMessage } from '../../../src/shared/protocol/index.ts';
 import { decodeFrame } from '../../../src/shared/protocol/frames.ts';
 import { app, patchState, pageChanged, setState } from './state.ts';
+import { reposChanged, setWork } from './work.ts';
 
 export interface SessionStream {
   output(sessionId: string, data: string): void;
@@ -38,7 +39,13 @@ function handle(message: DashboardMessage): void {
     case 'messages': if (message.sessionId === app.selected) stream?.messages(message); return;
     case 'steps': if (message.sessionId === app.selected) stream?.steps(message); return;
     case 'summary': if (message.sessionId === app.selected) stream?.summary(message); return;
-    case 'fileChanged': case 'reposChanged': case 'work': return stream?.repos?.(message);
+    case 'fileChanged': return stream?.repos?.(message);
+    case 'reposChanged':
+      reposChanged();
+      return stream?.repos?.(message);
+    case 'work':
+      setWork(message.work);
+      return stream?.repos?.(message);
     default: return;
   }
 }
