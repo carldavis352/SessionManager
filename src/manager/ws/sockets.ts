@@ -1,5 +1,5 @@
-// The two WebSockets: /worker for workers (a device's own token, or the shared enrollment token for
-// a device not enrolled yet) and /ui for dashboard pages (a browser's sign-in or the dashboard
+// The two WebSockets: /worker for workers (a device's own token, a pairing code the owner made, or
+// the shared enrollment token for a device not enrolled yet) and /ui for dashboard pages (a browser's sign-in or the dashboard
 // token, from this site only). Every frame is checked before the hub sees it, and nothing a peer
 // sends can stop the manager. No permessage-deflate on terminal traffic: compressing each small
 // frame costs more than it saves; a page's large state messages are compressed from 16 KB up.
@@ -10,6 +10,7 @@ import type { BrowserMessage, WorkerMessage } from '../../shared/protocol/index.
 import { checkBrowserMessage, checkWorkerMessage, parseMessage } from '../../shared/protocol/index.ts';
 import { encodeOutputFrame } from '../../shared/protocol/frames.ts';
 import { safeEqual } from '../auth/compare.ts';
+import { PairingCodes } from '../auth/pairing.ts';
 import { bearer, grantOf, sameOrigin } from '../auth/grant.ts';
 import { clientAddress } from '../auth/hosts.ts';
 import type { Hosts } from '../auth/hosts.ts';
@@ -21,7 +22,7 @@ const WORKER_PAYLOAD = 64 * 1024 * 1024;
 /** A page sends keys and small requests. */
 const PAGE_PAYLOAD = 256 * 1024;
 const HEARTBEAT_MS = 30_000;
-const STATUS: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 421: 'Misdirected Request' };
+const STATUS: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 421: 'Misdirected Request', 429: 'Too Many Requests' };
 
 export interface Sockets {
   close(): void;
@@ -58,7 +59,15 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
       const token = bearer(req) ?? '';
       let credential: WorkerLink['credential'];
       if (safeEqual(token, tokens.workerToken)) credential = { enrolling: true };
-      else {
+      else if (PairingCodes.isPairing(token)) {
+        // Taken here, once: a code that is wrong, used or run out is refused, and so is an address that keeps guessing.
+        const redeemed = hub.pairing.redeem(token, clientAddress(req));
+        if ('refused' in redeemed) {
+          log(redeemed.refused === 'too many' ? 'Refused a pairing code: too many wrong ones lately' : 'Refused a pairing code that is wrong, used or run out');
+          return refuse(redeemed.refused === 'too many' ? 429 : 401);
+        }
+        credential = { paired: redeemed.ok.name ? { name: redeemed.ok.name } : {} };
+      } else {
         const deviceId = hub.ctx.deviceTokens.verify(token);
         if (deviceId) credential = { deviceId };
       }

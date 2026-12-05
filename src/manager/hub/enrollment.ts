@@ -5,7 +5,8 @@
 // nothing to do (no session tools, prompts, keys, files, starts or resumes, and none of its
 // sessions are taken in) until the owner approves it. Approving sends it its own token, again
 // until it says it has saved it. A worker that claims a device which is online right now with its
-// own token is refused outright. Pairing codes will replace the shared enrollment token later.
+// own token is refused outright. A worker that brought a pairing code the owner made is approved
+// at once: it is sent its token the same way, and never listed as waiting.
 import type { DeviceInfo, PendingDevice, SessionHead, SessionInfo } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -23,6 +24,8 @@ interface Waiting {
   hello: { device: DeviceInfo; sessions: SessionInfo[]; heads?: Record<string, SessionHead> };
   /** Approved: the token sent, until the worker acknowledges it. */
   token?: string;
+  /** Joined with a pairing code: approved already, so not listed for the owner. */
+  paired?: boolean;
   timer?: ReturnType<typeof setInterval>;
 }
 
@@ -39,7 +42,7 @@ export class Enrollment {
   }
 
   pending(): PendingDevice[] {
-    return [...this.waiting.values()].map(w => w.info);
+    return [...this.waiting.values()].filter(w => !w.paired).map(w => w.info);
   }
 
   /** What to do with a hello: take it in, keep it waiting for the owner, or refuse it. */
@@ -48,11 +51,11 @@ export class Enrollment {
     const id = hello.device.id;
     if (!c) return 'admit';
     if (c.deviceId) return c.deviceId === id ? 'admit' : 'refuse';
-    if (!c.enrolling) return 'refuse';
+    if (!c.enrolling && !c.paired) return 'refuse';
     // A device online with its own token: whoever this is, it is not that device.
     const live = this.ctx.workers.get(id);
     if (live?.credential?.deviceId === id) return 'refuse';
-    if ((this.rejected.get(id) ?? 0) > Date.now()) return 'refuse';
+    if (!c.paired && (this.rejected.get(id) ?? 0) > Date.now()) return 'refuse';
     const before = this.waiting.get(id);
     if (!before && this.waiting.size >= MAX_PENDING) return 'refuse';
     if (before && before.link !== link) {
@@ -61,12 +64,18 @@ export class Enrollment {
     }
     const d = hello.device;
     this.waiting.set(id, {
-      link, hello,
+      link, hello, ...(c.paired ? { paired: true } : {}),
       info: {
         id, name: String(d.name).slice(0, 80), hostname: String(d.hostname).slice(0, 80), platform: String(d.platform).slice(0, 40),
         since: before?.info.since ?? new Date().toISOString(), ...(address ? { address } : {}), ...(this.ctx.devices.has(id) || this.ctx.deviceTokens.enrolled(id) ? { known: true } : {}),
       },
     });
+    if (c.paired) {
+      this.log(`A computer that says it is ${id.slice(0, 80)} joined with a pairing code${c.paired.name ? ` (for ${c.paired.name})` : ''}.`);
+      this.rejected.delete(id);
+      this.approve(id);
+      return 'pending';
+    }
     if (!before) this.log(`A computer that says it is ${id.slice(0, 80)} waits to be approved under Access.`);
     this.ctx.changes.part('pendingDevices');
     return 'pending';

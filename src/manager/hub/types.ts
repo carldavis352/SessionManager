@@ -6,10 +6,11 @@ export interface WorkerLink {
   close(): void;
   /**
    * What the link connected with (set by ws/ for every socket): a device's own token (that device
-   * only), or the shared enrollment token (a device not enrolled yet). Absent only for links made
-   * in-process (tests).
+   * only), the shared enrollment token (a device not enrolled yet), or a pairing code the owner made
+   * (taken at the handshake; the device is given its token without waiting for approval). Absent
+   * only for links made in-process (tests).
    */
-  credential?: { deviceId?: string; enrolling?: boolean };
+  credential?: { deviceId?: string; enrolling?: boolean; paired?: { name?: string } };
   /** The address it connected from, for the owner to recognise a computer waiting to be approved. */
   address?: string;
 }
