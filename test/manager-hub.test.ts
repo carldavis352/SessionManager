@@ -163,6 +163,7 @@ test('a page whose socket backs up stops getting output, then gets one snapshot 
   const hub = makeHub();
   const w = worker(hub);
   w.hello(device(), [session()]);
+  await new Promise(resolve => setImmediate(resolve)); // the screen it sends after hello
   const page = browser();
   hub.addBrowser(page.link);
   hub.browserMessage(page.link, { type: 'subscribe', sessionId: sid(1) });
@@ -193,8 +194,8 @@ test('after a reconnect the manager asks only for the messages and screen it lac
   });
   const resend = again.of('resend');
   assert.deepEqual(resend.find(m => m.sessionId === sid(1)), { type: 'resend', sessionId: sid(1), messagesAfter: 2, snapshot: true });
-  assert.equal(resend.find(m => m.sessionId === sid(2)), undefined, 'nothing missing');
-  assert.deepEqual(resend.find(m => m.sessionId === sid(3)), { type: 'resend', sessionId: sid(3), messagesAfter: 0 });
+  assert.deepEqual(resend.find(m => m.sessionId === sid(2)), { type: 'resend', sessionId: sid(2), snapshot: true }, 'no messages missing; its screen was not seen since the link went');
+  assert.deepEqual(resend.find(m => m.sessionId === sid(3)), { type: 'resend', sessionId: sid(3), messagesAfter: 0, snapshot: true });
   hub.close();
 });
 

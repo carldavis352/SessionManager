@@ -59,18 +59,22 @@ export async function signIn(base: string, password = DASHBOARD_TOKEN): Promise<
 
 /** A fake worker over a real socket: says hello, answers requests with `answer`. */
 export async function socketWorker(port: number, d: DeviceInfo = device(), sessions: SessionInfo[] = [],
-  answer: (m: ManagerMessage) => Partial<Omit<WorkerReply, 'type' | 'requestId'>> | undefined = () => undefined) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/worker`, { headers: { authorization: `Bearer ${WORKER_TOKEN}` }, perMessageDeflate: false });
+  answer: (m: ManagerMessage) => Partial<Omit<WorkerReply, 'type' | 'requestId'>> | undefined = () => undefined, token = WORKER_TOKEN) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/worker`, { headers: { authorization: `Bearer ${token}` }, perMessageDeflate: false });
+  const state = { closed: false };
+  ws.on('close', () => { state.closed = true; });
   const received: ManagerMessage[] = [];
   const send = (m: WorkerMessage) => ws.send(JSON.stringify(m));
   ws.on('message', raw => {
     const m = JSON.parse(String(raw)) as ManagerMessage;
     received.push(m);
+    // Asked for a fresh screen after hello: a quiet prompt, as a worker would send.
+    if (m.type === 'resend' && m.snapshot) send({ type: 'snapshot', sessionId: m.sessionId, data: '' });
     if ('requestId' in m) send({ type: 'reply', requestId: m.requestId, ok: true, ...(answer(m) ?? {}) } as WorkerReply);
   });
   await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); });
   send({ type: 'hello', device: d, sessions });
-  return { ws, received, send, close: () => ws.close() };
+  return { ws, received, send, state, enrolled: () => (received.find(m => m.type === 'enrolled') as { token?: string } | undefined)?.token, close: () => ws.close() };
 }
 
 /** A page over a real socket; JSON messages and binary output frames are kept apart. */

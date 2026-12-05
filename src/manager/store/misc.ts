@@ -50,8 +50,30 @@ export class TokenStore {
     this.db.run('DELETE FROM access_tokens WHERE id = ?', id);
   }
 
+  setExpiry(id: string, at: string): void {
+    this.db.run('UPDATE access_tokens SET expires_at = ? WHERE id = ?', at, id);
+  }
+
   touch(id: string, at: string): void {
     this.db.run('UPDATE access_tokens SET last_used_at = ? WHERE id = ?', at, id);
+  }
+}
+
+/** Who changed what through an AI app's or a session's token: the newest thousand changes. */
+export class AuditStore {
+  private db: Db;
+  constructor(db: Db) {
+    this.db = db;
+  }
+
+  note(actor: string, method: string, path: string): void {
+    const id = this.db.run('INSERT INTO audit (at, actor, method, path) VALUES (?, ?, ?, ?)', new Date().toISOString(), actor.slice(0, 80), method, path.slice(0, 300)).lastId;
+    if (id % 100 === 0) this.db.run('DELETE FROM audit WHERE id <= ?', id - 1000);
+  }
+
+  list(limit = 200): { at: string; actor: string; method: string; path: string }[] {
+    return this.db.all('SELECT at, actor, method, path FROM audit ORDER BY id DESC LIMIT ?', limit)
+      .map(r => ({ at: String(r.at), actor: String(r.actor), method: String(r.method), path: String(r.path) }));
   }
 }
 

@@ -11,7 +11,7 @@ export class Asking {
   private drawn = new Set<string>();
   private timer?: ReturnType<typeof setInterval>;
   private quietMs: number;
-  /** Called when a session stops waiting for a key (held prompts can go). */
+  /** Called when a quiet session's screen was read and asks nothing (held prompts can go). */
   onAnswered: (sessionId: string) => void = () => {};
 
   constructor(ctx: HubContext) {
@@ -43,7 +43,9 @@ export class Asking {
       const t = this.ctx.terminals.get(id);
       if (t && now - t.outputAt < this.quietMs) continue;
       this.drawn.delete(id);
-      this.set(id, this.waitsForKey(id));
+      const asked = this.waitsForKey(id);
+      this.set(id, asked);
+      if (!asked) this.onAnswered(id);
     }
   }
 
@@ -53,7 +55,6 @@ export class Asking {
     if (asked) this.ctx.asking.set(id, asked);
     else this.ctx.asking.delete(id);
     this.ctx.changes.session(id);
-    if (!asked) this.onAnswered(id);
   }
 
   /** A device went: its sessions no longer wait on anyone here. */

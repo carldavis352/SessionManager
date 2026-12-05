@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { safeEqual } from '../auth/compare.ts';
 import { grantOf, sameOrigin, secure, signInCookie, signOutCookie } from '../auth/grant.ts';
+import { clientAddress } from '../auth/hosts.ts';
 import { BROWSER_DAYS, browserName } from '../auth/tokens.ts';
 import type { Hub } from '../hub/index.ts';
 import { SECURITY_HEADERS, json, readBody } from './respond.ts';
@@ -44,7 +45,7 @@ export async function login(hub: Hub, dashboardToken: string, req: IncomingMessa
   const next = pageToReturnTo(form.get('next'));
   const given = form.get('password') ?? '';
   const check = safeEqual(given, dashboardToken) ? 'right'
-    : await hub.password.check(given, req.socket.remoteAddress ?? '');
+    : await hub.password.check(given, clientAddress(req));
   if (check !== 'right') {
     const why = check === 'too many' ? 'Too many wrong tries: wait a few minutes, or sign in with the dashboard token.'
       : hub.password.isSet() ? 'That password did not match.' : 'That token did not match.';

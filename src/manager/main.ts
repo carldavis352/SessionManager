@@ -5,6 +5,7 @@ import { dataDir } from '../shared/config.ts';
 import { onRestartRequest } from '../shared/files.ts';
 import { tailscaleStatus } from '../shared/tailscale.ts';
 import { assistantInfo, createAssistant } from './ai/index.ts';
+import { Hosts } from './auth/hosts.ts';
 import { ConfigError, initManagerConfig, loadManagerConfig, managerConfigPath } from './config.ts';
 import { Hub } from './hub/index.ts';
 import { listenWithRetry } from './listen.ts';
@@ -35,7 +36,9 @@ const hub = new Hub(store);
 hub.useOverseer(config.overseer);
 hub.parts.assistant = assistantInfo(createAssistant(config.assistant));
 
-const { server, close } = createManagerServer(hub, config);
+// The names it answers to: its own, localhost, what manager.json lists, and its tailnet name and addresses.
+const hosts = new Hosts([...(config.publicNames ?? []), config.host], config.port);
+const { server, close } = createManagerServer(hub, { ...config, hosts });
 listenWithRetry(server, config.port, config.host).then(
   () => console.log(`Manager listening on http://${config.host}:${config.port} (workers connect to /worker)`),
   e => { console.error(e); process.exit(1); },
@@ -44,7 +47,9 @@ listenWithRetry(server, config.port, config.host).then(
 // The tailnet's devices (until Tailscale is up this finds nothing and fills in later).
 const refreshTailnet = async () => {
   const status = await tailscaleStatus().catch(() => undefined);
-  if (status) hub.devices.setTailnet(status.devices);
+  if (!status) return;
+  hub.devices.setTailnet(status.devices);
+  hosts.add(status.self?.dnsName, status.self?.name, status.self?.ip);
 };
 void refreshTailnet();
 setInterval(() => void refreshTailnet(), 30_000).unref();

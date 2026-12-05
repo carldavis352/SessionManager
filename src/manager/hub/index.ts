@@ -54,7 +54,7 @@ export class Hub {
 
   constructor(store: Store, options: HubOptions = {}) {
     this.tokens = new Tokens(store.tokens, store.settings);
-    this.password = new Password(store.settings);
+    this.password = new Password(store.settings, Date.now, options.passwordDelayMs);
     const ctx = this.ctx = new HubContext(store, this.tokens, options);
     this.parts = new StateParts(ctx);
     this.dashboards = new Dashboards(ctx, this.parts);

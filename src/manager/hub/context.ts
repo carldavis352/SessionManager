@@ -4,6 +4,7 @@
 import type { DeviceInfo, ManagerMessage, MovedTo, OverseerInfo, SessionHead, SessionInfo } from '../../shared/protocol/index.ts';
 import { isTerminal } from '../../shared/protocol/index.ts';
 import { normPath } from '../../shared/transcripts/paths.ts';
+import { DeviceTokens } from '../auth/devices.ts';
 import type { Tokens } from '../auth/tokens.ts';
 import type { Store } from '../store/index.ts';
 import { Changes } from './changes.ts';
@@ -22,6 +23,7 @@ export class HubContext {
   readonly store: Store;
   readonly options: HubOptions;
   readonly tokens: Tokens;
+  readonly deviceTokens: DeviceTokens;
   readonly changes = new Changes();
   readonly requests: Requests;
   readonly devices = new Map<string, { info: DeviceInfo; lastSeen?: string }>();
@@ -53,6 +55,7 @@ export class HubContext {
   constructor(store: Store, tokens: Tokens, options: HubOptions) {
     this.store = store;
     this.tokens = tokens;
+    this.deviceTokens = new DeviceTokens(store.db);
     this.options = options;
     this.requests = new Requests(this.workers, options.requestTimeoutMs ?? 30_000);
     for (const d of store.sessions.devices()) this.devices.set(d.info.id, d);
@@ -128,10 +131,8 @@ export class HubContext {
   // ---- Asking workers -----------------------------------------------------------------------
 
   ask(deviceId: string, body: RequestBody, waitMs?: number) {
-    return this.requests.ask(deviceId, body, waitMs).then(reply => {
-      if (reply.session && this.ownedBy(reply.session.id, deviceId, reply.session)) this.upsertSession(reply.session);
-      return reply;
-    });
+    // A session in the answer was taken in already, as the answer arrived (Workers).
+    return this.requests.ask(deviceId, body, waitMs);
   }
 
   /** A request whose answer is a session. */

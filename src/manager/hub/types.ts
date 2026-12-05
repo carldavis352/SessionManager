@@ -4,6 +4,12 @@ import type { DashboardMessage, ManagerMessage } from '../../shared/protocol/ind
 export interface WorkerLink {
   send(message: ManagerMessage): void;
   close(): void;
+  /**
+   * What the link connected with (set by ws/ for every socket): a device's own token (that device
+   * only), or the shared enrollment token (a device not enrolled yet). Absent only for links made
+   * in-process (tests).
+   */
+  credential?: { deviceId?: string; enrolling?: boolean };
 }
 
 export interface BrowserLink {
@@ -32,6 +38,8 @@ export interface HubOptions {
   keepGoingMax?: number;
   /** How long a restarted session's CLI is given to end before it is started again. Default 1.5 seconds. */
   restartPauseMs?: number;
+  /** A wrong password is answered after this, doubling with each more (tests set 0). Default 50 ms. */
+  passwordDelayMs?: number;
   /** How long a state change waits to go out with others. Default 50 ms; activity alone 1 s. */
   broadcastMs?: number;
 }

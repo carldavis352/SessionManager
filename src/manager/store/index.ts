@@ -1,7 +1,7 @@
 // The manager's persistence, one part per concern over one database.
 import { ChatStore } from './chat.ts';
 import { Db } from './db.ts';
-import { ArtifactStore, SettingsStore, SkillStore, TokenStore } from './misc.ts';
+import { ArtifactStore, AuditStore, SettingsStore, SkillStore, TokenStore } from './misc.ts';
 import { SessionStore } from './sessions.ts';
 import { WorkStore } from './work.ts';
 
@@ -17,6 +17,7 @@ export class Store {
   readonly tokens: TokenStore;
   readonly skills: SkillStore;
   readonly artifacts: ArtifactStore;
+  readonly audit: AuditStore;
 
   /** `:memory:` for tests. */
   constructor(path: string) {
@@ -28,6 +29,7 @@ export class Store {
     this.tokens = new TokenStore(this.db);
     this.skills = new SkillStore(this.db);
     this.artifacts = new ArtifactStore(this.db);
+    this.audit = new AuditStore(this.db);
   }
 
   close(): void {

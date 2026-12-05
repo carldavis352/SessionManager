@@ -1,11 +1,14 @@
 // Who a request is: the dashboard token (the master key, from manager.json), a browser's sign-in
 // (its cookie), an AI app's token or a session's tools token (a bearer header). And whether a
-// browser request comes from the dashboard's own page (CSRF).
+// browser request comes from the dashboard's own page (CSRF), as the browser itself says.
 import type { IncomingMessage } from 'node:http';
 import { safeEqual } from './compare.ts';
+import { fromLoopback } from './hosts.ts';
 import type { Grant, Tokens } from './tokens.ts';
 
-export const COOKIE = 'sm';
+/** The sign-in cookie: `__Host-` over HTTPS (the browser keeps it to this exact site, secure only); plain over HTTP. */
+export const COOKIE_SECURE = '__Host-sm';
+export const COOKIE_PLAIN = 'sm';
 
 export const bearer = (req: IncomingMessage): string | undefined => req.headers.authorization?.match(/^Bearer\s+(\S{1,4096})$/i)?.[1];
 
@@ -17,35 +20,40 @@ export function cookie(req: IncomingMessage, name: string): string | undefined {
   return undefined;
 }
 
+/** The sign-in a browser sent, if any. */
+export const signInOf = (req: IncomingMessage): string | undefined => cookie(req, COOKIE_SECURE) ?? cookie(req, COOKIE_PLAIN);
+
 export function grantOf(req: IncomingMessage, dashboardToken: string, tokens: Tokens): Grant | undefined {
-  const token = bearer(req) ?? cookie(req, COOKIE) ?? '';
+  const token = bearer(req) ?? signInOf(req) ?? '';
   if (!token) return undefined;
   if (safeEqual(token, dashboardToken)) return { kind: 'master' };
   return tokens.verify(token);
 }
 
-/**
- * No Origin (a program, not a browser page) is fine; a browser's must be this host. Behind
- * `tailscale serve` the host the browser used arrives as X-Forwarded-Host, which only a proxy on
- * this machine can add (the manager listens on 127.0.0.1 behind it).
- */
+/** The host the browser asked for: Host, or X-Forwarded-Host when a proxy on this machine (`tailscale serve`) sent it. */
+export function requestedHost(req: IncomingMessage): string {
+  const forwarded = fromLoopback(req) ? String(req.headers['x-forwarded-host'] ?? '').split(',')[0]?.trim() : '';
+  return (forwarded || req.headers.host || '').toLowerCase();
+}
+
+/** Whether the request came over HTTPS (directly, or through a proxy on this machine that says so). */
+export function secure(req: IncomingMessage): boolean {
+  if ((req.socket as { encrypted?: boolean }).encrypted === true) return true;
+  return fromLoopback(req) && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim() === 'https';
+}
+
+/** No Origin (a program, not a browser page) is fine; a browser's must be this very site: scheme, host and port. */
 export function sameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (origin === undefined) return true;
-  let host: string;
-  try { host = new URL(origin).host; } catch { return false; }
-  const forwarded = String(req.headers['x-forwarded-host'] ?? '').split(',').map(h => h.trim()).filter(Boolean);
-  return [req.headers.host, ...forwarded].includes(host);
-}
-
-/** Whether the request came over HTTPS (directly, or through a proxy in front that says so). */
-export function secure(req: IncomingMessage): boolean {
-  return (req.socket as { encrypted?: boolean }).encrypted === true || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim() === 'https';
+  let url: URL;
+  try { url = new URL(origin); } catch { return false; }
+  return url.host.toLowerCase() === requestedHost(req) && url.protocol === (secure(req) ? 'https:' : 'http:');
 }
 
 /** A browser's sign-in, kept as long as the sign-in lasts. Only the server reads it (HttpOnly). */
 export function signInCookie(token: string, maxAgeSeconds: number, https: boolean): string {
-  return `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${https ? '; Secure' : ''}`;
+  return `${https ? COOKIE_SECURE : COOKIE_PLAIN}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${https ? '; Secure' : ''}`;
 }
 
-export const signOutCookie = (https: boolean) => `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${https ? '; Secure' : ''}`;
+export const signOutCookie = (https: boolean): string => `${https ? COOKIE_SECURE : COOKIE_PLAIN}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${https ? '; Secure' : ''}`;

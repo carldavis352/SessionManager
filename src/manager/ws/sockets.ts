@@ -1,7 +1,8 @@
-// The two WebSockets: /worker for workers (the worker token) and /ui for dashboard pages (a
-// browser's sign-in or the dashboard token, from this site only). Every frame is checked before
-// the hub sees it. No permessage-deflate on terminal traffic: compressing each small frame costs
-// more than it saves; a page's large state messages are compressed from 16 KB up.
+// The two WebSockets: /worker for workers (a device's own token, or the shared enrollment token for
+// a device not enrolled yet) and /ui for dashboard pages (a browser's sign-in or the dashboard
+// token, from this site only). Every frame is checked before the hub sees it, and nothing a peer
+// sends can stop the manager. No permessage-deflate on terminal traffic: compressing each small
+// frame costs more than it saves; a page's large state messages are compressed from 16 KB up.
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -10,6 +11,7 @@ import { checkBrowserMessage, checkWorkerMessage, parseMessage } from '../../sha
 import { encodeOutputFrame } from '../../shared/protocol/frames.ts';
 import { safeEqual } from '../auth/compare.ts';
 import { bearer, grantOf, sameOrigin } from '../auth/grant.ts';
+import type { Hosts } from '../auth/hosts.ts';
 import type { Hub } from '../hub/index.ts';
 import type { BrowserLink, WorkerLink } from '../hub/types.ts';
 
@@ -18,6 +20,7 @@ const WORKER_PAYLOAD = 64 * 1024 * 1024;
 /** A page sends keys and small requests. */
 const PAGE_PAYLOAD = 256 * 1024;
 const HEARTBEAT_MS = 30_000;
+const STATUS: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 421: 'Misdirected Request' };
 
 export interface Sockets {
   close(): void;
@@ -25,7 +28,13 @@ export interface Sockets {
   readonly pages: WebSocketServer;
 }
 
-export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: string; dashboardToken: string }, log: (line: string) => void = console.log): Sockets {
+/** Runs a handler so that nothing a peer sends can stop the manager. */
+export function guarded(what: string, work: () => void): void {
+  try { work(); } catch (e) { console.error(`${what} failed`, e); }
+}
+
+export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: string; dashboardToken: string }, hosts: Hosts,
+  log: (line: string) => void = console.log): Sockets {
   const workers = new WebSocketServer({ noServer: true, maxPayload: WORKER_PAYLOAD, perMessageDeflate: false });
   const pages = new WebSocketServer({ noServer: true, maxPayload: PAGE_PAYLOAD, perMessageDeflate: { threshold: 16 * 1024 } });
   const alive = new WeakMap<WebSocket, boolean>();
@@ -35,15 +44,25 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
     ws.on('error', () => {});
   };
 
-  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const path = new URL(req.url ?? '/', 'http://x').pathname;
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => guarded('A socket upgrade', () => {
+    socket.on('error', () => {});
     const refuse = (code: number) => {
-      socket.write(`HTTP/1.1 ${code} ${code === 401 ? 'Unauthorized' : code === 403 ? 'Forbidden' : 'Not Found'}\r\nConnection: close\r\n\r\n`);
+      socket.write(`HTTP/1.1 ${code} ${STATUS[code] ?? 'Refused'}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     };
+    let path: string;
+    try { path = new URL(req.url ?? '/', 'http://x').pathname; } catch { return refuse(400); }
+    if (!hosts.allows(req.headers.host)) return refuse(421);
     if (path === '/worker') {
-      if (!safeEqual(bearer(req) ?? '', tokens.workerToken)) return refuse(401);
-      return workers.handleUpgrade(req, socket, head, ws => workers.emit('connection', ws, req));
+      const token = bearer(req) ?? '';
+      let credential: WorkerLink['credential'];
+      if (safeEqual(token, tokens.workerToken)) credential = { enrolling: true };
+      else {
+        const deviceId = hub.ctx.deviceTokens.verify(token);
+        if (deviceId) credential = { deviceId };
+      }
+      if (!credential) return refuse(401);
+      return workers.handleUpgrade(req, socket, head, ws => workers.emit('connection', ws, req, credential));
     }
     if (path === '/ui') {
       // Cookies ride along on cross-site handshakes: the page must be this site's. Keys are typed
@@ -54,14 +73,15 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
       return pages.handleUpgrade(req, socket, head, ws => pages.emit('connection', ws, req));
     }
     refuse(404);
-  });
+  }));
 
   let lastRefused = '';
-  workers.on('connection', (ws: WebSocket) => {
+  workers.on('connection', (ws: WebSocket, _req: IncomingMessage, credential: WorkerLink['credential']) => {
     track(ws);
     const link: WorkerLink = {
       send: m => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); },
       close: () => ws.close(),
+      credential,
     };
     ws.on('message', raw => {
       const parsed = parseMessage<WorkerMessage>(String(raw), checkWorkerMessage);
@@ -70,9 +90,9 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
         if (parsed.problem !== lastRefused) log(`Refused a message from a worker: ${(lastRefused = parsed.problem)}`);
         return;
       }
-      try { hub.workerMessage(link, parsed.message); } catch (e) { console.error('A worker message failed', e); }
+      guarded('A worker message', () => hub.workerMessage(link, parsed.message));
     });
-    ws.on('close', () => hub.workerClosed(link));
+    ws.on('close', () => guarded('A worker leaving', () => hub.workerClosed(link)));
   });
 
   pages.on('connection', (ws: WebSocket) => {
@@ -82,13 +102,13 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
       output: (sessionId, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(encodeOutputFrame(sessionId, data), { binary: true, compress: false }); },
       buffered: () => ws.bufferedAmount,
     };
-    hub.addBrowser(link);
+    guarded('A page joining', () => hub.addBrowser(link));
     ws.on('message', (raw, binary) => {
       if (binary) return;
       const parsed = parseMessage<BrowserMessage>(String(raw), checkBrowserMessage);
-      if ('message' in parsed) hub.browserMessage(link, parsed.message);
+      if ('message' in parsed) guarded('A page message', () => hub.browserMessage(link, parsed.message));
     });
-    ws.on('close', () => hub.removeBrowser(link));
+    ws.on('close', () => guarded('A page leaving', () => hub.removeBrowser(link)));
   });
 
   const heartbeat = setInterval(() => {

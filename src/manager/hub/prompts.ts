@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { QueuedPrompt } from '../../shared/protocol/index.ts';
 import { isAppSessionId } from '../../shared/protocol/index.ts';
+import { promptText, toolPromptProblem } from '../text/prompttext.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -19,6 +20,23 @@ export type PromptResult = { delivered: boolean; queued?: QueuedPrompt; waitsFor
 /** Only the app's own sessions (a UUID the worker made) are ever resumed or adopted by a worker. */
 export function resumable(sessionId: string): boolean {
   return isAppSessionId(sessionId);
+}
+
+/** What a tool's prompt waits for when the manager has not seen the session's screen since it (re)started or reconnected. */
+export const SCREEN_UNKNOWN = 'its screen to be shown';
+
+/**
+ * A prompt as it may go to a worker: text only (no control characters, so never keys), not empty,
+ * not too long, and for anything but the owner on the page, none of what a tool may not start with.
+ */
+export function checkedPrompt(text: unknown, caller: Caller): string {
+  if (typeof text !== 'string') throw new HubError('Prompt must be text');
+  const clean = promptText(text);
+  if (!clean.trim()) throw new HubError('Prompt is empty');
+  if (clean.length > MAX_PROMPT) throw new HubError(`The prompt is too long (at most ${MAX_PROMPT.toLocaleString('en')} characters)`);
+  const problem = caller.owner ? undefined : toolPromptProblem(clean);
+  if (problem) throw new HubError(problem, 403);
+  return clean;
 }
 
 export class Prompts {
@@ -43,6 +61,8 @@ export class Prompts {
   async resume(sessionId: string): Promise<void> {
     const s = this.ctx.session(sessionId);
     if (s.external || !resumable(s.id)) throw new HubError('That session cannot be resumed here', 409);
+    // Its CLI starts afresh: what its screen shows is not known until it draws.
+    this.ctx.terminal(s.id).known = false;
     await this.ctx.request(s.deviceId, { type: 'resume', sessionId: s.id, session: s });
   }
 
@@ -55,34 +75,49 @@ export class Prompts {
   }
 
   /** Types a prompt into a session (resuming it first), queues it while its device is away, or holds it (a tool's) while it waits for a key. */
-  async send(sessionId: string, text: unknown, caller: Caller = OWNER): Promise<PromptResult> {
+  async send(sessionId: string, raw: unknown, caller: Caller = OWNER): Promise<PromptResult> {
     const session = this.ctx.controllable(sessionId);
-    if (typeof text !== 'string' || !text.trim()) throw new HubError('Prompt is empty');
-    if (text.length > MAX_PROMPT) throw new HubError(`The prompt is too long (at most ${MAX_PROMPT.toLocaleString('en')} characters)`);
-    // A CLI runs a prompt starting with ! as a shell command: only the owner may.
-    if (!caller.owner && text.trimStart().startsWith('!')) throw new HubError('A prompt from a tool cannot start with "!": the CLI would run it as a command.', 403);
+    const text = checkedPrompt(raw, caller);
     // Prompted again, it is in use here after all.
     if (this.ctx.moved.delete(sessionId)) this.ctx.refresh(sessionId);
     if (!this.ctx.online(session.deviceId)) return { delivered: false, queued: this.enqueue(sessionId, text, caller) };
     if (!caller.owner) {
       // After one already held, in its turn, so they go in the order they were sent.
-      const waitsFor = this.asking.waitsForKey(sessionId) ?? this.ctx.store.sessions.queued().find(q => q.sessionId === sessionId && q.waitsFor)?.waitsFor;
+      // A session not running starts afresh, and may ask (whether to trust its folder) before it takes a prompt.
+      if (session.status !== 'running') await this.resume(sessionId);
+      const waitsFor = this.waitsFor(sessionId) ?? this.ctx.store.sessions.queued().find(q => q.sessionId === sessionId && q.waitsFor)?.waitsFor;
       if (waitsFor) return { delivered: false, queued: this.enqueue(sessionId, text, caller, waitsFor), waitsFor };
-    }
-    if (session.status !== 'running') await this.resume(sessionId);
+    } else if (session.status !== 'running') await this.resume(sessionId);
     await this.ctx.ask(session.deviceId, { type: 'prompt', sessionId, text, source: caller.owner ? 'owner' : 'tool' });
     return { delivered: true };
   }
 
-  cancel(id: string): void {
+  /**
+   * What a tool's prompt waits for before it is typed: the question the screen asks, or the screen
+   * itself when the manager has not seen it since the session or its link (re)started.
+   */
+  waitsFor(sessionId: string): string | undefined {
+    const asked = this.asking.waitsForKey(sessionId);
+    if (asked) return asked;
+    const s = this.ctx.sessions.get(sessionId);
+    return s?.status === 'running' && this.ctx.online(s.deviceId) && !this.ctx.terminals.get(sessionId)?.known ? SCREEN_UNKNOWN : undefined;
+  }
+
+  /** Cancels a queued or held prompt; one the owner typed only by the owner (`owner`). */
+  cancel(id: string, owner = true): void {
+    const q = this.ctx.store.sessions.queued().find(x => x.id === id);
+    if (!q) throw new HubError('Not queued', 404);
+    if (!q.from && !owner) throw new HubError('Only the owner cancels a prompt they typed.', 403);
     if (!this.ctx.store.sessions.dequeue(id)) throw new HubError('Not queued', 404);
     this.ctx.changes.part('queued');
   }
 
   /** Says something nobody typed: held while the session waits for a key, sent once it does not. */
-  sendWhenFree(sessionId: string, text: string): void {
+  sendWhenFree(sessionId: string, raw: string): void {
+    let text: string;
+    try { text = checkedPrompt(raw, { by: 'manager' }); } catch { return; }
     const held = this.held.get(sessionId);
-    if (held || this.asking.waitsForKey(sessionId)) {
+    if (held || this.waitsFor(sessionId)) {
       if (held) held.push(text);
       else this.held.set(sessionId, [text]);
       return;
@@ -94,6 +129,12 @@ export class Prompts {
   deliverQueued(deviceId: string): void {
     for (const q of this.ctx.store.sessions.queued()) {
       if (q.waitsFor || this.ctx.sessions.get(q.sessionId)?.deviceId !== deviceId) continue;
+      // A tool's waits until its session's screen is seen, and asks nothing (release).
+      if (q.from) {
+        this.ctx.store.sessions.setWaitsFor(q.id, SCREEN_UNKNOWN);
+        this.ctx.changes.part('queued');
+        continue;
+      }
       this.ctx.ask(deviceId, { type: 'prompt', sessionId: q.sessionId, text: q.text, source: q.from ? 'tool' : 'owner' })
         .then(() => { if (this.ctx.store.sessions.dequeue(q.id)) this.ctx.changes.part('queued'); }, () => {});
     }
@@ -112,7 +153,7 @@ export class Prompts {
   release(only?: string): void {
     for (const [id, texts] of this.held) {
       if (only && id !== only) continue;
-      if (this.asking.waitsForKey(id) || this.ctx.sessions.get(id)?.status !== 'running') continue;
+      if (this.waitsFor(id) || this.ctx.sessions.get(id)?.status !== 'running') continue;
       this.held.delete(id);
       this.send(id, texts.join('\n\n'), { by: 'manager' }).catch(() => {});
     }
@@ -123,7 +164,7 @@ export class Prompts {
     }
     for (const [sessionId, q] of first) {
       const s = this.ctx.sessions.get(sessionId);
-      if (!s || this.releasing.has(sessionId) || s.status !== 'running' || !this.ctx.online(s.deviceId) || this.asking.waitsForKey(sessionId)) continue;
+      if (!s || this.releasing.has(sessionId) || s.status !== 'running' || !this.ctx.online(s.deviceId) || this.waitsFor(sessionId)) continue;
       this.releasing.add(sessionId);
       this.ctx.ask(s.deviceId, { type: 'prompt', sessionId, text: q.text, source: 'tool' })
         .then(() => { if (this.ctx.store.sessions.dequeue(q.id)) this.ctx.changes.part('queued'); }, () => {})

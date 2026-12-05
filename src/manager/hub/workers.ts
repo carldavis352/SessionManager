@@ -45,6 +45,7 @@ export class Workers {
         const t = this.ctx.terminal(m.sessionId);
         t.buffer.replace(m.data);
         t.outputAt = Date.now();
+        t.known = true;
         if (m.end !== undefined) t.head.output = m.end;
         this.asking.drew(m.sessionId);
         return this.dashboards.toViewers(m.sessionId, { type: 'snapshot', sessionId: m.sessionId, data: m.data.slice(-64 * 1024), ...t.size });
@@ -75,6 +76,8 @@ export class Workers {
       case 'readerTrouble':
         return this.onReaderTrouble(deviceId, m.sample);
       case 'reply':
+        // The session it answers with is taken in at once, before anything else the worker says about it.
+        if (m.ok && m.session && m.session.deviceId === deviceId && this.ctx.ownedBy(m.session.id, deviceId, m.session)) this.ctx.upsertSession(m.session);
         return this.ctx.requests.reply(link, m);
     }
   }
@@ -86,6 +89,7 @@ export class Workers {
     const t = this.ctx.terminal(sessionId);
     t.buffer.append(data);
     t.outputAt = Date.now();
+    t.known = true;
     if (end !== undefined) t.head.output = end;
     this.asking.drew(sessionId);
     this.dashboards.output(sessionId, data);
@@ -141,6 +145,7 @@ export class Workers {
       this.ctx.store.sessions.touchDevice(deviceId, device.lastSeen);
     }
     this.asking.deviceGone(deviceId);
+    for (const [id, t] of this.ctx.terminals) if (this.ctx.sessions.get(id)?.deviceId === deviceId) t.known = false;
     this.ctx.changes.part('devices');
     // A worker restart is back within seconds; a device that stays away has cut off what it ran.
     clearTimeout(this.offlineTimers.get(deviceId));
@@ -152,8 +157,33 @@ export class Workers {
     this.offlineTimers.set(deviceId, timer);
   }
 
+  /**
+   * Whether this link may speak for this device: with the device's own token, that device only;
+   * with the shared enrollment token, a device not enrolled yet, which is enrolled now (its worker
+   * is sent its own token). An impostor with the shared token cannot take over an enrolled device.
+   */
+  private admit(link: WorkerLink, deviceId: string): boolean {
+    const c = link.credential;
+    if (!c) return true;
+    if (c.deviceId) return c.deviceId === deviceId;
+    if (!c.enrolling || this.ctx.deviceTokens.enrolled(deviceId)) return false;
+    const token = this.ctx.deviceTokens.issue(deviceId);
+    link.credential = { deviceId };
+    link.send({ type: 'enrolled', deviceId, token });
+    this.log(`Enrolled ${deviceId}: it connects with its own token from now on.`);
+    return true;
+  }
+
+  /** Lines for the manager's log. */
+  log: (line: string) => void = line => console.log(line);
+
   private hello(link: WorkerLink, device: DeviceInfo, reported: SessionInfo[], heads?: Record<string, SessionHead>): void {
     if (this.ctx.linkDevice.has(link) && this.ctx.linkDevice.get(link) !== device.id) return; // one link, one device
+    if (!this.admit(link, device.id)) {
+      this.log(`Refused a worker that said it was ${device.id.slice(0, 80)}: ${this.ctx.deviceTokens.enrolled(device.id) ? 'that device is enrolled, and connects with its own token' : 'its token is for another device'}.`);
+      link.close();
+      return;
+    }
     const previous = this.ctx.workers.get(device.id);
     if (previous && previous !== link) {
       this.ctx.linkDevice.delete(previous);
@@ -189,19 +219,24 @@ export class Workers {
       if (s.external) this.ctx.dropSession(s.id);
       else if (s.status === 'running') this.ctx.upsertSession({ ...s, status: 'interrupted', pid: undefined });
     }
-    if (heads) this.askForWhatIsMissing(device.id, heads, reportedIds);
+    this.askForWhatIsMissing(device.id, heads, reportedIds);
     for (const hook of this.onHello) hook(device.id, link);
     this.recover(device.id);
   }
 
-  /** After a reconnect: only the messages and screen the manager does not have yet. */
-  private askForWhatIsMissing(deviceId: string, heads: Record<string, SessionHead>, reported: Set<string>): void {
-    for (const [sessionId, theirs] of Object.entries(heads)) {
-      if (!reported.has(sessionId)) continue;
-      const ours = this.ctx.terminal(sessionId).head;
+  /**
+   * After a reconnect: only the messages and screen the manager does not have yet. A running
+   * session whose screen it has not seen since its link went is shown afresh too (until then a
+   * tool's prompt for it is held: the screen may ask something).
+   */
+  private askForWhatIsMissing(deviceId: string, heads: Record<string, SessionHead> | undefined, reported: Set<string>): void {
+    for (const sessionId of reported) {
+      const theirs = heads?.[sessionId];
+      const t = this.ctx.terminal(sessionId);
+      const ours = t.head;
       // Behind: what came since. Ahead of the worker (it restarted and counts afresh): all of it again.
-      const messagesAfter = theirs.messages === ours.messages ? undefined : theirs.messages > ours.messages ? ours.messages : 0;
-      const snapshot = theirs.output !== ours.output;
+      const messagesAfter = !theirs || theirs.messages === ours.messages ? undefined : theirs.messages > ours.messages ? ours.messages : 0;
+      const snapshot = (!!theirs && theirs.output !== ours.output) || (this.ctx.sessions.get(sessionId)?.status === 'running' && !t.known);
       if (messagesAfter === undefined && !snapshot) continue;
       this.ctx.send(deviceId, { type: 'resend', sessionId, ...(messagesAfter !== undefined ? { messagesAfter } : {}), ...(snapshot ? { snapshot: true } : {}) });
     }

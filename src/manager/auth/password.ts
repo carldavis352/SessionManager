@@ -10,6 +10,9 @@ export const PASSWORD_MAX = 200;
 const TRIES_PER_ADDRESS = 10;
 const TRIES_OVERALL = 50;
 const WINDOW_MS = 10 * 60_000;
+/** A wrong try is answered after this, doubling with each more from the same address, up to MAX_DELAY_MS. */
+const DELAY_MS = 50;
+const MAX_DELAY_MS = 5_000;
 /** scrypt cost: about 50 ms a check on a small server. */
 const SCRYPT = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
@@ -24,10 +27,12 @@ export class Password {
   /** Wrong tries, by address, as times. */
   private wrong = new Map<string, number[]>();
   private now: () => number;
+  private delayMs: number;
 
-  constructor(settings: SettingsStore, now: () => number = Date.now) {
+  constructor(settings: SettingsStore, now: () => number = Date.now, delayMs = DELAY_MS) {
     this.settings = settings;
     this.now = now;
+    this.delayMs = delayMs;
   }
 
   isSet(): boolean {
@@ -55,17 +60,27 @@ export class Password {
     return (this.wrong.get(from)?.length ?? 0) >= TRIES_PER_ADDRESS || overall >= TRIES_OVERALL;
   }
 
-  /** Whether this is the password; refused unchecked after too many wrong tries. */
+  /**
+   * Whether this is the password; refused unchecked after too many wrong tries. Each try counts
+   * before it is checked (so tries sent all at once count too), and is taken back only when right.
+   * A wrong one is answered after a delay that grows with the wrong ones from that address.
+   */
   async check(password: string, from = ''): Promise<PasswordCheck> {
     if (this.blocked(from)) return 'too many';
+    const at = this.now();
+    const times = this.wrong.get(from) ?? [];
+    times.push(at);
+    this.wrong.set(from, times);
     const [kind, salt, key] = (this.settings.get('password') ?? '').split(':');
     if (kind === 'scrypt' && salt && key && password && password.length <= PASSWORD_MAX) {
       const tried = await hash(password, Buffer.from(salt, 'base64url'));
-      if (safeEqual(tried.toString('base64url'), key)) return 'right';
+      if (safeEqual(tried.toString('base64url'), key)) {
+        const i = times.indexOf(at);
+        if (i >= 0) times.splice(i, 1);
+        return 'right';
+      }
     }
-    const times = this.wrong.get(from) ?? [];
-    times.push(this.now());
-    this.wrong.set(from, times);
+    await new Promise(resolve => setTimeout(resolve, Math.min(this.delayMs * 2 ** Math.max(0, times.length - 1), MAX_DELAY_MS)));
     return 'wrong';
   }
 }

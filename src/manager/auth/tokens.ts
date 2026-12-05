@@ -17,7 +17,7 @@ export type Grant =
 
 export const NAME_MAX = 40;
 /** How long a browser stays signed in (the cookie lasts as long). AI tokens last until taken back. */
-export const BROWSER_DAYS = 365;
+export const BROWSER_DAYS = 90;
 /** A token's last use is written to the database at most this often. */
 const NOTE_USE_MS = 5 * 60_000;
 
@@ -96,8 +96,8 @@ export class Tokens {
 
   private tokenOf(info: AccessToken): string {
     const payload = {
+      // No exp: how long a sign-in lasts is its listing's, which a browser in use extends (slide).
       jti: info.id, kind: info.kind, iat: Math.floor(Date.parse(info.createdAt) / 1000),
-      ...(info.expiresAt ? { exp: Math.floor(Date.parse(info.expiresAt) / 1000) } : {}),
     };
     const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}`;
     return `${unsigned}.${this.sign(unsigned)}`;
@@ -119,6 +119,24 @@ export class Tokens {
     }
     this.noteUse(info);
     return { kind: info.kind, id: info.id, name: info.name, ...(info.sessionId ? { sessionId: info.sessionId } : {}), ...(info.deviceId ? { deviceId: info.deviceId } : {}) };
+  }
+
+  /** A browser's sign-in in use runs BROWSER_DAYS from now again (at most once a day). Returns whether it was extended. */
+  slide(id: string): boolean {
+    const info = this.listings.get(id);
+    if (!info || info.kind !== 'browser' || !info.expiresAt) return false;
+    const until = Date.now() + BROWSER_DAYS * 86_400_000;
+    if (until - Date.parse(info.expiresAt) < 86_400_000) return false;
+    info.expiresAt = new Date(until).toISOString();
+    this.store.setExpiry(id, info.expiresAt);
+    return true;
+  }
+
+  /** Takes back every browser's sign-in but `keep` (the password changed). */
+  revokeBrowsers(keep?: string): number {
+    let n = 0;
+    for (const t of [...this.listings.values()]) if (t.kind === 'browser' && t.id !== keep && this.revoke(t.id)) n++;
+    return n;
   }
 
   get(id: string): AccessToken | undefined {

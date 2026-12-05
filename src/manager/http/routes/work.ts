@@ -9,7 +9,7 @@ export function workRoutes(router: Router): void {
   router.get('/api/models', r => r.hub.models.defaults());
   router.put('/api/models', async r => r.hub.models.setDefaults(await r.body()));
   router.get('/api/task-instructions', r => r.hub.tasks.instructions());
-  router.put('/api/task-instructions', async r => r.hub.tasks.setInstructions(await r.body()));
+  router.put('/api/task-instructions', async r => r.hub.tasks.setInstructions(await r.body()), { scope: 'owner' });
 
   router.post('/api/companies', async r => r.hub.tasks.addCompany(await r.body()), { status: 201 });
   router.patch('/api/companies/:id', async r => r.hub.tasks.updateCompany(r.params[0]!, await r.body()));
@@ -27,11 +27,11 @@ export function workRoutes(router: Router): void {
   router.get('/api/tasks/:id/notes', r => r.hub.tasks.notes(r.params[0]!));
   router.post('/api/tasks/:id/notes', async r => r.hub.tasks.addNote(r.params[0]!, await r.body(), r.caller.by), { status: 201 });
   router.patch('/api/tasks/:id/notes/:note', async r => r.hub.tasks.updateNote(r.params[0]!, r.params[1]!, await r.body()));
-  router.delete('/api/tasks/:id/notes/:note', r => { r.hub.tasks.deleteNote(r.params[0]!, r.params[1]!); return ok; });
+  router.delete('/api/tasks/:id/notes/:note', r => { r.hub.tasks.deleteNote(r.params[0]!, r.params[1]!); return ok; }, { scope: 'owner' });
 
   router.get('/api/skills', r => r.hub.skills.list());
-  router.post('/api/skills', async r => r.hub.skills.add(await r.body()), { status: 201 });
-  router.patch('/api/skills/:id', async r => r.hub.skills.update(r.params[0]!, await r.body()));
+  router.post('/api/skills', async r => r.hub.skills.add(await r.body()), { status: 201, scope: 'owner' });
+  router.patch('/api/skills/:id', async r => r.hub.skills.update(r.params[0]!, await r.body()), { scope: 'owner' });
   router.delete('/api/skills/:id', r => { r.hub.skills.delete(r.params[0]!); return ok; }, { scope: 'owner' });
-  router.put('/api/overseer/skills', async r => ({ skills: await r.hub.skills.setOverseerSkills((await r.body()).skills) }));
+  router.put('/api/overseer/skills', async r => ({ skills: await r.hub.skills.setOverseerSkills((await r.body()).skills) }), { scope: 'owner' });
 }

@@ -18,7 +18,7 @@ import { fakeSpawner } from './helpers.ts';
 import { until } from './manager-helpers.ts';
 import { WORKER_TOKEN, signIn, socketPage, startServer } from './manager-server-helpers.ts';
 
-function realWorker(base: string, port: number, saved: { sessions: SessionInfo[] }) {
+function realWorker(base: string, port: number, saved: { sessions: SessionInfo[]; token?: string }) {
   const home = join(base, 'home');
   const root = join(base, 'projects');
   mkdirSync(join(root, 'app'), { recursive: true });
@@ -36,10 +36,12 @@ function realWorker(base: string, port: number, saved: { sessions: SessionInfo[]
   const handle = createHandler({
     home, roots: [root], uploadFolder: join(home, 'Downloads'), sessionTools: false, sessions,
     tools: new SessionToolsFiles(join(base, 'data'), url), clis: () => clis, send, log: () => {}, checkNow: async () => {},
+    // The device's own token, given on its first hello: used from then on.
+    enrolled: token => { saved.token = token; },
   });
   const connect = () => {
     connection = new ManagerConnection({
-      url, token: WORKER_TOKEN, log: () => {}, minBackoffMs: 50, maxBackoffMs: 200,
+      url, token: () => saved.token ?? WORKER_TOKEN, log: () => {}, minBackoffMs: 50, maxBackoffMs: 200,
       hello: async () => ({ type: 'hello', device, sessions: sessions.list(), heads: sessions.heads() }),
       onMessage: handle, snapshot: id => sessions.snapshot(id),
     });
@@ -50,13 +52,16 @@ function realWorker(base: string, port: number, saved: { sessions: SessionInfo[]
 }
 
 test('a session started from the API runs on a real worker, and survives the worker reconnecting and restarting', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-e2e-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-e2e-')));
   const s = await startServer({ askEveryMs: 50 });
-  const saved = { sessions: [] as SessionInfo[] };
+  const saved: { sessions: SessionInfo[]; token?: string } = { sessions: [] };
   let w = realWorker(base, s.port, saved);
   try {
     let conn = w.connect();
     await until(() => s.hub.state().devices[0]?.connected === true);
+    // Enrolled on its first hello: it connects with its own token from now on.
+    await until(() => !!saved.token);
+    assert.match(saved.token!, /^smd_/);
     const started = await s.api('POST', '/api/sessions', { deviceId: 'dev-e2e', provider: 'claude', cwd: join(w.root, 'app') });
     assert.equal(started.status, 201, started.text);
     const id: string = started.json.id;

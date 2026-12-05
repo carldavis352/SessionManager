@@ -20,7 +20,7 @@ export const session = (over: Partial<SessionInfo> = {}): SessionInfo => ({
 });
 
 export function makeHub(options: HubOptions = {}, store = new Store(':memory:')): Hub {
-  return new Hub(store, { checkEveryMs: 0, askEveryMs: 0, broadcastMs: 5, ...options });
+  return new Hub(store, { checkEveryMs: 0, askEveryMs: 0, broadcastMs: 5, passwordDelayMs: 0, ...options });
 }
 
 type Answer = Partial<Omit<WorkerReply, 'type' | 'requestId'>> | undefined;
@@ -28,21 +28,31 @@ type Answer = Partial<Omit<WorkerReply, 'type' | 'requestId'>> | undefined;
 /** A fake worker that answers every request (ok, with what `answer` gives). */
 export function worker(hub: Hub, answer: (m: ManagerMessage) => Answer | SessionInfo = () => undefined) {
   const received: ManagerMessage[] = [];
+  /** Everything, with the resends a hello brings (left out of `received`). */
+  const all: ManagerMessage[] = [];
   const link: WorkerLink = {
     send: m => {
-      received.push(m);
+      all.push(m);
+      if (m.type !== 'resend') received.push(m);
+      // Asked for a fresh screen (after hello, or for a new page): a quiet prompt, as a worker would send.
+      if (m.type === 'resend' && m.snapshot) {
+        queueMicrotask(() => hub.workerMessage(link, { type: 'snapshot', sessionId: m.sessionId, data: '' }));
+      }
       if (!('requestId' in m)) return;
       queueMicrotask(() => {
         const a = answer(m);
         const reply = a && 'deviceId' in a && 'provider' in a ? { session: a as SessionInfo } : (a as Answer) ?? {};
         hub.workerMessage(link, { type: 'reply', requestId: m.requestId, ok: true, ...reply } as WorkerReply);
+        // A CLI started or resumed draws its screen at once.
+        const started = (reply as { session?: SessionInfo }).session;
+        if (started && ['start', 'resume', 'takeover'].includes(m.type)) hub.workerMessage(link, { type: 'snapshot', sessionId: started.id, data: '' });
       });
     },
     close: () => {},
   };
   const hello = (d: DeviceInfo = device(), sessions: SessionInfo[] = [], heads?: Record<string, { messages: number; output: number }>) =>
     hub.workerMessage(link, { type: 'hello', device: d, sessions, ...(heads ? { heads } : {}) });
-  return { link, received, hello, of: <T extends ManagerMessage['type']>(type: T) => received.filter(m => m.type === type) as Extract<ManagerMessage, { type: T }>[] };
+  return { link, received, hello, of: <T extends ManagerMessage['type']>(type: T) => all.filter(m => m.type === type) as Extract<ManagerMessage, { type: T }>[] };
 }
 
 /** A page that records what it is sent; `buffered` stands in for its socket's backlog. */

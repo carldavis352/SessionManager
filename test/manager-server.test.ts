@@ -32,7 +32,7 @@ test('signing in gives this browser a sign-in of its own, in a strict cookie, th
     assert.equal(res.status, 303);
     assert.equal(res.headers.get('location'), '/sessions/x');
     const set = res.headers.get('set-cookie')!;
-    assert.match(set, /^sm=[\w.-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=31536000$/);
+    assert.match(set, /^sm=[\w.-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=7776000$/);
     const cookie = set.split(';')[0]!;
     const page = await fetch(`${s.base}/`, { headers: { cookie } });
     assert.equal(await page.text(), '<!doctype html><title>app</title>');

@@ -76,6 +76,7 @@ export function sessionRoutes(router: Router): void {
 
   router.post('/api/groups', async r => r.hub.groups.add(await r.body()), { status: 201 });
   router.patch('/api/groups/:id', async r => r.hub.groups.update(r.params[0]!, await r.body()));
-  router.delete('/api/groups/:id', r => { r.hub.groups.delete(r.params[0]!); return { ok: true }; });
-  router.delete('/api/queue/:id', r => { r.hub.prompts.cancel(r.params[0]!); return { ok: true }; });
+  router.delete('/api/groups/:id', r => { r.hub.groups.delete(r.params[0]!); return { ok: true }; }, { scope: 'owner' });
+  // A tool may cancel a tool's prompt; one the owner typed only the owner.
+  router.delete('/api/queue/:id', r => { r.hub.prompts.cancel(r.params[0]!, allowed('owner', r.grant)); return { ok: true }; });
 }

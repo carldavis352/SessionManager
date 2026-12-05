@@ -77,6 +77,8 @@ export class Terminal {
   /** When it last drew (epoch ms). */
   outputAt = 0;
   size = DEFAULT_SIZE;
+  /** Its screen was seen (output or a snapshot) since the session or its worker's link last started. */
+  known = false;
   /** SessionHead as far as the manager has it. */
   head: SessionHead;
 

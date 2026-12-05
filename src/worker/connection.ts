@@ -39,7 +39,8 @@ export function createTailnetLookup(deps: LookupDeps = { dns: dnsLookup, status:
 
 export interface ConnectionOptions {
   url: string;
-  token: string;
+  /** The device's own token once it has one, else the shared enrollment token (read on each connect). */
+  token: string | (() => string);
   /** Builds the hello message; called on every (re)connect. */
   hello: () => Promise<WorkerMessage>;
   onConnected?: () => void;
@@ -120,7 +121,7 @@ export class ManagerConnection {
   private connect(): void {
     if (this.stopped) return;
     const ws = new WebSocket(this.options.url, {
-      headers: { authorization: `Bearer ${this.options.token}` },
+      headers: { authorization: `Bearer ${typeof this.options.token === 'function' ? this.options.token() : this.options.token}` },
       handshakeTimeout: 10_000,
       lookup: this.options.lookup,
       // Compressing every small terminal frame costs more than it saves, and stalls the loop.

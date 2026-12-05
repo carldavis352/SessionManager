@@ -79,4 +79,9 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX artifacts_session ON artifacts (session_id);
   CREATE TABLE account_artifacts (url TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL, updated TEXT);
   `,
+  // 2: each device's own worker token (only its hash), and who changed what through a token.
+  `
+  CREATE TABLE device_tokens (device_id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_used_at TEXT);
+  CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL);
+  `,
 ];

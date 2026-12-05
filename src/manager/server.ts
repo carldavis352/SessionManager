@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { bearer, grantOf, sameOrigin } from './auth/grant.ts';
+import { bearer, grantOf, sameOrigin, secure, signInCookie, signInOf } from './auth/grant.ts';
+import { Hosts } from './auth/hosts.ts';
+import { BROWSER_DAYS } from './auth/tokens.ts';
 import type { Grant } from './auth/tokens.ts';
 import { HubError } from './hub/errors.ts';
 import type { Hub } from './hub/index.ts';
@@ -26,6 +28,8 @@ export interface ServerOptions {
   dashboardToken: string;
   /** The built web app. Default: web/dist in the project. */
   webDir?: string;
+  /** The names this manager answers to (Host); default: this machine's, localhost and loopback. */
+  hosts?: Hosts;
 }
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -39,10 +43,11 @@ const NOT_BUILT = `<!doctype html><html lang="en"><head><meta charset="utf-8"><t
 function callerOf(hub: Hub, grant: Grant, req: IncomingMessage): Caller {
   if (grant.kind === 'browser') return OWNER;
   if (grant.kind === 'session') return hub.tools.caller(grant);
-  // The session whose tools ask, as its worker told it (only a session that exists).
+  // An AI app is who its token says, and is not credited to any session.
+  if (grant.kind === 'ai') return { by: grant.name };
+  // The dashboard token in the overseer's tools: the session they run in, as its worker told it (one that exists).
   const said = String(req.headers['x-sm-session'] ?? '');
   const from = hub.ctx.sessions.has(said) ? { from: said } : {};
-  if (grant.kind === 'ai') return { by: grant.name, ...from };
   const client = String(req.headers['x-sm-client'] ?? '').replace(/[^\w .@-]/g, '').trim().slice(0, 40);
   return { by: client || BY_DASHBOARD, ...from };
 }
@@ -54,6 +59,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);
   const files = new StaticFiles(options.webDir ?? join(projectRoot, 'web', 'dist'));
+  const hosts = options.hosts ?? new Hosts();
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const grant = grantOf(req, options.dashboardToken, hub.tokens);
@@ -74,6 +80,9 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   async function page(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const grant = grantOf(req, options.dashboardToken, hub.tokens);
     if (!grant) return sendLoginPage(res, 200, loginPage('', pageToReturnTo(url.pathname + url.search), hub.password.isSet()));
+    // A browser in use stays signed in: its sign-in runs 90 days from its last use (checked daily).
+    const kept = signInOf(req);
+    if (grant.kind === 'browser' && kept && hub.tokens.slide(grant.id)) res.setHeader('set-cookie', signInCookie(kept, BROWSER_DAYS * 86_400, secure(req)));
     if (!(await files.serve(req, res, '/index.html', 'no-cache'))) {
       res.writeHead(200, { ...SECURITY_HEADERS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(NOT_BUILT);
@@ -82,7 +91,9 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
 
   const server = createServer(async (req, res) => {
     let url: URL;
-    try { url = new URL(req.url ?? '/', 'http://x'); } catch { return void json(req, res, 400, { error: 'Bad address' }); }
+    try { url = new URL(req.url ?? '/', 'http://x'); } catch { return void json(req, res, 400, { error: 'Bad address' }).catch(() => res.destroy()); }
+    // A name this manager does not answer to (DNS rebinding): refused before anything else.
+    if (!hosts.allows(req.headers.host)) return void json(req, res, 421, { error: 'Not a name this manager answers to' }).catch(() => res.destroy());
     const path = url.pathname;
     try {
       if (path === '/login' && req.method === 'POST') return await login(hub, options.dashboardToken, req, res);
@@ -97,14 +108,19 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
     } catch (e) {
       const status = e instanceof HubError ? e.status : 500;
       if (status === 500) console.error(e);
-      if (!res.headersSent) await json(req, res, status, { error: status === 500 ? 'Something went wrong in the manager' : (e as Error).message });
-      else res.end();
+      try {
+        if (!res.headersSent) await json(req, res, status, { error: status === 500 ? 'Something went wrong in the manager' : (e as Error).message });
+        else res.end();
+      } catch {
+        res.destroy();
+      }
     }
   });
   server.headersTimeout = 20_000;
   server.requestTimeout = 10 * 60_000;
 
-  const sockets = attachSockets(server, hub, options);
+  server.on('clientError', (_e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
+  const sockets = attachSockets(server, hub, options, hosts);
   return {
     server,
     // Sockets first (the server waits for them); an answer still being worked out does not hold it up for long.

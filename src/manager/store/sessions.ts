@@ -83,6 +83,11 @@ export class SessionStore {
       p.id, p.sessionId, p.text, p.queuedAt, p.waitsFor ?? null, p.from ?? null);
   }
 
+  /** A queued prompt is held now, until what it names is past. */
+  setWaitsFor(id: string, waitsFor: string): void {
+    this.db.run('UPDATE queue SET waits_for = ? WHERE id = ?', waitsFor, id);
+  }
+
   dequeue(id: string): boolean {
     return this.db.run('DELETE FROM queue WHERE id = ?', id).changes > 0;
   }

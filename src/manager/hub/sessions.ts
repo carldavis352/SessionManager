@@ -3,6 +3,7 @@ import type { SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
 import { isProviderName, isTerminal } from '../../shared/protocol/index.ts';
 import { normPath } from '../../shared/transcripts/paths.ts';
 import { forkPrompt } from '../text/handoff.ts';
+import { promptText, toolPromptProblem } from '../text/prompttext.ts';
 import { skillsWithout, withSkills } from '../text/skilltext.ts';
 import { KEEP_GOING_INSTRUCTION, taskBrief, withContext } from '../text/taskreports.ts';
 import type { ContextNote } from '../text/taskreports.ts';
@@ -86,6 +87,13 @@ export class Sessions {
     if (options.review && !tasks.length) throw new HubError('A review is of a task: say which.');
     const keepGoingAsked = flag(options.keepGoing, 'keepGoing');
     if (request.prompt !== undefined && typeof request.prompt !== 'string') throw new HubError('Prompt must be text');
+    // A first prompt is text only, and a tool's follows the rules for a tool's prompts (no shell command, no memory, few commands).
+    if (request.prompt !== undefined) {
+      const clean = promptText(request.prompt);
+      const problem = clean.trim() && !caller.owner ? toolPromptProblem(clean) : undefined;
+      if (problem) throw new HubError(problem, 403);
+      request = { ...request, prompt: clean.trim() ? clean : undefined };
+    }
     const keepGoing = !options.review && (keepGoingAsked ?? tasks.some(t => t.keepGoing));
     const overseer = !!this.ctx.overseer && deviceId === this.ctx.overseer.deviceId && !isTerminal(request.provider)
       && typeof request.cwd === 'string' && normPath(request.cwd) === normPath(this.ctx.overseer.folder);

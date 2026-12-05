@@ -44,6 +44,8 @@ interface Route {
 /** A path parameter: an id, a name or a number, never a slash. */
 const PARAM = '([\\w.~-]{1,200})';
 
+const method = (req: IncomingMessage) => req.method ?? 'GET';
+
 export const SCOPE_REFUSED = 'This token cannot do that: it is for the owner, signed in on the dashboard.';
 
 export function allowed(scope: Scope, grant: Grant): boolean {
@@ -74,7 +76,12 @@ export class Router {
       const m = route.pattern.exec(path);
       if (!m) continue;
       pathMatched = true;
-      if (route.method === method) return { route, params: m.slice(1).map(p => decodeURIComponent(p)) };
+      if (route.method !== method) continue;
+      try {
+        return { route, params: m.slice(1).map(p => decodeURIComponent(p)) };
+      } catch {
+        throw new HubError('Bad address');
+      }
     }
     throw new HubError(pathMatched ? 'Method not allowed' : 'Not found', pathMatched ? 405 : 404);
   }
@@ -89,6 +96,8 @@ export class Router {
       body: limit => (body ??= readJson(req, limit ?? route.limit ?? BODY_LIMIT)),
       query: name => url.searchParams.get(name) ?? undefined,
     };
+    // What an AI app or a session's tools change is written down with who did it.
+    if (method(req) !== 'GET' && (grant.kind === 'ai' || grant.kind === 'session')) hub.ctx.store.audit.note(caller.by, method(req), url.pathname);
     const value = await route.handler(r);
     return { status: route.status, value };
   }

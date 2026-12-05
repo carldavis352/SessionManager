@@ -11,6 +11,7 @@ import { onAgyTrouble } from './cli/agy.ts';
 import { detectClis } from './cli/detect.ts';
 import { ManagerConnection, createTailnetLookup } from './connection.ts';
 import { deviceInfoBuilder } from './device.ts';
+import { DeviceToken } from './devicetoken.ts';
 import { ExternalSessions } from './discovery/index.ts';
 import { uploadsFolder } from './files/uploads.ts';
 import { createHandler } from './handlers.ts';
@@ -117,15 +118,20 @@ function checkHealth(): Promise<void> {
   return checking;
 }
 
+// This computer's own token for the manager, once it has one; the shared token from worker.json until then.
+const deviceToken = new DeviceToken(data);
+await deviceToken.load();
+
 const handle = createHandler({
   home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools, reported,
   clis: () => clis, send, log,
   checkNow: () => refreshAgy(true).then(() => checkHealth()),
+  enrolled: token => void deviceToken.save(token).then(() => log('Enrolled with the manager: this computer has its own token now.'), e => log(`The device token could not be kept: ${(e as Error).message}`)),
 });
 
 connection = new ManagerConnection({
   url: config.managerUrl,
-  token: config.token,
+  token: () => deviceToken.current ?? config.token,
   lookup: createTailnetLookup(),
   hello: async () => {
     lastDevice = await deviceInfo();
