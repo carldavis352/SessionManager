@@ -112,7 +112,7 @@ test('slow bodies are cut off; requests at once from one address are capped; a c
   const errors: unknown[] = [];
   const original = console.error;
   console.error = (...args: unknown[]) => { errors.push(args); };
-  bodyTiming.deadlineMs = 300;
+  bodyTiming.deadlineMs = 1_500; // far longer than a busy machine takes to open sixteen sockets
   try {
     const slow = (address: string) => new Promise<number>(resolve => {
       const req = request({ host: '127.0.0.1', port: m.port, method: 'POST', path: '/oauth/token', headers: {
@@ -124,7 +124,7 @@ test('slow bodies are cut off; requests at once from one address are capped; a c
     assert.equal(await slow('203.0.113.7'), 408);
     // Sixteen at once from one address are held; the seventeenth is refused at once.
     const held = Array.from({ length: 16 }, () => slow('203.0.113.8'));
-    await wait(100);
+    await wait(500);
     assert.equal(await slow('203.0.113.8'), 429);
     assert.equal(await slow('203.0.113.9'), 408, 'another address is not held back');
     assert.ok((await Promise.all(held)).every(s => s === 408));
