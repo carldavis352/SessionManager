@@ -10,6 +10,7 @@ import { foldTopbar } from '../web/src/logic/fold.ts';
 import type { ListNode } from '../web/src/lib/keyed.ts';
 import { arrange } from '../web/src/lib/keyed.ts';
 import { foldSummary, messageParts, placeSteps } from '../web/src/logic/chatparts.ts';
+import { tmuxNotOpen } from '../web/src/logic/sessions.ts';
 import { nextStatusChange, statusOf } from '../web/src/logic/sessions.ts';
 
 const session = (id: string, more: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -151,4 +152,14 @@ test('a session is Working while its output is recent, then Idle at a time the p
   assert.deepEqual(statusOf(busy, false, now), ['offline', 'Device offline']);
   assert.equal(nextStatusChange([busy, session('b')], now), Date.parse('2026-01-01T00:10:06Z'));
   assert.equal(nextStatusChange([busy], now + 7_000), undefined);
+});
+
+test('a device\'s tmux sessions are listed under it until they are open in the app there', () => {
+  const list = [{ name: 'build', windows: 2, attached: false }, { name: 'logs', windows: 1, attached: true }];
+  const sessions = [
+    { deviceId: 'pi-kitchen', provider: 'tmux' as const, providerSessionId: 'logs' },
+    { deviceId: 'laptop', provider: 'tmux' as const, providerSessionId: 'build' },
+    { deviceId: 'pi-kitchen', provider: 'claude' as const, providerSessionId: 'build' },
+  ];
+  assert.deepEqual(tmuxNotOpen(list, sessions, 'pi-kitchen').map(t => t.name), ['build']);
 });

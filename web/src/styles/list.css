@@ -46,3 +46,7 @@
 @media (hover: hover) {
   .session-row:hover .row-tools, .session-row:focus-within .row-tools { display: flex; }
 }
+/* A tmux session on the device, not open here: a click opens it; End is always there. */
+.tmux-item { cursor: pointer; }
+.tmux-item .pill { color: var(--muted); }
+.tmux-row .tmux-tools { display: flex; background: none; }

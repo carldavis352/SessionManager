@@ -17,6 +17,7 @@ import { groupHooks, openGroupEditor } from '../dialogs/groups.ts';
 import { openNewSession } from '../dialogs/newsession.ts';
 import type { RowContext } from './sessionrow.ts';
 import { SessionRow } from './sessionrow.ts';
+import { initTmuxList, tmuxRows, waitingTmux, watchTmux } from './tmuxlist.ts';
 
 const folded = storedSet('folded');
 const stored = load('list-by');
@@ -38,6 +39,9 @@ interface SectionView {
   body: HTMLElement;
   inner: HTMLElement;
   rows: HTMLUListElement;
+  /** A device's tmux sessions not open in the app. */
+  tmux: HTMLUListElement;
+  tmuxKey: string;
   empty: HTMLLIElement;
   section: Section;
 }
@@ -60,7 +64,7 @@ function makeSection(section: Section): SectionView {
   const head = h('div', { className: 'device-head', tabIndex: 0, attrs: { role: 'button' } }, fold, dot, name, count, sub, tool);
   const view: SectionView = {
     el: h('section'), head, fold, dot, name, count, sub, tool, body: h('div', { className: 'group-body' }),
-    inner: h('div', { className: 'group-inner' }), rows: h('ul', { className: 'sessions' }),
+    inner: h('div', { className: 'group-inner' }), rows: h('ul', { className: 'sessions' }), tmux: h('ul', { className: 'sessions tmux-list' }), tmuxKey: '',
     empty: h('li', { className: 'no-sessions' }), section,
   };
   head.addEventListener('click', () => toggleFold(view.section.key));
@@ -75,7 +79,7 @@ function makeSection(section: Section): SectionView {
     if (s.device && terminal) openNewSession(s.device.id, terminal.provider);
   });
   tool.addEventListener('keydown', event => event.stopPropagation());
-  view.body.append(view.inner, view.rows);
+  view.body.append(view.inner, view.rows, view.tmux);
   view.el.append(head, view.body);
   return view;
 }
@@ -111,12 +115,18 @@ function updateSection(view: SectionView, s: Section, ctx: RowContext): void {
     if (s.empty) view.rows.append(h('p', { className: 'list-note', textContent: s.empty }));
     return;
   }
+  const tmux = s.kind === 'device' && device ? waitingTmux(device, app.state.sessions) : [];
+  const tmuxKey = JSON.stringify([device?.name, tmux]);
+  if (tmuxKey !== view.tmuxKey) {
+    view.tmuxKey = tmuxKey;
+    view.tmux.replaceChildren(...(device ? tmuxRows(device, tmux) : []));
+  }
   const items: Node[] = [];
   for (const r of s.rows) {
     const row = rowsMade.get(r.key);
     if (row) items.push(row.li);
   }
-  if (!items.length && s.empty && !(s.inner?.length)) {
+  if (!items.length && s.empty && !(s.inner?.length) && !tmux.length) {
     setText(view.empty, s.empty);
     items.push(view.empty);
   }
@@ -132,6 +142,7 @@ const flatten = (list: readonly Section[]): Section[] => list.flatMap(s => [s, .
 
 export function renderList(): void {
   const now = Date.now();
+  watchTmux();
   for (const by of ['devices', 'groups', 'recent'] as const) $(`by-${by}`).setAttribute('aria-selected', String(listBy === by));
   $('sidebar').dataset.listBy = listBy;
   show($('sort-label'), listBy !== 'recent');
@@ -164,6 +175,7 @@ function arrangeBy(by: ListBy): void {
 
 export function initSidebar(seenRecord: () => SeenRecord): void {
   seen = seenRecord;
+  initTmuxList(renderList);
   $('by-devices').addEventListener('click', () => arrangeBy('devices'));
   $('by-groups').addEventListener('click', () => arrangeBy('groups'));
   $('by-recent').addEventListener('click', () => arrangeBy('recent'));

@@ -1,6 +1,6 @@
 // Small dialogs about the session open: its name, taking over one started outside the app, ending
 // a terminal for good, and its text in a box to copy from.
-import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
+import type { DeviceView, SessionInfo, TmuxSession } from '../../../src/shared/protocol/index.ts';
 import { h } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
 import { folderName, isTerminal, sessionName } from '../logic/sessions.ts';
@@ -72,19 +72,36 @@ export function openTakeover(s: SessionInfo): void {
 
 // ---- End a terminal ----
 
-let ending = '';
+/** A terminal open in the app, or a tmux session on a device (from the list under it). */
+let ending: { sessionId: string } | { deviceId: string; name: string; done: () => void } = { sessionId: '' };
 const endParts = lazy(() => {
   const what = h('p');
   const dialog = makeDialog({
     id: 'end-dialog', title: 'End this terminal?', submit: 'End it',
-    onSubmit: async () => { await api('POST', path`/api/sessions/${ending}/end`, {}); },
+    onSubmit: async () => {
+      const e = ending;
+      if ('sessionId' in e) await api('POST', path`/api/sessions/${e.sessionId}/end`, {});
+      else {
+        await api('DELETE', path`/api/devices/${e.deviceId}/terminals/${e.name}`);
+        e.done();
+      }
+    },
   }, what);
   return { dialog, what };
 });
 
+/** Ends a tmux session on a device that is not open in the app, asked first. */
+export function openEndTmux(device: DeviceView, t: TmuxSession, done: () => void): void {
+  const p = endParts();
+  ending = { deviceId: device.id, name: t.name, done };
+  p.what.textContent = `The tmux session "${t.name}" on ${device.name} is closed there, and whatever is running in it stops.` +
+    (t.attached ? ' Someone has it open on the device right now.' : '');
+  p.dialog.open();
+}
+
 export function openEnd(s: SessionInfo): void {
   const p = endParts();
-  ending = s.id;
+  ending = { sessionId: s.id };
   const where = deviceOf(s)?.name ?? 'its device';
   p.what.textContent = s.provider === 'tmux'
     ? `The tmux session "${s.providerSessionId}" on ${where} is closed there, whatever is running in it stops, and it is taken off this page. To keep it running and only close it here, use Stop instead.`
