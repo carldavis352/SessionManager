@@ -9,7 +9,7 @@ import { tailscaleStatus } from '../shared/tailscale.ts';
 import { listAccountArtifacts, ptySpawner } from './ai/accountartifacts.ts';
 import { createAssistant, findClaudeCli } from './ai/assistant.ts';
 import { assistantSettings } from './ai/settings.ts';
-import { Hosts, tailnetAddresses } from './auth/hosts.ts';
+import { Hosts, tailnetAddresses, trustProxy } from './auth/hosts.ts';
 import { ConfigError, initManagerConfig, loadManagerConfig, managerConfigPath } from './config.ts';
 import { Hub } from './hub/index.ts';
 import { listenWithRetry } from './listen.ts';
@@ -65,6 +65,7 @@ if (claude) {
 }
 
 // The names it answers to: its own, localhost, what manager.json lists, and its tailnet name and addresses.
+trustProxy(config.trustProxy);
 const hosts = new Hosts([...(config.publicNames ?? []), config.host]);
 const { server, close } = createManagerServer(hub, { ...config, hosts });
 listenWithRetry(server, config.port, config.host).then(

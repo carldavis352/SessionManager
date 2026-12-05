@@ -1,14 +1,32 @@
 #!/usr/bin/env node
-// The `session-manager` command. For now: giving AI apps the session tools (`mcp install`,
-// `mcp doctor`) and setting up the overseer's folder (`overseer setup`). See docs/mcp.md.
+// The `session-manager` command: setting up the manager (`manager init`, `manager pair`), joining a
+// computer with a pairing code (`worker join`), running either as a service (`service …`), checking
+// a computer (`doctor`), and giving AI apps the session tools (`mcp …`, `overseer setup`).
+// See docs/install/ and docs/mcp.md.
 import { parseArgs, UsageError } from './args.ts';
+import { systemDoctor, updateHint } from './checkup.ts';
 import type { CliContext } from './context.ts';
 import { defaultContext } from './context.ts';
 import { doctor } from './doctor.ts';
 import { INSTALL_USAGE, install } from './install.ts';
+import { JOIN_USAGE, workerJoin } from './join.ts';
+import { MANAGER_USAGE, managerInit, managerPair } from './manager.ts';
 import { OVERSEER_USAGE, overseerSetup } from './overseer.ts';
+import { SERVICE_SWITCHES, SERVICE_USAGE, SERVICE_VALUED, isAction, service } from './service/index.ts';
 
 export const USAGE = `Usage: session-manager <command>
+
+${MANAGER_USAGE}
+
+${JOIN_USAGE}
+
+${SERVICE_USAGE}
+
+session-manager doctor [--data-dir <folder>]
+  checks Node, the settings, the manager answering, Tailscale, the AI CLIs and the service
+
+session-manager update
+  says how to bring this copy up to date
 
 ${INSTALL_USAGE}
 
@@ -17,7 +35,7 @@ session-manager mcp doctor [--url <address>] [--token-stdin | --token <token>] [
 
 ${OVERSEER_USAGE}
 
-Docs: docs/mcp.md`;
+Docs: docs/install/ and docs/mcp.md`;
 
 /** Runs one command; the exit code. Errors are said in a line, never with a stack. */
 export async function main(argv: string[], ctx: CliContext): Promise<number> {
@@ -27,6 +45,17 @@ export async function main(argv: string[], ctx: CliContext): Promise<number> {
       ctx.out(USAGE);
       return group ? 0 : 2;
     }
+    if (group === 'manager' && action === 'init') {
+      return await managerInit(parseArgs(rest, ['port', 'host', 'public-names', 'data-dir', 'https-port'], ['yes', 'force', 'dry-run']), ctx);
+    }
+    if (group === 'manager' && action === 'pair') return await managerPair(parseArgs(rest, ['name', 'ttl', 'url', 'data-dir', 'device'], []), ctx);
+    if (group === 'worker' && action === 'join') {
+      const args = parseArgs(rest, ['roots', 'name', 'data-dir', 'code-file'], ['service', 'no-service', 'allow-insecure', 'dry-run', 'code-stdin']);
+      return await workerJoin(args, ctx, (role, dataFlag) => service('install', parseArgs(['--role', role, ...dataFlag], SERVICE_VALUED, SERVICE_SWITCHES), ctx));
+    }
+    if (group === 'service' && isAction(action)) return await service(action, parseArgs(rest, SERVICE_VALUED, SERVICE_SWITCHES), ctx);
+    if (group === 'doctor') return await systemDoctor(parseArgs(action === undefined ? [] : [action, ...rest], ['data-dir'], []), ctx);
+    if (group === 'update') return await updateHint(parseArgs(action === undefined ? [] : [action, ...rest], ['data-dir'], []), ctx);
     if (group === 'mcp' && action === 'install') {
       return await install(parseArgs(rest, ['url', 'token', 'name', 'scope'], ['token-stdin', 'dry-run', 'remove', 'keep-token', 'allow-insecure']), ctx);
     }

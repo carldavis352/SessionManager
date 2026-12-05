@@ -18,6 +18,12 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
   const restricted: string[] = [];
   const programs: Record<string, string> = {};
   const input = { stdin: '' };
+  /** Answers to questions, in order; none left: no one is there to answer. */
+  const answers: string[] = [];
+  const asked: string[] = [];
+  const captured: [string, string[]][] = [];
+  /** What a captured program prints, by its name. */
+  const outputs: Record<string, { code: number; output: string }> = {};
   const ctx: CliContext = {
     env: {
       SM_DATA_DIR: join(home, '.session-manager'),
@@ -32,11 +38,17 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
     restrict: async folder => { restricted.push(folder); },
     node: process.execPath,
     tools: MAIN,
+    ask: async question => { asked.push(question); return answers.shift(); },
+    capture: async (file, args) => { captured.push([file, args]); return outputs[file] ?? { code: 1, output: '' }; },
+    appDir: platform === 'win32' ? 'C:\\Program Files\\Session Manager\\app' : '/opt/session-manager/app',
+    user: 'alex',
+    ...(platform === 'win32' ? {} : { uid: 1000 }),
+    homeOf: async user => `/home/${user}`,
     ...over,
   };
   const run = (...argv: string[]) => main(argv, ctx);
   return {
-    base, home, cwd, ctx, lines, ran, restricted, programs, input, run,
+    base, home, cwd, ctx, lines, ran, restricted, programs, input, run, answers, asked, captured, outputs,
     said: () => lines.join('\n'),
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };

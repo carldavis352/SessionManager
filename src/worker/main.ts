@@ -32,9 +32,14 @@ import { WorkerStateFile } from './state.ts';
 
 const log = (line: string) => console.log(line);
 
+// This computer's own token for the manager, once it has one (from `session-manager worker join` or
+// the owner's approval); the shared token from worker.json until then.
+const deviceToken = new DeviceToken(dataDir());
+await deviceToken.load();
+
 let config: Awaited<ReturnType<typeof loadWorkerConfig>>;
 try {
-  config = await loadWorkerConfig();
+  config = await loadWorkerConfig(undefined, undefined, { paired: !!deviceToken.current });
 } catch (e) {
   // ConfigError says which setting is wrong, never what the file holds.
   console.error(e instanceof ConfigError ? e.message : `The worker could not start: ${(e as Error).message}`);
@@ -136,10 +141,6 @@ function checkHealth(): Promise<void> {
   return checking;
 }
 
-// This computer's own token for the manager, once it has one; the shared token from worker.json until then.
-const deviceToken = new DeviceToken(data);
-await deviceToken.load();
-
 const handle = createHandler({
   home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools, reported, repos,
   clis: () => clis, send, log,
@@ -154,9 +155,14 @@ const handle = createHandler({
 connection = new ManagerConnection({
   url: config.managerUrl,
   token: () => deviceToken.current ?? config.token,
-  // Its own token refused (taken back, or the manager lost it): connect with the shared token and wait for approval.
+  // Its own token refused (taken back, or the manager lost it): connect with the shared token and wait
+  // for approval. With no shared token (it joined with a code), it keeps its token and waits for a new code.
   onRejected: () => {
     if (!deviceToken.current) return false;
+    if (!config.token) {
+      log('The manager no longer knows the token of this computer. Make a pairing code under Access and run: session-manager worker join <manager> <code>');
+      return false;
+    }
     log('The manager no longer knows the token of this computer: connecting again, to be approved under Access.');
     void deviceToken.clear();
     return true;

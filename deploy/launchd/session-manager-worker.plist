@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The worker as a LaunchAgent (macOS). The command `session-manager service install` writes this
+     for you, with your paths; by hand, change the paths, then:
+       cp session-manager-worker.plist ~/Library/LaunchAgents/
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/session-manager-worker.plist
+     Log: ~/.session-manager/worker.log -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>session-manager-worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/alex/.session-manager/app/src/worker/main.ts</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/alex/.session-manager/app</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>NODE_NO_WARNINGS</key><string>1</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/Users/alex/.local/bin:/Users/alex/.npm-global/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>StandardOutPath</key><string>/Users/alex/.session-manager/worker.log</string>
+  <key>StandardErrorPath</key><string>/Users/alex/.session-manager/worker.log</string>
+</dict>
+</plist>

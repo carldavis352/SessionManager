@@ -12,6 +12,8 @@ import { ago, sessionName } from '../logic/sessions.ts';
 import { app, onChange, sessionById } from '../app/state.ts';
 import { pendingRow } from '../ui/pending.ts';
 import { field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
+import type { PairingPart } from './pairing.ts';
+import { pairingPart } from './pairing.ts';
 
 type AccessData = AccessAnswer;
 
@@ -45,6 +47,7 @@ const parts = lazy(() => {
   const changes = h('ul', { className: 'ac-changes' });
   const changesBox = h('details', { className: 'ac-recent' }, h('summary', { textContent: 'Recent changes by AI apps and session tools' }), changes);
   const signOut = h('button', { type: 'button', textContent: 'Sign out here', hidden: true });
+  const pairing = pairingPart(message => dialog.error(message));
 
   const dialog = makeDialog({ id: 'access-dialog', title: 'Access' },
     h('section', { className: 'ac-part' },
@@ -63,8 +66,8 @@ const parts = lazy(() => {
     h('section', { className: 'ac-part' }, h('h3', { textContent: 'Browsers signed in' }), browsers),
     h('section', { className: 'ac-part' },
       h('h3', { textContent: 'Computers' }),
-      hint('Each computer\'s app connects with a token of its own, made when it first joined. Taking one back cuts that computer off at once: it must enroll again (join with the enrollment token) to connect.'),
-      computers),
+      hint('Each computer\'s app connects with a token of its own, made when it joined. Add one with a pairing code, good once for 15 minutes. Taking a token back cuts that computer off at once: it has to join again.'),
+      pairing.element, computers),
     h('section', { className: 'ac-part' }, changesBox));
   dialog.extra.append(signOut);
 
@@ -107,8 +110,9 @@ const parts = lazy(() => {
   }
   // The token goes when the dialog closes.
   dialog.dialog.addEventListener('close', forget);
+  dialog.dialog.addEventListener('close', pairing.forget);
 
-  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut };
+  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut, pairing };
 });
 
 /** Drops the token just made: from memory and from the page. */
@@ -160,13 +164,16 @@ function tokenRow(t: AccessToken, now: number): HTMLLIElement {
     })));
 }
 
-function computerRow(c: AccessData['computers'][number], now: number): HTMLLIElement {
+function computerRow(c: AccessData['computers'][number], now: number, repair: PairingPart['repair']): HTMLLIElement {
+  const again = h('button', { type: 'button', className: 'subtle', textContent: 'Re-pair', title: 'A pairing code for this computer only, for when its token was lost or taken back' });
+  again.addEventListener('click', () => void repair(c.deviceId, c.name));
   const used = c.lastUsedAt ? `last connected ${ago(c.lastUsedAt, now)}` : 'not connected since';
   return h('li', { className: 'ac-row' },
     h('div', { className: 'ac-what' },
       h('span', { className: 'ac-name', textContent: c.name }),
       h('span', { className: 'hint', textContent: `Joined ${ago(c.createdAt, now)}, ${used}` })),
-    sureButton('Take back', 'Take it back? It must enroll again', () => act(async () => {
+    again,
+    sureButton('Take back', 'Take it back? It has to join again', () => act(async () => {
       await api('DELETE', path`/api/access/computers/${c.deviceId}`);
       await load();
     })));
@@ -239,7 +246,7 @@ function render(): void {
   p.ais.replaceChildren(...(ais.length ? ais.map(t => tokenRow(t, now)) : [none('None yet.')]));
   p.sessions.replaceChildren(...(sessions.length ? sessions.map(t => tokenRow(t, now)) : [none('None.')]));
   p.browsers.replaceChildren(...(browsers.length ? browsers.map(t => tokenRow(t, now)) : [none('None.')]));
-  p.computers.replaceChildren(...(data.computers.length ? data.computers.map(c => computerRow(c, now)) : [none('None has joined yet.')]));
+  p.computers.replaceChildren(...(data.computers.length ? data.computers.map(c => computerRow(c, now, p.pairing.repair)) : [none('None has joined yet.')]));
   const changes = data.changes.slice(0, CHANGES_SHOWN);
   p.changes.replaceChildren(...(changes.length ? changes.map(c => h('li', {},
     h('span', { className: 'ac-when', textContent: ago(c.at, now), title: new Date(c.at).toLocaleString() }), ' ',

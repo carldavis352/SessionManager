@@ -3,7 +3,9 @@
 // home folder, a fake manager); nothing here touches the real settings of the computer it runs on
 // unless the command is run for real.
 import { spawn } from 'node:child_process';
-import { hostname as osHostname, homedir } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { hostname as osHostname, homedir, userInfo } from 'node:os';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { childEnv, findExecutable, resolveLaunch } from '../shared/executables.ts';
 import { restrictToUser } from '../worker/sessiontools.ts';
@@ -28,9 +30,21 @@ export interface CliContext {
   /** Node, by its full path (Claude Desktop does not search PATH), and the session tools' script. */
   node: string;
   tools: string;
+  /** Asks a question at the terminal; undefined when no one is there to answer (not a terminal). */
+  ask(question: string): Promise<string | undefined>;
+  /** Runs a program and collects what it prints (status checks), never asking anything. */
+  capture(file: string, args: string[]): Promise<{ code: number; output: string }>;
+  /** Where this copy of Session Manager is (the folder with package.json). */
+  appDir: string;
+  /** This account: its name, and on POSIX its user id (0: root). */
+  user: string;
+  uid?: number;
+  /** Another account's home folder (Linux: from /etc/passwd), for a service that runs as that account. */
+  homeOf(user: string): Promise<string | undefined>;
 }
 
 export const TOOLS_SCRIPT = fileURLToPath(new URL('../mcp/main.ts', import.meta.url));
+export const APP_DIR = fileURLToPath(new URL('../../', import.meta.url)).replace(/[\\/]+$/, '');
 export const OVERSEER_TEMPLATES = fileURLToPath(new URL('../../deploy/overseer/', import.meta.url));
 
 async function readStdin(): Promise<string> {
@@ -50,6 +64,37 @@ async function run(file: string, args: string[]): Promise<number> {
   });
 }
 
+async function ask(question: string): Promise<string | undefined> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return undefined;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+async function capture(file: string, args: string[]): Promise<{ code: number; output: string }> {
+  const launch = await resolveLaunch(file);
+  if (launch.viaCmd) return { code: 1, output: `${file} is a batch file that cannot be started safely` };
+  return new Promise(resolve => {
+    const child = spawn(launch.command, [...launch.args, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: childEnv(), windowsHide: true });
+    let output = '';
+    const take = (d: Buffer) => { if (output.length < 64 * 1024) output += String(d); };
+    child.stdout.on('data', take);
+    child.stderr.on('data', take);
+    const timer = setTimeout(() => child.kill(), 20_000);
+    child.once('error', e => { clearTimeout(timer); resolve({ code: 127, output: e.message }); });
+    child.once('close', code => { clearTimeout(timer); resolve({ code: code ?? 1, output }); });
+  });
+}
+
+/** A home folder from /etc/passwd. */
+async function homeOf(user: string): Promise<string | undefined> {
+  const passwd = await readFile('/etc/passwd', 'utf8').catch(() => '');
+  return passwd.split('\n').map(l => l.split(':')).find(f => f[0] === user)?.[5] || undefined;
+}
+
 export function defaultContext(): CliContext {
   return {
     env: process.env,
@@ -65,5 +110,11 @@ export function defaultContext(): CliContext {
     restrict: folder => (process.platform === 'win32' ? restrictToUser(folder) : Promise.resolve()),
     node: process.execPath,
     tools: TOOLS_SCRIPT,
+    ask,
+    capture,
+    appDir: APP_DIR,
+    user: userInfo().username,
+    ...(typeof process.getuid === 'function' ? { uid: process.getuid() } : {}),
+    homeOf,
   };
 }

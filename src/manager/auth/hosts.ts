@@ -18,10 +18,19 @@ export function fromLoopback(req: IncomingMessage): boolean {
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
-/** Who is asking: the socket's address, or the client a proxy on this machine names in X-Forwarded-For. */
-export function clientAddress(req: IncomingMessage): string {
+/**
+ * Whether X-Forwarded-For from a proxy on this machine is believed (manager.json "trustProxy"). Off by
+ * default: `tailscale serve --tcp` passes connections on without it, so any client could set it.
+ */
+let proxyTrusted = false;
+export function trustProxy(on: boolean): void {
+  proxyTrusted = on;
+}
+
+/** Who is asking: the socket's address, or (only when the proxy is trusted) the client it names in X-Forwarded-For. */
+export function clientAddress(req: IncomingMessage, trusted = proxyTrusted): string {
   const peer = req.socket.remoteAddress ?? '';
-  if (!fromLoopback(req)) return peer;
+  if (!trusted || !fromLoopback(req)) return peer;
   const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').map(a => a.trim()).filter(Boolean).at(-1);
   return forwarded?.slice(0, 64) || peer;
 }

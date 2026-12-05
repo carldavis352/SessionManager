@@ -141,7 +141,8 @@ export interface WorkerConfig {
 
 export const workerConfigPath = (env: Env = process.env): string => env.SM_WORKER_CONFIG?.trim() || join(dataDir(env), 'worker.json');
 
-export async function loadWorkerConfig(path = workerConfigPath(), env: Env = process.env): Promise<WorkerConfig> {
+/** `paired`: this computer has a device token of its own (`session-manager worker join`), so it needs no shared token. */
+export async function loadWorkerConfig(path = workerConfigPath(), env: Env = process.env, options: { paired?: boolean } = {}): Promise<WorkerConfig> {
   const s = new Settings(await readConfigFile(path), env);
   const managerUrl = s.string('managerUrl', 'SM_MANAGER_URL') ?? '';
   const token = s.string('token', 'SM_TOKEN') ?? '';
@@ -149,7 +150,7 @@ export async function loadWorkerConfig(path = workerConfigPath(), env: Env = pro
   const relative = roots.filter(r => !isFullPath(r));
   s.require(!!managerUrl, '"managerUrl" is missing (the manager\'s address, like ws://manager.example.ts.net:7400/worker)');
   s.require(!managerUrl || /^wss?:\/\/[^\s/]+/.test(managerUrl), '"managerUrl" must start with ws:// or wss://');
-  s.require(!!token, '"token" is missing (the worker token from the manager)');
+  s.require(!!token || !!options.paired, '"token" is missing (the worker token from the manager), and this computer has not joined with a pairing code: run session-manager worker join <manager> <code>');
   s.require(roots.length > 0, '"roots" is missing (the folders sessions may run in)');
   s.require(!relative.length, `"roots" must be full paths (like ${process.platform === 'win32' ? 'C:\\work' : '/home/alex/work'} or ~/work), not ${relative.map(r => JSON.stringify(r.slice(0, 200))).join(', ')}`);
   const uploadText = s.string('uploadFolder', 'SM_UPLOAD_FOLDER');
@@ -189,6 +190,11 @@ export interface ManagerConfig {
    * tailnet name and addresses, localhost and the address it listens on. Any other is refused.
    */
   publicNames?: string[];
+  /**
+   * Believe X-Forwarded-For from a proxy on this machine (for rate limits and the address shown for a
+   * waiting computer). Only for a proxy that sets it itself; `tailscale serve --tcp` does not.
+   */
+  trustProxy: boolean;
 }
 
 /** The shortest token accepted: a guessable one would let anyone on the tailnet in. */
@@ -220,21 +226,30 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
     ...(o ? { overseer: { deviceId: o.deviceId as string, folder: o.folder as string } } : {}),
     ...(artifactsFolder ? { artifactsFolder } : {}),
     ...(publicNames.length ? { publicNames } : {}),
+    trustProxy: s.bool('trustProxy', 'SM_TRUST_PROXY', false),
   };
-  s.done(path, 'Run `session-manager init` to make a manager.json with fresh tokens.');
+  s.done(path, 'Run `session-manager manager init` to make a manager.json with fresh tokens.');
   return config;
 }
 
-/** Writes manager.json with fresh random tokens. */
-export async function initManagerConfig(path = managerConfigPath(), env: Env = process.env): Promise<ManagerConfig> {
+export interface ManagerInit {
+  host?: string;
+  port?: number;
+  publicNames?: string[];
+}
+
+/** Writes manager.json with fresh random tokens (and the address and names given). */
+export async function initManagerConfig(path = managerConfigPath(), env: Env = process.env, options: ManagerInit = {}): Promise<ManagerConfig> {
   const token = () => randomBytes(24).toString('base64url');
   const config: ManagerConfig = {
-    host: '127.0.0.1',
-    port: DEFAULT_PORT,
+    host: options.host ?? '127.0.0.1',
+    port: options.port ?? DEFAULT_PORT,
     workerToken: token(),
     dashboardToken: token(),
     dbPath: join(dataDir(env), 'manager.db'),
     assistant: {},
+    trustProxy: false,
+    ...(options.publicNames?.length ? { publicNames: options.publicNames } : {}),
   };
   await ensurePrivateDir(dataDir(env));
   await writeJsonAtomic(path, config);

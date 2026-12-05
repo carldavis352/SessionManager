@@ -18,6 +18,7 @@ import { SECURITY_HEADERS, json } from './http/respond.ts';
 import { ANSWERED, Router } from './http/router.ts';
 import { accessRoutes } from './http/routes/access.ts';
 import { aiRoutes } from './http/routes/ai.ts';
+import { pairingRoutes } from './http/routes/pairing.ts';
 import { readingRoutes } from './http/routes/reading.ts';
 import { repoRoutes } from './http/routes/repos.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
@@ -62,6 +63,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   sessionRoutes(router);
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);
+  pairingRoutes(router);
   const files = new StaticFiles(options.webDir ?? join(projectRoot, 'web', 'dist'));
   const hosts = options.hosts ?? new Hosts();
 

@@ -1,0 +1,71 @@
+name: Windows installer
+
+# Builds the Windows installer (installer/session-manager.iss) for a version tag or a release, or
+# by hand, and keeps it as a build artifact with its SHA256SUMS and a build provenance attestation
+# (`gh attestation verify <file> --repo <owner>/SessionManager`). The release workflow attaches them
+# to the release. Every action is pinned by its commit; Inno Setup is the official installer of a
+# pinned version, checked by its SHA-256 before it runs.
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  INNO_VERSION: 6.7.3
+  INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
+  INNO_SHA256: 9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - name: Inno Setup (pinned, checked)
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$env:INNO_VERSION.exe"
+          Invoke-WebRequest -Uri $env:INNO_URL -OutFile $setup
+          $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
+          if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup $env:INNO_VERSION does not match its pinned SHA-256 ($hash)" }
+          $dir = Join-Path $env:RUNNER_TEMP 'inno'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup did not install ($($p.ExitCode))" }
+          "ISCC=$(Join-Path $dir 'ISCC.exe')" >> $env:GITHUB_ENV
+      - name: Build the installer
+        run: node scripts/build-installer.ts
+        env:
+          # A tag or release names the version; a run by hand uses package.json's.
+          SM_VERSION: ${{ github.event_name != 'workflow_dispatch' && (github.event.release.tag_name || github.ref_name) || '' }}
+      - name: SHA256SUMS
+        shell: pwsh
+        working-directory: installer/output
+        run: |
+          Get-ChildItem session-manager-setup-*.exe | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Set-Content -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: installer/output/session-manager-setup-*.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: session-manager-windows-installer
+          path: |
+            installer/output/session-manager-setup-*.exe
+            installer/output/SHA256SUMS
+          if-no-files-found: error
