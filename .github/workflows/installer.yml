@@ -1,0 +1,39 @@
+name: Windows installer
+
+# Builds the Windows installer (installer/session-manager.iss) for a version tag or a release, or
+# by hand, and keeps it as a build artifact. The release workflow attaches it to the release.
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+      - name: Build the installer
+        run: node scripts/build-installer.ts
+        env:
+          # A tag or release names the version; a run by hand uses package.json's.
+          SM_VERSION: ${{ github.event_name != 'workflow_dispatch' && (github.event.release.tag_name || github.ref_name) || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: session-manager-windows-installer
+          path: installer/output/session-manager-setup-*.exe
+          if-no-files-found: error
