@@ -7,24 +7,39 @@
 // - each poll reads and parses at most maxBytesPerPoll and says `more` when there is more to do;
 // - reads use fs/promises, so other work runs between chunks.
 import { createHash } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatMessage, RanWith, ToolStep } from '../protocol/index.ts';
-import type { Batch, Parser, Tail } from './records.ts';
+import type { Batch, ParsedMessage, Parser, Tail } from './records.ts';
 
 export interface JsonlTailOptions {
   /** On opening, or after the file was replaced, start this many bytes from its end. Default 2 MiB. */
   catchUpBytes?: number;
   /** The most bytes read and parsed in one poll; the rest is left for the next. Default 1 MiB. */
   maxBytesPerPoll?: number;
-  /** A line longer than this (in characters) is dropped and counted as malformed. Default 16 Mi. */
+  /** A line longer than this (in characters) is dropped and counted as malformed. Default 4 Mi. */
   maxLineLength?: number;
-  /** Run before each read; throw to refuse it (e.g. the file moved outside the allowed folder). */
+  /** The most IDs and contents remembered as handed over (the oldest are let go). Default 20,000. */
+  maxLedger?: number;
+  /**
+   * Run on each poll once the file is open, before anything is read from it; throw to refuse it
+   * (e.g. the file moved outside the allowed folder). The open file must still be the one at the
+   * path afterwards, so a file swapped in between is refused too.
+   */
   validate?: () => void | Promise<void>;
 }
 
 const CHUNK = 64 * 1024;
+/** The bytes just before the offset, compared on each poll to notice a file rewritten in place. */
+const WINDOW = 4 * 1024;
+
+/** Adds to a ledger, letting the oldest entries go beyond max. */
+function remember<K, V>(ledger: Map<K, V>, key: K, value: V, max: number): void {
+  ledger.delete(key);
+  ledger.set(key, value);
+  while (ledger.size > max) ledger.delete(ledger.keys().next().value as K);
+}
 
 interface Collected {
   messages: ChatMessage[];
@@ -58,7 +73,9 @@ export class JsonlTail implements Tail {
   private identity = '';
   private seen = new Map<string, number>();
   private occurrences = new Map<string, number>();
-  private stepsSeen = new Set<string>();
+  private stepsSeen = new Map<string, true>();
+  /** A hash of the WINDOW bytes before offset, as they were read. */
+  private before = '';
   /** The model and effort the conversation last noted. */
   private ran: RanWith = {};
 
@@ -69,12 +86,12 @@ export class JsonlTail implements Tail {
     this.options = {
       catchUpBytes: options.catchUpBytes ?? 2 * 1024 * 1024,
       maxBytesPerPoll: options.maxBytesPerPoll ?? 1024 * 1024,
-      maxLineLength: options.maxLineLength ?? 16 * 1024 * 1024,
+      maxLineLength: options.maxLineLength ?? 4 * 1024 * 1024,
+      maxLedger: options.maxLedger ?? 20_000,
     };
   }
 
   async poll(limit = Infinity): Promise<Batch> {
-    await this.validate();
     const out: Collected = { messages: [], leading: [], limit };
     const ranBefore = JSON.stringify(this.ran);
     let bytes = 0;
@@ -82,9 +99,14 @@ export class JsonlTail implements Tail {
     let more = false;
     const fh = await open(this.file, 'r');
     try {
+      // The open file is what is checked and read: validated by path, then made sure to be the file
+      // at that path still (a link or file swapped in after the check is refused).
       const st = await fh.stat();
+      await this.validate();
+      const atPath = await stat(this.file);
+      if (atPath.dev !== st.dev || atPath.ino !== st.ino) throw new Error('The transcript changed while it was being opened');
       const identity = `${st.dev}:${st.ino}:${st.birthtimeMs}`;
-      reset = !!this.identity && (identity !== this.identity || st.size < this.offset);
+      reset = !!this.identity && (identity !== this.identity || st.size < this.offset || !(await this.sameBefore(fh)));
       if (reset) this.restart();
       this.identity = identity;
       if (this.offset === 0 && st.size > this.options.catchUpBytes) await this.skipTo(fh, st.size - this.options.catchUpBytes);
@@ -98,6 +120,7 @@ export class JsonlTail implements Tail {
         this.take(this.decoder.write(buffer.subarray(0, bytesRead)), out);
       }
       more = this.offset < st.size;
+      this.before = await this.hashBefore(fh);
     } finally {
       await fh.close();
     }
@@ -109,9 +132,24 @@ export class JsonlTail implements Tail {
     };
   }
 
+  /** A hash of the bytes just before the offset, as the file holds them now. */
+  private async hashBefore(fh: FileHandle): Promise<string> {
+    const length = Math.min(WINDOW, this.offset);
+    if (!length) return '';
+    const b = Buffer.alloc(length);
+    const { bytesRead } = await fh.read(b, 0, length, this.offset - length);
+    return createHash('sha256').update(b.subarray(0, bytesRead)).digest('hex');
+  }
+
+  /** Whether what was read last time is still there: a file rewritten in place (same size or longer) is not. */
+  private async sameBefore(fh: FileHandle): Promise<boolean> {
+    return !this.before || (await this.hashBefore(fh)) === this.before;
+  }
+
   /** The file was replaced or cut short: read it again, keeping the ledger of what was handed over. */
   private restart(): void {
     this.offset = 0;
+    this.before = '';
     this.skipped = 0;
     this.parts = [];
     this.partsLength = 0;
@@ -162,21 +200,22 @@ export class JsonlTail implements Tail {
 
   private line(line: string, out: Collected): void {
     if (!line.trim()) return;
-    let record: unknown;
+    let m: ParsedMessage | null;
     try {
-      record = JSON.parse(line);
+      // A record the parser cannot make sense of (bad JSON, nulls where objects belong, nesting too
+      // deep to walk) is counted and skipped; it never costs the rest of the poll.
+      m = this.parse(JSON.parse(line));
     } catch {
       this.malformed++;
       return;
     }
-    const m = this.parse(record);
     if (!m) return;
     if (m.ran) this.ran = { ...this.ran, ...m.ran };
     // Steps go with the message they follow, each call and each result once.
     const steps = (m.steps ?? []).filter(step => {
       const key = `${step.done ? 'result' : 'call'}:${step.id}`;
       if (this.stepsSeen.has(key)) return false;
-      this.stepsSeen.add(key);
+      remember(this.stepsSeen, key, true, this.options.maxLedger);
       return true;
     });
     if (m.text) this.message(m, out);
@@ -191,9 +230,9 @@ export class JsonlTail implements Tail {
     const { steps: _steps, ...words } = m;
     const key = m.id ? `id:${m.role}:${m.id}` : createHash('sha256').update(JSON.stringify(words)).digest('hex');
     const count = (this.occurrences.get(key) ?? 0) + 1;
-    this.occurrences.set(key, count);
+    remember(this.occurrences, key, count, this.options.maxLedger);
     if (m.id ? this.seen.has(key) : count <= (this.seen.get(key) ?? 0)) return;
-    this.seen.set(key, count);
+    remember(this.seen, key, count, this.options.maxLedger);
     out.messages.push({ role: m.role, text: m.text, timestamp: m.timestamp, ...(m.id ? { id: m.id } : {}) });
     if (out.messages.length > out.limit) {
       out.messages.splice(0, out.messages.length - out.limit);
