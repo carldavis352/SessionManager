@@ -74,7 +74,7 @@ const hosts = new Hosts([...(config.publicNames ?? []), config.host]);
 // Remote access for cloud AI apps (experimental): off unless manager.json turns it on. A problem
 // with it keeps it off and is said here; the dashboard runs either way.
 const remoteConfig = config.remote ?? remoteSettings(undefined);
-const remote = new RemoteAccess(hub, remoteConfig, config.dashboardToken);
+const remote = new RemoteAccess(hub, remoteConfig);
 const { server, close } = createManagerServer(hub, { ...config, hosts, remote });
 listenWithRetry(server, config.port, config.host).then(
   () => console.log(`Manager listening on http://${config.host}:${config.port} (workers connect to /worker)`),

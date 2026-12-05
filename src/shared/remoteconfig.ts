@@ -9,7 +9,7 @@
 //     "publicUrl": "https://session.example.com",
 //     "tls": { "cert": "/etc/ssl/session.pem", "key": "/etc/ssl/session.key" }   or   "proxy",
 //     "trustProxy": false,
-//     "allowedRedirectHosts": ["claude.ai", "claude.com", "chatgpt.com"],
+//     "allowedRedirectUris": ["https://claude.ai/api/mcp/auth_callback", …],
 //     "registration": true,
 //     "rateLimit": { "perMinute": 120, "perClientPerMinute": 60 }
 //   }
@@ -36,10 +36,13 @@ export interface RemoteConfig {
   publicUrl?: string;
   /** Its own certificate files, or 'proxy': plain http on this machine only, behind a TLS proxy (Caddy, Cloudflare Tunnel). */
   tls?: RemoteTls;
-  /** Believe X-Forwarded-For and X-Forwarded-Proto from a proxy on this machine. */
+  /**
+   * Believe X-Forwarded-Host from the proxy ('proxy' mode only). X-Forwarded-For and -Proto are
+   * always believed in 'proxy' mode: the listener is on this machine only, so only the proxy reaches it.
+   */
   trustProxy: boolean;
-  /** The hosts an app may send the owner back to after the consent page. */
-  allowedRedirectHosts: string[];
+  /** The exact callback addresses apps may send the owner back to (more for one approval window). */
+  allowedRedirectUris: string[];
   /** Apps may register themselves (OAuth dynamic client registration). */
   registration: boolean;
   rateLimit: RemoteRateLimit;
@@ -48,9 +51,31 @@ export interface RemoteConfig {
 }
 
 export const REMOTE_PORT = 7445;
-export const DEFAULT_REDIRECT_HOSTS = ['claude.ai', 'claude.com', 'chatgpt.com'];
+/**
+ * The callbacks the known apps documented when this was written. Verify against their current docs:
+ * an app whose callback differs cannot connect until it is added here (or given for one window).
+ */
+export const DEFAULT_REDIRECT_URIS = [
+  'https://claude.ai/api/mcp/auth_callback',
+  'https://claude.com/api/mcp/auth_callback',
+  'https://chatgpt.com/connector_platform_oauth_redirect',
+];
 export const DEFAULT_RATE_LIMIT: RemoteRateLimit = { perMinute: 120, perClientPerMinute: 60 };
 const HOST_NAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,62})(?:\.[a-z0-9](?:[a-z0-9-]{0,62}))*$/;
+/** https, a host name without port, a path; nothing else (no query, fragment, user, backslash or space). */
+const CALLBACK = /^https:\/\/([a-z0-9.-]+)(\/[A-Za-z0-9._~!$&'()*+,;=:@%\/-]*)?$/;
+
+/** Why this is not a callback address an app may be sent back to; undefined when it is one. */
+export function callbackProblem(uri: unknown): string | undefined {
+  if (typeof uri !== 'string' || !uri || uri.length > 300) return 'a callback address is text of at most 300 characters';
+  const m = CALLBACK.exec(uri);
+  if (!m || !HOST_NAME.test(m[1]!)) return `${JSON.stringify(uri.slice(0, 80))} is not an https address with a host name and path only (no port, query, fragment or backslash)`;
+  let url: URL;
+  try { url = new URL(uri); } catch { return `${JSON.stringify(uri.slice(0, 80))} is not an address`; }
+  // Written as a browser would go there: no ../, no encoded variants of the same place.
+  if (url.href !== uri && url.href !== `${uri}/`) return `${JSON.stringify(uri.slice(0, 80))} is not written plainly (it would be read as ${url.href})`;
+  return undefined;
+}
 
 /** publicUrl as an origin ("https://session.example.com" or with a port), or why it is not one. */
 export function publicOrigin(text: string): { origin?: string; problem?: string } {
@@ -106,14 +131,12 @@ export function remoteSettings(value: unknown): RemoteConfig {
     else problems.push('"remote.tls" must be "proxy" or { "cert": <full path>, "key": <full path> }');
   }
 
-  let allowedRedirectHosts = DEFAULT_REDIRECT_HOSTS;
-  if (v.allowedRedirectHosts !== undefined) {
-    const list = v.allowedRedirectHosts;
-    if (Array.isArray(list) && list.every(h => typeof h === 'string' && HOST_NAME.test(h.trim().toLowerCase()))) {
-      allowedRedirectHosts = [...new Set(list.map(h => (h as string).trim().toLowerCase()))];
-    } else {
-      problems.push('"remote.allowedRedirectHosts" must be a list of host names (like "claude.ai")');
-    }
+  let allowedRedirectUris = DEFAULT_REDIRECT_URIS;
+  if (v.allowedRedirectUris !== undefined) {
+    const list = v.allowedRedirectUris;
+    const bad = Array.isArray(list) ? list.map(callbackProblem).find(Boolean) : 'it is not a list';
+    if (bad) problems.push(`"remote.allowedRedirectUris" must be a list of exact callback addresses: ${bad}`);
+    else allowedRedirectUris = [...new Set(list as string[])];
   }
 
   const limits = v.rateLimit === undefined ? {} : record(v.rateLimit);
@@ -125,7 +148,7 @@ export function remoteSettings(value: unknown): RemoteConfig {
 
   const config: RemoteConfig = {
     enabled, port, host, ...(publicUrl ? { publicUrl } : {}), ...(tls ? { tls } : {}),
-    trustProxy: bool('trustProxy', false), allowedRedirectHosts, registration: bool('registration', true), rateLimit, problems,
+    trustProxy: bool('trustProxy', false), allowedRedirectUris, registration: bool('registration', true), rateLimit, problems,
   };
   if (enabled) problems.push(...startProblems(config));
   return config;

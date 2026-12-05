@@ -1,8 +1,9 @@
 // The keys remote access tokens are signed with (Ed25519, "EdDSA"), and the tokens themselves:
 // short-lived JWTs for one resource (the /mcp address) from one issuer (the public address).
 //
-// The keys are made when remote access is turned on and kept in the data folder, readable by this
-// account only (remote-keys.json, 0600). The first key signs; the one before it still verifies
+// The keys are made when remote access is turned on and kept in a folder of their own in the data
+// folder (remote/keys.json), for this account only: the folder 0700 and the file 0600, and on
+// Windows the folder's access list given to this account alone. The first key signs; the one before it still verifies
 // (tokens live at most an hour), so rotating does not cut off connections mid-use.
 //
 // Verifying trusts nothing the token says about how to check it: the algorithm must be EdDSA
@@ -11,8 +12,9 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { writeJsonAtomic } from '../../shared/files.ts';
+import { dirname, join } from 'node:path';
+import { ensurePrivateDir, writeJsonAtomic } from '../../shared/files.ts';
+import { restrictToUser } from '../../worker/sessiontools.ts';
 
 export interface StoredKey {
   kid: string;
@@ -30,7 +32,11 @@ export const MAX_TOKEN_SECONDS = 3600;
 const SKEW_SECONDS = 60;
 const PART = /^[A-Za-z0-9_-]+$/;
 
-export const keysPath = (dataDir: string): string => join(dataDir, 'remote-keys.json');
+export const keysPath = (dataDir: string): string => join(dataDir, 'remote', 'keys.json');
+
+/** How a folder is made this account's alone: on Windows by its access list (icacls); elsewhere 0700 is enough. */
+export type Restrict = (folder: string) => Promise<void>;
+export const restrictFolder: Restrict = folder => (process.platform === 'win32' ? restrictToUser(folder) : Promise.resolve());
 
 export function newKey(now = new Date()): StoredKey {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -59,17 +65,22 @@ export async function readKeys(path: string): Promise<StoredKey[]> {
   return keys as StoredKey[];
 }
 
-export const writeKeys = (path: string, keys: StoredKey[]): Promise<void> => writeJsonAtomic(path, { keys });
+/** Writes the keys, into a folder for this account only (restricted before anything goes in it). */
+export async function writeKeys(path: string, keys: StoredKey[], restrict: Restrict = restrictFolder): Promise<void> {
+  await ensurePrivateDir(dirname(path));
+  await restrict(dirname(path));
+  await writeJsonAtomic(path, { keys });
+}
 
 /**
  * The keys to use: those in the file, or a new one when there are none. `rotate` puts a new key
  * first and keeps only the one before it. Says whether the file was written.
  */
-export async function ensureKeys(path: string, options: { rotate?: boolean; dryRun?: boolean } = {}): Promise<{ keys: StoredKey[]; written: boolean }> {
+export async function ensureKeys(path: string, options: { rotate?: boolean; dryRun?: boolean; restrict?: Restrict } = {}): Promise<{ keys: StoredKey[]; written: boolean }> {
   const kept = await readKeys(path);
   if (kept.length && !options.rotate) return { keys: kept, written: false };
   const keys = [newKey(), ...kept.slice(0, 1)];
-  if (!options.dryRun) await writeKeys(path, keys);
+  if (!options.dryRun) await writeKeys(path, keys, options.restrict);
   return { keys, written: !options.dryRun };
 }
 

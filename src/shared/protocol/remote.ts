@@ -55,6 +55,39 @@ export interface RemoteCall {
   outcome: string;
 }
 
+/** A time the owner opened in the dashboard during which one app may register and ask for a connection. */
+export interface RemoteWindowInfo {
+  openedAt: string;
+  expiresAt: string;
+  /** The app the owner expects (their words, for recognising the request). */
+  app?: string;
+  /** One more exact callback address allowed in this window (an app not known by default). */
+  redirectUri?: string;
+}
+
+/** An app asking for a connection, waiting for the owner to approve or deny it in the dashboard. */
+export interface RemoteRequestInfo {
+  id: string;
+  clientName: string;
+  /** In full: where the app is sent back to with the code. */
+  redirectUri: string;
+  offered: RemoteScope[];
+  ticked: RemoteScope[];
+  /** Shown on the app's page too: approve only when both say the same. */
+  code: string;
+  /** Where the request came from. */
+  address: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** Refused requests that carried no valid credentials, counted per minute (not logged one by one). */
+export interface RemoteRefusalCount {
+  minute: string;
+  reason: string;
+  count: number;
+}
+
 /** What GET /api/remote answers. */
 export interface RemoteView {
   enabled: boolean;
@@ -64,9 +97,13 @@ export interface RemoteView {
   /** The address to give an AI app: publicUrl + /mcp. */
   mcpUrl?: string;
   registration: boolean;
-  allowedRedirectHosts: string[];
+  allowedRedirectUris: string[];
+  /** Open: an app may register and ask now. */
+  window?: RemoteWindowInfo;
+  requests: RemoteRequestInfo[];
   clients: RemoteClientInfo[];
   grants: RemoteGrantInfo[];
   tokens: RemoteTokenInfo[];
   calls: RemoteCall[];
+  refusals: RemoteRefusalCount[];
 }

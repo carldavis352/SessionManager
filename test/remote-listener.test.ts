@@ -15,7 +15,7 @@ import { startRemote } from '../src/manager/remote/start.ts';
 import { remoteSettings } from '../src/shared/remoteconfig.ts';
 import { DASHBOARD_TOKEN, WORKER_TOKEN } from './manager-server-helpers.ts';
 import { makeHub } from './manager-helpers.ts';
-import { PUBLIC, call, startRemoteManager } from './remote-helpers.ts';
+import { PUBLIC, call, noRestrict, startRemoteManager } from './remote-helpers.ts';
 
 test('it serves the metadata documents, and never the dashboard, its API or its sockets', async () => {
   const m = await startRemoteManager();
@@ -115,6 +115,7 @@ test('rate limits per address and per connection; bodies are small', async () =>
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(1_100_000) } }),
     });
     assert.equal(big.status, 413);
+    await m.allow();
     assert.equal((await m.register({ client_name: 'x'.repeat(20_000) })).status, 413);
   } finally { await m.close(); }
   const tight = await startRemoteManager({ rateLimit: { perMinute: 3, perClientPerMinute: 60 } });
@@ -132,7 +133,7 @@ test('it never starts plain http on the network, nor without a public https addr
   try {
     const attempt = (over: Record<string, unknown>) => {
       const config = { ...remoteSettings({ enabled: true, host: '127.0.0.1', publicUrl: PUBLIC, tls: 'proxy', ...over }), port: 0 };
-      return startRemote(new RemoteAccess(hub, config, DASHBOARD_TOKEN), config, { dataDir: dir, log: () => {} });
+      return startRemote(new RemoteAccess(hub, config), config, { dataDir: dir, log: () => {}, restrict: noRestrict });
     };
     await assert.rejects(attempt({ host: '0.0.0.0' }), /on this machine only/);
     await assert.rejects(attempt({ host: '100.64.0.10' }), /on this machine only/);
@@ -159,16 +160,18 @@ test('with certificate files it serves https itself (when openssl is here to mak
     return t.skip('openssl is not available');
   }
   const hub = makeHub();
-  const config = { ...remoteSettings({ enabled: true, host: '127.0.0.1', publicUrl: PUBLIC, tls: { cert, key } }), port: 0 };
-  const listener = await startRemote(new RemoteAccess(hub, config, DASHBOARD_TOKEN), config, { dataDir: dir, log: () => {} });
+  // trustProxy is for 'proxy' mode only: with its own TLS, X-Forwarded-Host is never believed.
+  const config = { ...remoteSettings({ enabled: true, host: '127.0.0.1', publicUrl: PUBLIC, tls: { cert, key }, trustProxy: true }), port: 0 };
+  const listener = await startRemote(new RemoteAccess(hub, config), config, { dataDir: dir, log: () => {}, restrict: noRestrict });
   try {
-    const status = await new Promise<number>((resolve, reject) => {
+    const status = (headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
       const req = request({ host: '127.0.0.1', port: listener.port, path: '/.well-known/oauth-authorization-server', servername: 'session.example.com',
-        headers: { host: 'session.example.com' }, rejectUnauthorized: false }, res => { res.resume(); resolve(res.statusCode ?? 0); });
+        headers, rejectUnauthorized: false }, res => { res.resume(); resolve(res.statusCode ?? 0); });
       req.on('error', reject);
       req.end();
     });
-    assert.equal(status, 200);
+    assert.equal(await status({ host: 'session.example.com' }), 200);
+    assert.equal(await status({ host: 'evil.example.net', 'x-forwarded-host': 'session.example.com' }), 421);
   } finally {
     await listener.close();
     hub.close();

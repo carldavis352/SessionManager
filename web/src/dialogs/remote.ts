@@ -1,8 +1,10 @@
 // Access → Remote AI connections (experimental): whether remote access is on and its address, the
-// connections cloud AI apps were given (each can be taken back at once), the apps registered, which
+// approval window (only while it is open may an app ask for a connection), the requests waiting for
+// approval (each with the code its page shows), the connections cloud AI apps were given (each can be taken back at once), the apps registered, which
 // AI app tokens may also be used remotely (for apps that cannot sign in with OAuth) and with what,
 // adding an app by hand (when apps may not register themselves), and the log of remote calls.
-import type { AccessToken, RemoteScope, RemoteView } from '../../../src/shared/protocol/index.ts';
+import type { AccessToken, RemoteRequestInfo, RemoteScope, RemoteView } from '../../../src/shared/protocol/index.ts';
+import { REMOTE_SCOPE_WORDS } from '../../../src/shared/protocol/index.ts';
 import { api, path } from '../lib/api.ts';
 import { copyButton } from '../lib/copy.ts';
 import { h } from '../lib/dom.ts';
@@ -17,6 +19,8 @@ const LEVELS: [label: string, scopes: RemoteScope[]][] = [
   ['Remotely: read, control sessions and write tasks', ['sessions:read', 'sessions:control', 'tasks:write']],
 ];
 const CALLS_SHOWN = 30;
+/** How often it reads again while a window is open or a request waits. */
+const POLL_MS = 3_000;
 
 export interface RemotePart {
   element: HTMLElement;
@@ -31,6 +35,15 @@ const sameScopes = (a: RemoteScope[], b: RemoteScope[]) => a.length === b.length
 
 export function remotePart(error: (message?: string) => void): RemotePart {
   const status = hint();
+  const appBox = h('input', { maxLength: 60, autocomplete: 'off', placeholder: 'The app you are adding (optional), e.g. Claude', attrs: { 'aria-label': 'App expected' } });
+  const callbackBox = h('input', { autocomplete: 'off', spellcheck: false, placeholder: 'Its exact callback address, only for an app not listed above', attrs: { 'aria-label': 'Callback address' } });
+  const openButton = h('button', { type: 'button', textContent: 'Allow a new connection for 10 minutes' });
+  const closeButton = h('button', { type: 'button', className: 'subtle', textContent: 'Close the window' });
+  const windowState = hint();
+  const opener = h('div', { className: 'ac-part' }, field('App', appBox), field('Callback address', callbackBox), h('div', { className: 'ac-actions' }, openButton));
+  const requests = h('ul', { className: 'ac-list' });
+  const callbacks = hint();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const address = h('div', { className: 'ac-copyable', hidden: true });
   const grants = h('ul', { className: 'ac-list' });
   const clients = h('ul', { className: 'ac-list' });
@@ -49,7 +62,10 @@ export function remotePart(error: (message?: string) => void): RemotePart {
   const element = h('section', { className: 'ac-part' },
     h('h3', { textContent: 'Remote AI connections (experimental)' }),
     hint('Cloud AI apps (a Claude custom connector, a ChatGPT connector) reaching the session tools over the internet. Off unless you turn it on on the manager with session-manager remote enable; see docs/remote-access.md. It never reaches terminals, keys, the password or tokens.'),
-    status, address,
+    status, address, callbacks,
+    h('h3', { textContent: 'Allow a new connection' }),
+    hint('An app can register and ask for a connection only while you allow one here. Then add the connector in the app: its page shows a code; approve the request below with the same code.'),
+    opener, windowState, h('div', { className: 'ac-actions' }, closeButton), requests,
     h('h3', { textContent: 'Connections' }), grants,
     h('h3', { textContent: 'Apps registered' }), clients, addBox, added,
     h('h3', { textContent: 'AI app tokens allowed remotely' }),
@@ -65,6 +81,9 @@ export function remotePart(error: (message?: string) => void): RemotePart {
     }
   };
 
+  openButton.addEventListener('click', () => void act(() => api('POST', '/api/remote/window', { app: appBox.value, redirectUri: callbackBox.value })));
+  closeButton.addEventListener('click', () => void act(() => api('DELETE', '/api/remote/window')));
+
   addButton.addEventListener('click', () => void act(async () => {
     const made = await api<{ client: { id: string; name: string }; secret?: string }>('POST', '/api/remote/clients',
       { name: nameBox.value, redirectUri: redirectBox.value, confidential: secretCheck.box.checked });
@@ -77,11 +96,36 @@ export function remotePart(error: (message?: string) => void): RemotePart {
     added.hidden = false;
   }));
 
+  /** A request waiting: what it asks, the code to compare, and the owner's answer. */
+  function requestRow(r: RemoteRequestInfo, now: number): HTMLLIElement {
+    const boxes = r.offered.map(s => check(`${s}: ${REMOTE_SCOPE_WORDS[s]}`, r.ticked.includes(s)));
+    const approve = h('button', { type: 'button', textContent: 'Approve' });
+    approve.addEventListener('click', () => void act(() => api('POST', path`/api/remote/requests/${r.id}/approve`, { scopes: r.offered.filter((_, i) => boxes[i]!.box.checked) })));
+    const deny = h('button', { type: 'button', className: 'subtle', textContent: 'Deny' });
+    deny.addEventListener('click', () => void act(() => api('POST', path`/api/remote/requests/${r.id}/deny`, {})));
+    return h('li', { className: 'ac-row pending' },
+      h('div', { className: 'ac-what' },
+        h('span', { className: 'ac-name', textContent: `${r.clientName}: code ${r.code}` }),
+        h('span', { className: 'hint', textContent: `Sends you back to ${r.redirectUri}; asked from ${r.address} ${ago(r.createdAt, now)}. Approve only if its page shows the code ${r.code}.` }),
+        ...boxes.map(b => b.label)),
+      approve, deny);
+  }
+
   function render(view: RemoteView): void {
     const now = Date.now();
     status.textContent = view.problem ? `On in manager.json, but not running: ${view.problem}`
-      : view.enabled ? `On. Apps ${view.registration ? 'may register themselves' : 'are added by you'}; they may send you back to ${view.allowedRedirectHosts.join(', ') || 'no host'}.`
+      : view.enabled ? `On. Apps ${view.registration ? 'may register themselves while you allow a connection' : 'are added by you'}.`
         : 'Off. Connections below stay listed and can be taken back; none works until it is on.';
+    callbacks.textContent = `Apps may be sent back only to: ${view.allowedRedirectUris.join(', ') || 'none'}.`;
+    opener.hidden = !!view.window || !view.enabled || !!view.problem;
+    closeButton.hidden = !view.window;
+    windowState.textContent = view.window ? `Open until ${new Date(view.window.expiresAt).toLocaleTimeString()}${view.window.app ? `, for ${view.window.app}` : ''}${view.window.redirectUri ? `, also allowing ${view.window.redirectUri}` : ''}.` : '';
+    windowState.hidden = !view.window;
+    requests.replaceChildren(...view.requests.map(r => requestRow(r, now)));
+    clearTimeout(timer);
+    if (view.window || view.requests.length) {
+      timer = setTimeout(() => { if (element.closest('dialog')?.open) void load(aiTokens); }, POLL_MS);
+    }
     address.hidden = !view.mcpUrl;
     if (view.mcpUrl) address.replaceChildren(h('code', { className: 'ac-code', textContent: view.mcpUrl }), copyButton(() => view.mcpUrl!, 'Copy', undefined, ''));
     grants.replaceChildren(...(view.grants.length ? view.grants.map(g => h('li', { className: 'ac-row' },

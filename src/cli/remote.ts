@@ -9,13 +9,14 @@ import { isFullPath } from '../shared/executables.ts';
 import { writeJsonAtomic } from '../shared/files.ts';
 import { remoteSettings, publicOrigin, REMOTE_PORT } from '../shared/remoteconfig.ts';
 import { ensureKeys, keysPath, readKeys } from '../manager/remote/keys.ts';
+import type { RemoteView } from '../shared/protocol/index.ts';
 import type { Args } from './args.ts';
 import { UsageError } from './args.ts';
 import { HOST_PATTERN, dataFolder, envFor, portOf, splitList } from './common.ts';
 import type { CliContext } from './context.ts';
 
 export const REMOTE_USAGE = `session-manager remote enable --public-url https://session.example.com (--proxy | --tls-cert <file> --tls-key <file>)
-                             [--port 7445] [--host <address>] [--trust-proxy] [--redirect-hosts claude.ai,chatgpt.com] [--no-registration] [--dry-run]
+                             [--port 7445] [--host <address>] [--trust-proxy] [--redirect-uris <exact callback>,…] [--no-registration] [--dry-run]
 session-manager remote disable [--dry-run]
 session-manager remote status
 session-manager remote rotate-keys [--dry-run]
@@ -23,7 +24,7 @@ session-manager remote rotate-keys [--dry-run]
   tools over the internet, through a listener of its own with OAuth sign-in. Off by default. Read
   docs/remote-access.md first. Restart the manager after a change.`;
 
-export const REMOTE_VALUED = ['public-url', 'port', 'host', 'tls-cert', 'tls-key', 'redirect-hosts', 'data-dir'];
+export const REMOTE_VALUED = ['public-url', 'port', 'host', 'tls-cert', 'tls-key', 'redirect-uris', 'data-dir'];
 export const REMOTE_SWITCHES = ['proxy', 'trust-proxy', 'no-registration', 'dry-run'];
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? { ...v as Record<string, unknown> } : {});
@@ -82,7 +83,7 @@ async function enable(args: Args, ctx: CliContext): Promise<number> {
   }
   if (args.switches.has('trust-proxy')) next.trustProxy = true;
   if (args.switches.has('no-registration')) next.registration = false;
-  if (args.options.has('redirect-hosts')) next.allowedRedirectHosts = splitList(args.options.get('redirect-hosts')).map(h => h.toLowerCase());
+  if (args.options.has('redirect-uris')) next.allowedRedirectUris = splitList(args.options.get('redirect-uris'));
 
   const checked = remoteSettings(next);
   if (checked.problems.length) throw new UsageError(`These settings would not start:\n- ${checked.problems.join('\n- ')}`);
@@ -91,7 +92,7 @@ async function enable(args: Args, ctx: CliContext): Promise<number> {
   const summary = [
     `Remote access (EXPERIMENTAL, untested with real cloud services) for ${checked.publicUrl}/mcp`,
     `  listener: ${checked.tls === 'proxy' ? 'plain http on' : 'https on'} ${checked.host}:${checked.port}${checked.tls === 'proxy' ? ', behind your TLS proxy' : ''}`,
-    `  apps may send you back to: ${checked.allowedRedirectHosts.join(', ') || 'no host (add one with --redirect-hosts)'}`,
+    `  apps may be sent back only to: ${checked.allowedRedirectUris.join(', ') || 'none (add callbacks with --redirect-uris)'}`,
     `  apps ${checked.registration ? 'may register themselves' : 'are added by you under Access'}`,
   ];
   if (args.switches.has('dry-run')) {
@@ -107,8 +108,9 @@ async function enable(args: Args, ctx: CliContext): Promise<number> {
     `1. ${RESTART}`,
     checked.tls === 'proxy' ? `2. Point your TLS proxy for ${new URL(checked.publicUrl!).host} at http://${checked.host}:${checked.port} (docs/remote-access.md has Caddy and Cloudflare Tunnel examples).`
       : `2. Make sure ${new URL(checked.publicUrl!).host} reaches this computer on port ${checked.port}.`,
-    `3. Add ${checked.publicUrl}/mcp as a custom connector in your AI app, and approve it with your dashboard password.`,
-    '4. See and take back connections under Access → Remote AI connections.',
+    `3. Add ${checked.publicUrl}/mcp as a custom connector in your AI app.`,
+    "4. When you add the connector, first open Access → Remote AI connections → Allow a new connection in the dashboard, then approve the request whose code matches the one on the app's page.",
+    '5. See and take back connections there too.',
   ].join('\n'));
   return 0;
 }
@@ -137,7 +139,7 @@ async function status(args: Args, ctx: CliContext): Promise<number> {
     `Remote access (experimental): ${c.enabled ? 'on' : 'off'}`,
     `  address: ${c.publicUrl ? `${c.publicUrl}/mcp` : 'not set'}`,
     `  listener: ${c.host}:${c.port ?? REMOTE_PORT}, ${c.tls === 'proxy' ? 'plain http behind a TLS proxy' : c.tls ? 'https with its own certificate' : 'no TLS set'}${c.trustProxy ? ', trusting the proxy\'s X-Forwarded-For' : ''}`,
-    `  redirect hosts: ${c.allowedRedirectHosts.join(', ') || 'none'}; self-registration ${c.registration ? 'on' : 'off'}`,
+    `  callbacks allowed: ${c.allowedRedirectUris.join(', ') || 'none'}; self-registration ${c.registration ? 'on' : 'off'}`,
     `  rate limits: ${c.rateLimit.perMinute}/min per address, ${c.rateLimit.perClientPerMinute}/min per connection`,
     `  signing keys: ${keys instanceof Error ? keys.message : keys.length ? `${keys.length} (newest made ${keys[0]!.createdAt})` : 'none yet'}`,
   ];
@@ -145,8 +147,12 @@ async function status(args: Args, ctx: CliContext): Promise<number> {
   // What the running manager says: whether it started, and its connections.
   try {
     const res = await ctx.fetch(`${managerAddress(file)}/api/remote`, { headers: { authorization: `Bearer ${file.dashboardToken}` }, signal: AbortSignal.timeout(5_000) });
-    const view = await res.json() as { problem?: string; grants?: unknown[]; clients?: unknown[] };
-    if (res.ok) lines.push(`  running manager: ${view.grants?.length ?? 0} connection(s), ${view.clients?.length ?? 0} app(s) registered${view.problem ? `; not started: ${view.problem}` : ''}`);
+    const view = await res.json() as RemoteView;
+    if (res.ok) {
+      lines.push(`  running manager: ${view.grants?.length ?? 0} connection(s), ${view.clients?.length ?? 0} app(s) registered${view.problem ? `; not started: ${view.problem}` : ''}`);
+      lines.push(view.window ? `  approval window: open until ${view.window.expiresAt}${view.window.app ? ` for ${view.window.app}` : ''}` : '  approval window: closed (open one under Access → Remote AI connections)');
+      for (const r of view.requests ?? []) lines.push(`  waiting for approval: ${r.clientName} (code ${r.code}) from ${r.address}, back to ${r.redirectUri}`);
+    }
   } catch {
     lines.push('  running manager: did not answer');
   }

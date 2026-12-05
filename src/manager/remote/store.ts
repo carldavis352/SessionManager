@@ -1,6 +1,7 @@
 // What remote access keeps in the manager's database: the apps that may ask for a connection, the
 // connections (grants) the owner approved, their refresh tokens (only hashes, each used once), the
-// AI app tokens allowed over remote access, and a log of every remote call.
+// AI app tokens allowed over remote access, a log of every call made with valid credentials, and
+// per-minute counts of the requests refused without them (kept apart, for a week).
 //
 // Its tables are made here, if missing, rather than in a numbered migration: remote access is
 // optional, and an install that never turns it on gets empty tables and nothing else.
@@ -22,10 +23,16 @@ CREATE INDEX IF NOT EXISTS remote_refresh_grant ON remote_refresh (grant_id);
 CREATE TABLE IF NOT EXISTS remote_tokens (token_id TEXT PRIMARY KEY, scopes TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS remote_calls (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, call TEXT NOT NULL, address TEXT NOT NULL, outcome TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS remote_refusals (minute TEXT NOT NULL, reason TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (minute, reason));
 `;
 
 /** Calls kept in the log. */
 const CALLS_KEPT = 2000;
+/** How long refusal counts are kept. */
+const REFUSALS_KEPT_MS = 7 * 86_400_000;
+
+/** Text for the log: one line, no control or format characters (nothing that could disguise an entry). */
+export const logText = (text: string, max: number): string => text.replace(/\p{C}+/gu, ' ').slice(0, max);
 
 export const hashOf = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 
@@ -99,10 +106,10 @@ export class RemoteStore {
     return Number(this.db.get('SELECT COUNT(*) AS n FROM remote_clients')?.n ?? 0);
   }
 
-  /** Forgets apps that registered themselves before `before` and were never given a connection (a registration flood). */
-  pruneUnused(before: string): void {
-    this.db.run(`DELETE FROM remote_clients WHERE registered_by = 'self' AND created_at < ?
-      AND id NOT IN (SELECT client_id FROM remote_grants)`, before);
+  /** Forgets the oldest app that registered itself and was never given a connection; false when there is none. */
+  evictUnused(): boolean {
+    return this.db.run(`DELETE FROM remote_clients WHERE id = (SELECT id FROM remote_clients WHERE registered_by = 'self'
+      AND id NOT IN (SELECT client_id FROM remote_grants) ORDER BY created_at, rowid LIMIT 1)`).changes > 0;
   }
 
   /** Removes an app and every connection it has. */
@@ -182,8 +189,25 @@ export class RemoteStore {
 
   note(call: Omit<RemoteCall, 'at'>): void {
     const id = this.db.run('INSERT INTO remote_calls (at, who, call, address, outcome) VALUES (?, ?, ?, ?, ?)',
-      new Date().toISOString(), call.who.slice(0, 80), call.call.slice(0, 120), call.address.slice(0, 64), call.outcome.slice(0, 200)).lastId;
+      new Date().toISOString(), logText(call.who, 80), logText(call.call, 120), logText(call.address, 64), logText(call.outcome, 200)).lastId;
     if (id % 100 === 0) this.db.run('DELETE FROM remote_calls WHERE id <= ?', id - CALLS_KEPT);
+  }
+
+  /** Adds counted refusals ("minute" is an ISO time cut to the minute) and forgets old counts. */
+  addRefusals(counts: { minute: string; reason: string; count: number }[]): void {
+    if (!counts.length) return;
+    this.db.tx(() => {
+      for (const c of counts) {
+        this.db.run('INSERT INTO remote_refusals (minute, reason, count) VALUES (?, ?, ?) ON CONFLICT(minute, reason) DO UPDATE SET count = count + excluded.count',
+          c.minute, logText(c.reason, 80), c.count);
+      }
+      this.db.run('DELETE FROM remote_refusals WHERE minute < ?', new Date(Date.now() - REFUSALS_KEPT_MS).toISOString());
+    });
+  }
+
+  refusals(limit = 60): { minute: string; reason: string; count: number }[] {
+    return this.db.all('SELECT minute, reason, count FROM remote_refusals ORDER BY minute DESC, reason LIMIT ?', limit)
+      .map(r => ({ minute: String(r.minute), reason: String(r.reason), count: Number(r.count) }));
   }
 
   calls(limit = 100): RemoteCall[] {

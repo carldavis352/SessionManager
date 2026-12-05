@@ -9,7 +9,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { missingScopes, toolsFor } from '../../mcp/scopes.ts';
 import { PROTOCOL, SUPPORTED_PROTOCOLS, handleMessage, tools } from '../../mcp/server.ts';
-import { readBody } from '../http/respond.ts';
+import { readWithin } from './body.ts';
 import type { Principal, RemoteAccess } from './index.ts';
 
 /** The largest message taken (a prompt is at most 256 KB). */
@@ -48,9 +48,15 @@ export async function handleMcp(req: IncomingMessage, res: ServerResponse, remot
 
   let message: any;
   try {
-    message = JSON.parse((await readBody(req, MCP_BODY_LIMIT)).toString('utf8'));
+    message = JSON.parse((await readWithin(req, MCP_BODY_LIMIT, 30_000)).toString('utf8'));
   } catch (e) {
-    if ((e as { status?: number }).status === 413) return rpcError(res, 413, headers, -32600, 'Message too large');
+    const status = (e as { status?: number }).status;
+    if (status === 413) return rpcError(res, 413, headers, -32600, 'Message too large');
+    if (status === 408) {
+      // Not waited for any longer: the connection goes once this is said.
+      res.once('finish', () => req.socket.destroy());
+      return rpcError(res, 408, { ...headers, connection: 'close' }, -32600, 'The message took too long');
+    }
     return rpcError(res, 400, headers, -32700, 'Parse error');
   }
   if (Array.isArray(message)) return rpcError(res, 400, headers, -32600, 'Batches are not supported in this protocol revision');

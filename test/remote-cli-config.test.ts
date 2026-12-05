@@ -15,7 +15,7 @@ test('remote settings: off by default; problems keep it off and are said', () =>
   assert.equal(off.enabled, false);
   assert.equal(off.port, 7445);
   assert.equal(off.host, '0.0.0.0');
-  assert.deepEqual(off.allowedRedirectHosts, ['claude.ai', 'claude.com', 'chatgpt.com']);
+  assert.deepEqual(off.allowedRedirectUris, ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback', 'https://chatgpt.com/connector_platform_oauth_redirect']);
   assert.deepEqual(off.problems, []);
   // Incomplete but off: no problem.
   assert.deepEqual(remoteSettings({ publicUrl: 'https://session.example.com' }).problems, []);
@@ -23,7 +23,7 @@ test('remote settings: off by default; problems keep it off and are said', () =>
   const on = remoteSettings({ enabled: true, publicUrl: 'https://Session.Example.com/', tls: { cert: `${ssl}session.pem`, key: `${ssl}session.key` } });
   assert.deepEqual(on.problems, []);
   assert.equal(on.publicUrl, 'https://session.example.com');
-  const bad = remoteSettings({ enabled: 'yes', port: 70_000, publicUrl: 'http://session.example.com', tls: 'none', allowedRedirectHosts: ['claude.ai/x'], rateLimit: { perMinute: 0 } });
+  const bad = remoteSettings({ enabled: 'yes', port: 70_000, publicUrl: 'http://session.example.com', tls: 'none', allowedRedirectUris: ['https://claude.ai:8443/cb'], rateLimit: { perMinute: 0 } });
   assert.equal(bad.enabled, false);
   assert.equal(bad.problems.length, 6, bad.problems.join('\n'));
   assert.match(remoteSettings({ enabled: true, publicUrl: 'https://session.example.com', tls: 'proxy' }).problems.join(), /on this machine only/);
@@ -44,7 +44,7 @@ test('remote enable writes manager.json and makes the keys; a dry run writes not
     assert.equal(await t.run('remote', 'enable', '--public-url', 'https://session.example.com', '--proxy', '--dry-run'), 0);
     assert.match(t.said(), /Would update/);
     assert.equal(read().remote, undefined);
-    assert.ok(!existsSync(join(dir, 'remote-keys.json')));
+    assert.ok(!existsSync(join(dir, 'remote', 'keys.json')));
 
     // Refused: no TLS said, plain http to the network, a public address that is not https.
     assert.equal(await t.run('remote', 'enable', '--public-url', 'https://session.example.com'), 2);
@@ -53,13 +53,13 @@ test('remote enable writes manager.json and makes the keys; a dry run writes not
     assert.equal(await t.run('remote', 'enable', '--public-url', 'https://session.example.com', '--tls-cert', join(dir, 'none.pem'), '--tls-key', join(dir, 'none.key')), 2);
     assert.equal(read().remote, undefined);
 
-    assert.equal(await t.run('remote', 'enable', '--public-url', 'https://session.example.com', '--proxy', '--port', '7446', '--redirect-hosts', 'claude.ai,chatgpt.com', '--trust-proxy'), 0);
+    assert.equal(await t.run('remote', 'enable', '--public-url', 'https://session.example.com', '--proxy', '--port', '7446', '--redirect-uris', 'https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect', '--trust-proxy'), 0);
     const remote = read().remote;
     assert.deepEqual(remote, {
-      enabled: true, publicUrl: 'https://session.example.com', tls: 'proxy', host: '127.0.0.1', port: 7446, trustProxy: true, allowedRedirectHosts: ['claude.ai', 'chatgpt.com'],
+      enabled: true, publicUrl: 'https://session.example.com', tls: 'proxy', host: '127.0.0.1', port: 7446, trustProxy: true, allowedRedirectUris: ['https://claude.ai/api/mcp/auth_callback', 'https://chatgpt.com/connector_platform_oauth_redirect'],
     });
     assert.equal(read().dashboardToken, DASHBOARD_TOKEN, 'the rest of manager.json is kept');
-    const keys = join(dir, 'remote-keys.json');
+    const keys = join(dir, 'remote', 'keys.json');
     assert.ok(existsSync(keys));
     if (process.platform !== 'win32') assert.equal(statSync(keys).mode & 0o777, 0o600);
     assert.match(t.said(), /EXPERIMENTAL/);
