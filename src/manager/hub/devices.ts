@@ -13,6 +13,8 @@ export class Devices {
   private parts: StateParts;
   private uploads: Uploads;
   private repoLists = new Map<string, { at: number; list: Promise<RepoInfo[]> }>();
+  /** Told each time a device lists its repositories (the commit emails are set from it). */
+  readonly onListed: ((deviceId: string, repos: RepoInfo[]) => void)[] = [];
 
   constructor(ctx: HubContext, parts: StateParts, uploads: Uploads) {
     this.ctx = ctx;
@@ -112,7 +114,8 @@ export class Devices {
     if (cached && !fresh && Date.now() - cached.at < 5_000) return cached.list;
     const list = this.ctx.ask(deviceId, { type: 'repos', ...(fresh ? { fresh: true } : {}) }).then(reply => reply.repos ?? []);
     this.repoLists.set(deviceId, { at: Date.now(), list });
-    list.catch(() => { if (this.repoLists.get(deviceId)?.list === list) this.repoLists.delete(deviceId); });
+    list.then(repos => { for (const listener of this.onListed) listener(deviceId, repos); },
+      () => { if (this.repoLists.get(deviceId)?.list === list) this.repoLists.delete(deviceId); });
     return list;
   }
 

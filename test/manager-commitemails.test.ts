@@ -1,0 +1,115 @@
+// A company's commit email on the manager: which repository wants which, what is asked of a device
+// (set where it is not used yet, put back only what the manager set), when the devices are looked
+// at again, and what a session starting in such a repository is told.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ManagerMessage, RepoAsk, RepoInfo } from '../src/shared/protocol/index.ts';
+import { commitEmailSection, emailStep, emailsFor, wantedEmails, withCommitEmail } from '../src/manager/text/commitemails.ts';
+import { device, makeHub, until, wait, worker } from './manager-helpers.ts';
+
+const API = '/home/alex/projects/acme/api';
+const KEY = 'github.com/acme-co/api';
+const repo = (over: Partial<RepoInfo> = {}): RepoInfo => ({ path: API, name: 'api', remote: 'https://github.com/acme-co/api.git', changed: 0, ...over });
+const company = (name: string, repos: string[], commitEmail?: string) => ({ id: name.toLowerCase(), name, repos, ...(commitEmail ? { commitEmail } : {}) });
+
+test('a repository gets the email of the first company by name that has one', () => {
+  const wanted = wantedEmails([company('Zeta', [KEY], 'dev@zeta.example'), company('Acme Co', [KEY], 'dev@acme.example'), company('Bare', ['x'])]);
+  assert.deepEqual([...wanted], [[KEY, { email: 'dev@acme.example', company: 'Acme Co' }]]);
+});
+
+test('each repository is asked only what changes it, and only the manager\'s own email is taken back', () => {
+  const want = 'dev@acme.example';
+  assert.deepEqual(emailStep(repo(), want, undefined), { ask: { what: 'commitEmail', email: want } });
+  assert.deepEqual(emailStep(repo({ email: want }), want, undefined), {}, 'git uses it already');
+  assert.deepEqual(emailStep(repo({ email: want }), want, { email: 'old@acme.example' }), { forget: true });
+  assert.deepEqual(emailStep(repo({ error: 'broken' }), want, undefined), {});
+  assert.deepEqual(emailStep(repo({ untrusted: { id: 'u1', keys: ['core.sshCommand'] } }), want, undefined), {}, 'nothing is done in an untrusted repository');
+  // No longer wanted: put back what it had, where it still says what the manager set.
+  assert.deepEqual(emailStep(repo({ email: want }), undefined, { email: want, before: 'me@home.example' }),
+    { ask: { what: 'commitEmail', email: null, was: want, back: 'me@home.example' } });
+  assert.deepEqual(emailStep(repo({ email: 'mine@home.example' }), undefined, { email: want }), { forget: true }, 'changed by someone since: left alone');
+  assert.deepEqual(emailStep(repo(), undefined, undefined), {});
+});
+
+test('a session is told the email for the repositories its folders are in, once', () => {
+  const wanted = wantedEmails([company('Acme Co', [KEY], 'dev@acme.example')]);
+  const list = emailsFor([`${API}/src`, API, '/home/alex/projects/other'], [repo(), repo({ path: '/home/alex/projects/other', name: 'other', remote: undefined })], 'dev-1', wanted);
+  assert.deepEqual(list, [{ name: 'api', path: API, email: 'dev@acme.example' }]);
+  const prompt = withCommitEmail('Fix the build', list)!;
+  assert.match(prompt, /^Fix the build\n\n## Commit email\nMake every commit in api \(\/home\/alex\/projects\/acme\/api\) as dev@acme\.example\./);
+  assert.equal(withCommitEmail(prompt, list), prompt, 'not twice');
+  assert.equal(withCommitEmail('', list), '', 'no prompt, nothing to add to');
+  assert.equal(commitEmailSection([]), '');
+});
+
+/** A hub with a fake worker whose one repository keeps its own git config. */
+function setup(over: Partial<RepoInfo> = {}) {
+  const hub = makeHub();
+  let state = repo(over);
+  const asks: RepoAsk[] = [];
+  const w = worker(hub, (m: ManagerMessage) => {
+    if (m.type === 'repos') return { repos: [{ ...state }] };
+    if (m.type === 'start') return { session: { id: 'new-1', deviceId: 'dev-1', provider: m.provider, cwd: m.cwd, status: 'running', createdAt: new Date().toISOString(), startedBy: 'dashboard', ...(m.prompt ? { title: m.prompt.slice(0, 20) } : {}) } };
+    if (m.type !== 'repo' || m.ask.what !== 'commitEmail') return undefined;
+    asks.push(m.ask);
+    const before = state.email;
+    if (m.ask.email) {
+      state = { ...state, email: m.ask.email };
+      return { repo: { email: m.ask.email, emailSet: true, ...(before ? { emailBefore: before } : {}) } };
+    }
+    if (state.email === m.ask.was) state = { ...state, ...(m.ask.back ? { email: m.ask.back } : { email: undefined }) };
+    return { repo: state.email ? { email: state.email } : {} };
+  });
+  w.hello(device({ repos: true, commitEmail: true }));
+  return { hub, w, asks, state: () => state };
+}
+
+test('the manager sets a company\'s email in its repositories, and puts back what was there when it is cleared', async () => {
+  const { hub, asks, state } = setup({ email: 'me@home.example' });
+  try {
+    const acme = hub.tasks.addCompany({ name: 'Acme Co' });
+    hub.tasks.fileCompanyRepos(acme.id, { add: [KEY] });
+    await hub.devices.repos('dev-1', true);
+    await hub.commitEmails.idle;
+    assert.deepEqual(asks, [], 'no email wanted, nothing asked');
+
+    hub.tasks.updateCompany(acme.id, { commitEmail: 'dev@acme.example' });
+    await until(() => state().email === 'dev@acme.example');
+    assert.deepEqual(asks, [{ what: 'commitEmail', email: 'dev@acme.example' }]);
+    // Listed again: nothing more to do.
+    await hub.devices.repos('dev-1', true);
+    await hub.commitEmails.idle;
+    assert.equal(asks.length, 1);
+
+    hub.tasks.updateCompany(acme.id, { commitEmail: '' });
+    await until(() => state().email === 'me@home.example');
+    assert.deepEqual(asks[1], { what: 'commitEmail', email: null, was: 'dev@acme.example', back: 'me@home.example' });
+    assert.equal(hub.ctx.store.settings.get('repo-emails'), undefined, 'nothing left to take back');
+  } finally { hub.close(); }
+});
+
+test('taking a repository out of the company, or deleting the company, puts its email back too', async () => {
+  const { hub, state } = setup();
+  try {
+    const acme = hub.tasks.addCompany({ name: 'Acme Co', commitEmail: 'dev@acme.example' });
+    hub.tasks.fileCompanyRepos(acme.id, { add: [KEY] });
+    await until(() => state().email === 'dev@acme.example');
+    hub.tasks.deleteCompany(acme.id);
+    await until(() => state().email === undefined);
+  } finally { hub.close(); }
+});
+
+test('a session started in such a repository is told the email in its first prompt', async () => {
+  const { hub, w } = setup();
+  try {
+    const acme = hub.tasks.addCompany({ name: 'Acme Co', commitEmail: 'dev@acme.example' });
+    hub.tasks.fileCompanyRepos(acme.id, { add: [KEY] });
+    await hub.sessions.start('dev-1', { provider: 'claude', cwd: `${API}/web`, prompt: 'Fix the build', startedBy: 'dashboard' });
+    const start = w.of('start').at(-1)!;
+    assert.match(start.prompt ?? '', /Fix the build\n\n## Commit email\nMake every commit in api .* as dev@acme\.example\./);
+    // No prompt: nothing is added.
+    await hub.sessions.start('dev-1', { provider: 'claude', cwd: API, startedBy: 'dashboard' });
+    assert.equal(w.of('start').at(-1)!.prompt, undefined);
+    await wait(10);
+  } finally { hub.close(); }
+});

@@ -10,7 +10,7 @@ import { loadJson, saveJson } from '../../lib/storage.ts';
 import { plural, sessionName } from '../../logic/sessions.ts';
 import type { Scope } from '../../logic/work.ts';
 import { repoAddress } from '../../logic/repoboard.ts';
-import { openCount, readWorkPlace, repoGroups, repoKeyName, tasksIn, toDo, workAddress } from '../../logic/work.ts';
+import { commitsAs, openCount, readWorkPlace, repoGroups, repoKeyName, tasksIn, toDo, workAddress } from '../../logic/work.ts';
 import { app, deviceById, onChange, sessionById, status } from '../../app/state.ts';
 import { nav } from '../../app/nav.ts';
 import { knownRepos, onWork, repoBoard, work } from '../../app/work.ts';
@@ -146,14 +146,17 @@ function renderHead(): void {
   const pr = project(scope?.projectId);
   const tasks = scope ? tasksIn(work.now.tasks, scope) : [];
   const projects = work.now.projects.filter(x => x.companyId === c?.id);
-  const key = JSON.stringify([c, pr, projects.map(x => [x.id, x.name]), tasks.map(t => t.status)]);
+  const groups = repoGroups(knownRepos());
+  const copies = (c?.repos ?? []).flatMap(k => groups.get(k)?.copies ?? []);
+  const emailLine = commitsAs(c?.commitEmail, copies, id => !!deviceById(id)?.commitEmail, id => deviceById(id)?.name ?? 'a device');
+  const key = JSON.stringify([c, pr, projects.map(x => [x.id, x.name]), tasks.map(t => t.status), emailLine]);
   if (key === headKey) return;
   headKey = key;
   setText(p.title, pr?.name ?? c?.name ?? '');
   setText(p.sub, !c ? '' : pr
     ? [`Project of ${c.name}`, plural(pr.repos.length, 'repository', 'repositories'), pr.description].filter(Boolean).join(' · ')
     : [plural(projects.length, 'project'), `${openCount(tasks)} open ${openCount(tasks) === 1 ? 'task' : 'tasks'}`, plural(c.repos.length, 'repository', 'repositories'),
-      c.commitEmail ? `commits as ${c.commitEmail}` : ''].filter(Boolean).join(' · '));
+      emailLine].filter(Boolean).join(' · '));
   p.filter.replaceChildren(h('option', { value: '', textContent: 'All projects' }), ...projects.map(x => h('option', { value: x.id, textContent: x.name })));
   p.filter.value = pr?.id ?? '';
   show(p.filter, projects.length > 0);

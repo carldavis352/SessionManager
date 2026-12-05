@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BoardTask, RepoBoard, Skill } from '../src/shared/protocol/index.ts';
 import {
+  commitsAs,
   bestDevice, boardColumns, cardMarks, dropChange, foldersOn, noteKind, openCount, readWorkPlace, repoGroups, reposFor, runPrompt, taskChanges, tasksIn, toDo, workAddress,
 } from '../web/src/logic/work.ts';
 import { formOf, skillChanged, skillFor, skillHeader, skillReach, textsOf, versionShown, versionsIn } from '../web/src/logic/skills.ts';
@@ -143,4 +144,12 @@ test('Save sends only what the owner changed in a task\'s dialog, so a report th
   assert.deepEqual(taskChanges(opened, { ...same, title: 'Add a dark mode', projectId: null, skills: ['style'], keepGoing: true }),
     { title: 'Add a dark mode', projectId: null, skills: ['style'], keepGoing: true });
   assert.deepEqual(taskChanges({}, { ...same, projectId: null, repos: [] }), { title: 'Add dark mode', status: 'review' }, 'a new task: from empty');
+});
+
+test('a company\'s line says how many copies do not commit with its email yet, and which devices need an update', () => {
+  const name = (id: string) => ({ a: 'workstation', b: 'laptop' } as Record<string, string>)[id] ?? id;
+  assert.equal(commitsAs(undefined, [], () => true, name), '');
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }], () => true, name), 'commits as dev@acme.example');
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }, { deviceId: 'b' }, { deviceId: 'b', email: 'x@y.example' }], id => id === 'a', name),
+    'commits as dev@acme.example (not yet in 2 of 3 copies; the app on laptop needs an update to set it)');
 });

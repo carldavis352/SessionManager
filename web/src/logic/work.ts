@@ -174,3 +174,17 @@ export function readWorkPlace(params: URLSearchParams): { scope: Scope | null; t
     ...(Number.isSafeInteger(task) && task > 0 ? { taskId: task } : {}),
   };
 }
+
+/**
+ * The company's commit email, and how many copies of its repositories do not commit with it yet
+ * (naming the devices whose app cannot set it). '' without one.
+ */
+export function commitsAs(email: string | undefined, copies: readonly { deviceId: string; email?: string }[],
+  canSet: (deviceId: string) => boolean, deviceName: (deviceId: string) => string): string {
+  if (!email) return '';
+  const behind = copies.filter(c => c.email !== email);
+  if (!behind.length) return `commits as ${email}`;
+  const old = [...new Set(behind.filter(c => !canSet(c.deviceId)).map(c => deviceName(c.deviceId)))];
+  return `commits as ${email} (not yet in ${behind.length} of ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}` +
+    `${old.length ? `; the app on ${old.join(', ')} needs an update to set it` : ''})`;
+}
