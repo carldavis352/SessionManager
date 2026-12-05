@@ -9,7 +9,8 @@
 Remote access lets an AI app that runs in the cloud (a Claude custom connector, a ChatGPT
 connector, any remote MCP client) use the [session tools](mcp.md) over the internet: list and read
 sessions, start and prompt them, keep tasks. It adds a second listener to the manager that serves
-only the remote MCP endpoint, its OAuth sign-in and a consent page.
+only the remote MCP endpoint, its OAuth sign-in and a page that waits while you approve the
+connection in your dashboard. Nothing on the internet-facing side ever asks for your password.
 
 - [Why Tailscale-only is the default](#why-tailscale-only-is-the-default)
 - [Threat model](#threat-model)
@@ -36,20 +37,21 @@ What it defends against, and how:
 | Threat | Defence |
 | --- | --- |
 | Someone on the internet calling the tools | Every `/mcp` call needs a bearer token: an access token this manager signed (Ed25519, at most an hour, for this `/mcp` address and issuer only), or an AI app token you explicitly allowed remotely. The connection behind it is checked on every call, so taking it back works at once. |
-| A malicious app tricking you into approving it | The consent page shows the name the app gave itself (marked as unchecked), the host it will send you back to, and each scope, which you can untick. Redirects go only to hosts you allow (`claude.ai`, `claude.com`, `chatgpt.com` by default), over https. Approving needs your dashboard password (or the dashboard token, or a dashboard sign-in in that browser). |
+| A stranger connecting an app of their own | Apps can register and ask for a connection only while you allow one (Access → Remote AI connections → Allow a new connection, ten minutes). Each request waits until you approve or deny it **in the dashboard**, which shows the app's name, its full callback address, the scopes (you can untick any), the address it asked from, and a six-character code that the app's page shows too: approve only when the codes match. An approval closes the window; three requests denied or left to run out (after ten minutes) close it too. |
+| A malicious app sending the code elsewhere | Apps are sent back only to exact callback addresses: by default the documented Claude and ChatGPT ones (verify them against the apps' current docs), or one you give for one window. No other host, port, query or written variant is accepted. |
+| Password guessing | There is nothing to guess: the remote side takes no password, dashboard token or dashboard sign-in, and nothing it does touches the dashboard's own sign-in or its limits. Approving needs the owner signed in on the dashboard page itself (not the dashboard token, which an overseer session's tools hold). |
 | A stolen authorization code | PKCE with S256 is required; a code works once, for one minute, for the app and redirect it was issued to. A code used twice takes back the connection made with it. |
 | A stolen refresh token | Refresh tokens rotate on every use and are stored only as hashes. One used twice (the app and a thief both using it) takes the whole connection back. |
 | Forged or confused tokens | Only `EdDSA` with this manager's own keys is accepted: no `none`, no `HS256` signed with the public key, no keys carried in the token. Issuer, audience and lifetime are checked. |
-| Password guessing on the consent page | The dashboard's own throttling (per address and overall), plus a limit of 20 sign-in, registration and token requests a minute per address. |
-| Floods | Rate limits per address and per connection (`rateLimit`), 1 MB bodies on `/mcp`, 16 KB elsewhere, header and request time limits. |
-| DNS rebinding, other sites in your browser | Only requests naming the public address's host are answered (421 otherwise). `/mcp` and the token endpoints refuse browser origins other than the public address and the allowed app hosts. The consent form refuses posts from any other page and cannot be framed. |
+| Floods | Rate limits per address (IPv6 by /64) and per connection (`rateLimit`), 20 registration, authorization and token requests a minute per address, at most 16 requests at once per address (and 32 connections with its own TLS), 1 MB bodies on `/mcp` and 8 KB elsewhere, bodies cut off after 10 seconds, at most three requests waiting per app and per address and five registrations per address in a window. Refused requests without valid credentials are counted per minute (shown under Access), not logged one by one. |
+| DNS rebinding, other sites in your browser | Only requests naming the public address's host are answered (421 otherwise). `/mcp` and the token endpoints refuse browser origins other than the public address and the allowed app hosts. The waiting page has no form and cannot be framed. |
 | Plain-text interception | It never serves plain http to the network: either it has its own certificate, or (`"tls": "proxy"`) it listens on 127.0.0.1 only behind a TLS proxy. HSTS on every answer. |
 | A bug in the remote part reaching the dashboard | The remote listener has no route to the dashboard, its API, `/ui` or `/worker`; WebSocket upgrades are refused. Tools call the API in-process with an AI-app-level identity and an allow-list of the exact routes the tools use. |
 
 What it does **not** defend against: a compromised AI provider or AI app account (whoever controls
 the app's side of an approved connection can do what its scopes allow); prompt injection that makes
 the AI misuse the tools it was given (give the narrowest scopes you can); your TLS proxy or its
-account being compromised; a weak dashboard password. Everything a remote connection does is shown
+account being compromised; approving a request without checking its code. Everything a remote connection does is shown
 in the dashboard and logged, so you can see it and take the connection back.
 
 ## What is never exposed
@@ -70,8 +72,9 @@ On the manager's computer (add `--data-dir` if it keeps its files elsewhere). Yo
 name (here `session.example.com`) that reaches this computer, and TLS for it. Then restart the
 manager. `--dry-run` shows what would change without writing anything.
 
-The command writes the `remote` block of `manager.json` and makes the signing keys in the data
-folder (`remote-keys.json`, readable by this account only).
+The command writes the `remote` block of `manager.json` and makes the signing keys in a folder of
+their own in the data folder (`remote/keys.json`): the folder is made this account's only (0700, and
+on Windows an access list for this account alone) before the keys go in, and the file is 0600.
 
 ```sh
 session-manager remote status
@@ -86,7 +89,7 @@ keeps running).
 Caddy gets and renews a certificate by itself. Remote access listens on 127.0.0.1 only:
 
 ```sh
-session-manager remote enable --public-url https://session.example.com --proxy --trust-proxy
+session-manager remote enable --public-url https://session.example.com --proxy
 ```
 
 ```caddyfile
@@ -95,15 +98,17 @@ session.example.com {
 }
 ```
 
-`--trust-proxy` makes it believe the `X-Forwarded-For` Caddy sets (from 127.0.0.1 only), so rate
-limits count each client's address rather than the proxy's.
+In proxy mode the listener is on 127.0.0.1 only, so it believes the `X-Forwarded-For` and
+`X-Forwarded-Proto` the proxy sets: rate limits count each client's address rather than the
+proxy's. Make sure the proxy sets them (Caddy and `cloudflared` do). `--trust-proxy` additionally
+believes `X-Forwarded-Host`, for a proxy that rewrites the Host header; leave it off otherwise.
 
 ### Behind Cloudflare Tunnel
 
 No open port on your router: `cloudflared` connects out to Cloudflare.
 
 ```sh
-session-manager remote enable --public-url https://session.example.com --proxy --trust-proxy
+session-manager remote enable --public-url https://session.example.com --proxy
 cloudflared tunnel create session-manager
 cloudflared tunnel route dns session-manager session.example.com
 ```
@@ -139,26 +144,38 @@ manager reads the files when it starts: restart it after renewing them.
 ## Adding it to an AI app
 
 The address to give is the public address with `/mcp`, e.g. `https://session.example.com/mcp`
-(Access → Remote AI connections shows it). The app finds the sign-in by itself (OAuth metadata at
-`/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`), registers
-itself, and opens the consent page in your browser. Approve it with your dashboard password,
-choosing what it may do.
+(Access → Remote AI connections shows it). Each time:
+
+1. In the dashboard, open Access → Remote AI connections and choose **Allow a new connection for
+   10 minutes** (optionally naming the app you are about to add; for an app whose callback is not
+   in the list shown there, give its exact callback address).
+2. Add the connector in the app. It finds the sign-in by itself (OAuth metadata at
+   `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`), registers
+   itself, and opens a page that says *Waiting for approval in your dashboard* with a code.
+3. In the dashboard the request appears with the same code, the app's name, its full callback
+   address, the address it asked from and the scopes. Untick what it should not have and approve
+   (or deny). The app's page goes on by itself.
+
+`session-manager remote status` also shows whether a window is open and what waits in it.
 
 These steps follow each app's documentation at the time of writing; they have not been tried.
 
 ### Claude custom connector
 
 Claude (web or desktop): Settings → Connectors → Add custom connector. Name it, paste the `/mcp`
-address, and add it; then Connect, which opens the consent page. Claude sends you back to
-`claude.ai` (or `claude.com`), both allowed by default.
+address, and add it; then Connect, which opens the waiting page. Claude's callbacks
+(`https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`) are allowed
+by default; check them against Claude's current documentation.
 
 ### ChatGPT connector
 
 ChatGPT: Settings → Connectors (with developer mode on, if your plan asks for it) → Create. Paste
-the `/mcp` address and choose OAuth. ChatGPT sends you back to `chatgpt.com`, allowed by default.
+the `/mcp` address and choose OAuth. ChatGPT's callback
+(`https://chatgpt.com/connector_platform_oauth_redirect`) is allowed by default; check it against
+ChatGPT's current documentation.
 
 If an app cannot register itself (or you turned registration off with `--no-registration`), add it
-under Access → Remote AI connections → Add an app by hand, with its redirect URI, and give the app
+under Access → Remote AI connections → Add an app by hand, with its exact callback address, and give the app
 the client ID (and secret) shown once.
 
 ### Apps that cannot sign in with OAuth
@@ -179,7 +196,7 @@ address. Such a token does not expire until you take it back: prefer OAuth where
 A connection lists only the tools its scopes cover; calling another is refused (HTTP 403,
 `insufficient_scope`) before it runs. Within its scopes it follows the same rules as an AI app
 token (see [what the tools can and cannot do](mcp.md#what-the-tools-can-and-cannot-do)). When an app
-asks for no scopes, the consent page offers all three with only `sessions:read` ticked.
+asks for no scopes, the dashboard offers all three with only `sessions:read` ticked.
 
 ## Seeing and taking back connections
 
@@ -190,8 +207,10 @@ Access → Remote AI connections lists:
   next call).
 - **Apps registered**: remove one to take back all its connections too.
 - **AI app tokens allowed remotely**.
-- **Recent remote calls**: every call (who, which tool, when, from which address, and how it went),
-  every consent decision and token request. What a connection changed also appears in the
+- **Requests waiting** while a window is open, with their codes.
+- **Recent remote calls**: every call made with valid credentials (who, which tool, when, from which
+  address, and how it went), every approval decision, registration and token request; and, apart,
+  per-minute counts of requests refused without valid credentials (kept a week). What a connection changed also appears in the
   dashboard's own record of AI app changes, named `<app> (remote)`.
 
 An app can also revoke its own tokens (`/oauth/revoke`, RFC 7009).
@@ -207,8 +226,12 @@ An app can also revoke its own tokens (`/oauth/revoke`, RFC 7009).
   "host": "127.0.0.1",
   "publicUrl": "https://session.example.com",
   "tls": "proxy",
-  "trustProxy": true,
-  "allowedRedirectHosts": ["claude.ai", "claude.com", "chatgpt.com"],
+  "trustProxy": false,
+  "allowedRedirectUris": [
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect"
+  ],
   "registration": true,
   "rateLimit": { "perMinute": 120, "perClientPerMinute": 60 }
 }
@@ -220,9 +243,9 @@ An app can also revoke its own tokens (`/oauth/revoke`, RFC 7009).
 | `port`, `host` | `7445`, `0.0.0.0` | Where the listener is. With `"tls": "proxy"` the host must be a loopback address. |
 | `publicUrl` | none | The https address apps use, without a path. It is the OAuth issuer; tokens are for `publicUrl/mcp`; it is the only Host answered. |
 | `tls` | none | `{ "cert": <full path>, "key": <full path> }`, or `"proxy"`. Required. |
-| `trustProxy` | `false` | Believe `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` from a proxy on this machine. |
-| `allowedRedirectHosts` | `claude.ai`, `claude.com`, `chatgpt.com` | Where apps may send you back after the consent page (https; plain http only to `localhost` when you list it). |
-| `registration` | `true` | Apps may register themselves (dynamic client registration). Off: you add them under Access. |
+| `trustProxy` | `false` | In proxy mode, also believe `X-Forwarded-Host`. (`X-Forwarded-For` and `-Proto` are always believed in proxy mode and never otherwise.) |
+| `allowedRedirectUris` | the Claude and ChatGPT callbacks above | The exact callback addresses apps may be sent back to: https, a host name and a path, no port, query or fragment. Verify the defaults against the apps' current docs. |
+| `registration` | `true` | Apps may register themselves (dynamic client registration), only while an approval window is open. Off: you add them under Access. |
 | `rateLimit` | 120 and 60 | Requests a minute per address, and per connection. |
 
 `session-manager remote rotate-keys` makes a new signing key; the one before keeps verifying tokens
@@ -254,4 +277,4 @@ session-manager remote disable
 and restart the manager. The listener is gone; approved connections, registered apps and keys are
 kept (and still listed under Access, where you can take them back) for when it is turned on again.
 To remove everything, take back the connections and apps under Access, then delete
-`remote-keys.json` from the data folder. Remember to remove the DNS name or tunnel too.
+the `remote` folder from the data folder. Remember to remove the DNS name or tunnel too.
