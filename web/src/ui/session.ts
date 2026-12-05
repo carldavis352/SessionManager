@@ -164,7 +164,7 @@ export function renderSession(): void {
   skills.title = s.skills?.length ? `It has: ${s.skills.map(skillName).join(', ')}. Give it more, or take some away.` : 'Give this session skills';
   const inGroups = groupsOf(s.id).length;
   setText(groups, inGroups ? `Groups (${inGroups})` : 'Groups');
-  copyId.title = `Copy its ID, ${copiedIdOf(s)}`;
+  copyId.title = copiedIdOf(s) === s.id ? `Copy its ID, ${s.id}` : `Copy its ${aiNames[s.provider] ?? s.provider} ID, ${copiedIdOf(s)} (what its resume takes). Its ID in this app: ${s.id}`;
   // A terminal is only its command line; a found session has no terminal to type into.
   show($('tab-chat'), !terminal);
   show($('tab-summary'), !terminal);
@@ -193,6 +193,8 @@ function sessionMenu(): void {
     { label: 'Copy text', act: openCopyText },
     chat ? asItem($<HTMLButtonElement>('chat-copy')) : null,
     chat ? asItem($<HTMLButtonElement>('chat-download'), { label: 'Download chat' }) : null,
+    chat && !$('chat-code-label').hidden ? { label: $<HTMLInputElement>('chat-code-only').checked ? 'Show all of the conversation' : 'Only code blocks', act: () => $('chat-code-only').click() } : null,
+    asItem($<HTMLButtonElement>('files-toggle'), { label: $('files-toggle').getAttribute('aria-pressed') === 'true' ? 'Hide the files changed' : 'Files changed where it works' }),
     !s.external && !isTerminal(s.provider) && deviceOf(s)?.uploadFolders ? { label: 'Where pictures and files go…', act: openUploadsFolder } : null,
   ]);
 }

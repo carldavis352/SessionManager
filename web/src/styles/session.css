@@ -41,6 +41,7 @@ html, body { overscroll-behavior-y: none; }
 .composer button { flex: none; white-space: nowrap; }
 .composer textarea { resize: vertical; min-height: 44px; max-height: 40vh; }
 .composer.dropping textarea { outline: 2px dashed var(--accent); }
+.terminal-pane.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; }
 #attach { display: inline-flex; align-items: center; gap: 6px; }
 .clip-icon { flex: none; }
 .attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

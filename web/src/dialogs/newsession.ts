@@ -124,7 +124,8 @@ function fillDevice(): void {
     p.dirs.replaceChildren();
     for (const d of device.addDirs ? here.dirs : []) addDirRow(d, false);
     p.reposHint.textContent = [here.cwd ? `In ${task.repos.length - here.missing.length} of its repositories here.` : '',
-      here.missing.length ? `${device.name} does not have ${here.missing.join(', ')}.` : ''].filter(Boolean).join(' ');
+      here.missing.length ? `${device.name} does not have ${here.missing.join(', ')}.` : '',
+      here.dirs.length && !device.addDirs ? `The app on ${device.name} opens one folder only until it is updated: the session works in the first.` : ''].filter(Boolean).join(' ');
   }
   if (device && !p.cwd.value) p.cwd.value = task?.cwd ?? device.roots[0] ?? '';
   void fillCli();
