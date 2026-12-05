@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { windowsTool } from '../src/worker/wintools.ts';
 import { createWindowsProbe, parseEnviron, parseProcStat, parseTasklist, parseWindowsDetails, sameStart } from '../src/worker/processes.ts';
 
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+import { until } from './helpers.ts';
 
 test('process list parsing', () => {
   const names = parseTasklist('"claude.exe","17316","Console","1","412,000 K"\r\n"System Idle Process","0","Services","0","8 K"\r\n\r\n');
@@ -49,8 +49,7 @@ test('PowerShell is started at most once per interval; pids asked meanwhile wait
   assert.equal(second.get(11)!.name, 'codex.exe', 'known ones come from what was found before');
 
   now = 60;
-  await wait(70); // the queued lookup runs as soon as it is allowed
-  assert.equal(probe.runs(), 2);
+  await until(() => probe.runs() === 2); // the queued lookup runs as soon as it is allowed
   assert.deepEqual(calls[1]!.slice(-1), ['12']);
   const third = await probe.details([11, 12]);
   assert.equal(probe.runs(), 2);

@@ -67,6 +67,10 @@ the people working on it.
   Validate everything that arrives over the network before using it.
 - Tests next to the behaviour they cover in `test/`; no real CLIs, network or user files. Use
   fake workers and temp directories.
+- Tests wait for what they need (`until` in `test/helpers.ts`, events, promises), never for a guessed
+  delay, and every time limit they enforce is scaled by `SM_PERF_SLACK`. Latency tests are named
+  `*.perf.test.ts`; `npm test` runs them one at a time after the other files, so they have the CPU to
+  themselves.
 
 ## Performance rules (terminals must never lag)
 

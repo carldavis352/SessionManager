@@ -5,16 +5,10 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileFollower } from '../src/worker/files/follow.ts';
+import { SLACK, until } from './helpers.ts';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function until(check: () => boolean, timeoutMs = 3000): Promise<void> {
-  const start = Date.now();
-  while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error('Timed out waiting for condition');
-    await sleep(10);
-  }
-}
 
 function folder() {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-follow-')));
@@ -24,10 +18,13 @@ function folder() {
   return dir;
 }
 
+/** Changes this close together are told as one; long enough that a busy machine delivers a file's events inside it. */
+const SETTLE = 100;
+
 test('a followed file is said to have changed the moment it does, and only that file', async () => {
   const dir = folder();
   const told: string[] = [];
-  const follower = new FileFollower((path, file) => told.push(`${path}|${file}`), { settleMs: 40, keepMs: 5_000 });
+  const follower = new FileFollower((path, file) => told.push(`${path}|${file}`), { settleMs: SETTLE, keepMs: 60_000 });
   try {
     const main = join(dir, 'src', 'main.ts');
     follower.follow('/repo', 'src/main.ts', main);
@@ -45,19 +42,19 @@ test('a followed file is said to have changed the moment it does, and only that 
     writeFileSync(main, 'two\n');
     writeFileSync(main, 'two\nthree\n');
     await until(() => told.length === 1);
-    await sleep(150);
+    await sleep(SETTLE * 2.5); // long enough for a second telling, if there were to be one
     assert.deepEqual(told, ['/repo|src/main.ts']);
 
     // Saved by writing a new file and renaming it over the old one: still followed, then and afterwards.
     writeFileSync(join(dir, 'src', 'main.ts.tmp'), 'four\n');
     renameSync(join(dir, 'src', 'main.ts.tmp'), main);
     await until(() => told.length === 2);
-    await sleep(150);
+    await sleep(SETTLE * 2.5);
     writeFileSync(main, 'five\n');
     await until(() => told.length === 3);
 
     // Deleted: that is a change too (the page then finds it gone).
-    await sleep(150);
+    await sleep(SETTLE * 2.5);
     rmSync(main);
     await until(() => told.length === 4);
   } finally {
@@ -70,14 +67,16 @@ test('a followed file is said to have changed the moment it does, and only that 
 test('a file is followed only for a while after it was last asked for, and only so many at once', async () => {
   const dir = folder();
   const told: string[] = [];
-  const follower = new FileFollower((_path, file) => told.push(file), { settleMs: 20, keepMs: 300, max: 2 });
+  // Far longer than a busy machine stalls a timer, so the watch cannot lapse while the test is only slow.
+  const KEEP = 1_000 * SLACK;
+  const follower = new FileFollower((_path, file) => told.push(file), { settleMs: 20, keepMs: KEEP, max: 2 });
   try {
     const main = join(dir, 'src', 'main.ts');
     follower.follow('/repo', 'src/main.ts', main);
     // Asked for again before the time is up, as an open page does: followed on.
-    await sleep(200);
+    await sleep(KEEP / 2);
     follower.follow('/repo', 'src/main.ts', main);
-    await sleep(200);
+    await sleep(KEEP * 0.6); // past when the first asking lapsed, well before the second
     assert.equal(follower.size, 1);
     writeFileSync(main, 'still followed\n');
     await until(() => told.length === 1);

@@ -166,12 +166,12 @@ test('a prompt from a session tool is held while its session waits for a key, an
   // Sent while the first still waits its turn: after it, not before.
   assert.equal((await hub.prompts.send(s.id, 'Then tell me', HERMES)).waitsFor, 'an approval');
   hub.tick(Date.now());
-  await wait(20);
+  await until(() => hub.state().queued.length === 2); // a held prompt leaves the line once it was delivered
   assert.deepEqual(pi.prompts().slice(1), ['Also update the README']);
   hub.tick(Date.now());
-  await wait(20);
+  await until(() => hub.state().queued.length === 1);
   hub.tick(Date.now());
-  await wait(20);
+  await until(() => hub.state().queued.length === 0);
   assert.deepEqual(pi.prompts().slice(1), ['Also update the README', 'And push it', 'Then tell me']);
   assert.deepEqual(pi.of('prompt').slice(1).map(m => m.source), ['tool', 'tool', 'tool']);
   assert.equal(hub.state().queued.length, 0);
@@ -243,8 +243,7 @@ test('what the manager says by itself waits while a session waits for a key; ski
   // Answered, and at work again: both are said, together.
   hub.workerMessage(host.link, { type: 'output', sessionId: overseer.id, data: AT_WORK });
   hub.tick(Date.now());
-  await wait(20);
-  assert.equal(host.prompts().length, before + 1);
+  await until(() => host.prompts().length === before + 1);
   assert.match(host.prompts().at(-1)!, new RegExp(`^\\[About task #1 "Deploy"\\]\\nIts session ${s.id}[\\s\\S]*wrote a report[\\s\\S]*\\n\\nThe owner gives you a skill for the rest of this session[\\s\\S]*### Skill: style`));
   hub.close();
 });

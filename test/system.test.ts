@@ -10,6 +10,7 @@ import { childEnv, extraDirs, findExecutable, isFullPath, parseCmdShim, resolveL
 import { ensurePrivateDir, onRestartRequest, readJson, writeJsonAtomic } from '../src/shared/files.ts';
 import { modelText } from '../src/shared/modeltext.ts';
 import { findTailnetIp, parseTailscaleStatus } from '../src/shared/tailscale.ts';
+import { until } from './helpers.ts';
 
 async function withDir(body: (dir: string) => Promise<void>): Promise<void> {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'sm-system-')));
@@ -148,13 +149,11 @@ test('a restart request file restarts the part once and is consumed', async () =
     let restarts = 0;
     const stop = onRestartRequest(dir, 'worker', () => { restarts++; }, 20);
     try {
-      await sleep(80);
+      await until(async () => !(await stat(request).then(() => true, () => false))); // the old request is cleared away
       assert.equal(restarts, 0);
-      await assert.rejects(stat(request));
       await writeFile(request, 'now');
-      await sleep(150);
+      await until(async () => restarts === 1 && !(await stat(request).then(() => true, () => false)));
       assert.equal(restarts, 1);
-      await assert.rejects(stat(request));
       // A request for the other part is not ours to act on.
       await writeFile(join(dir, 'manager.restart'), 'now');
       await sleep(80);

@@ -106,8 +106,7 @@ test('summaries are made on their own only once the owner turns that on, and the
   const w2 = worker(hub);
   w2.hello(device({ id: 'dev-2', name: 'laptop' }), [session({ id: sid(2), deviceId: 'dev-2' })]);
   hub.workerMessage(w2.link, { type: 'messages', sessionId: sid(2), messages: say(3) });
-  await wait(80);
-  assert.equal(ai.calls.length, 2);
+  await until(() => ai.calls.length === 2);
   const again = makeHub({}, store);
   assert.equal(again.ai.info().autoSummaries, true);
   assert.equal(again.ai.info().pruneSummarized, false);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SCREEN_TAIL, dropErased, plainScreen, screenQuestion, waitingForKey } from '../src/shared/screen.ts';
+import { SLACK, fastest } from './helpers.ts';
 
 test('what a CLI waits on is read from its screen', () => {
   const claude = 'Bash command\n  rm -rf build\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don\'t ask again for rm commands\n   3. No, and tell Claude what to do differently (esc)';
@@ -44,9 +45,8 @@ test('only a bounded tail of the output is looked at, however much was written',
   const approval = '\x1b[2J\x1b[HBash command\r\n  rm -rf build\r\n\r\n Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. No (esc)\r\n';
   // Megabytes of output without a clear: the work before is never scanned.
   const noisy = `${'\x1b[32mcompiling module\x1b[0m\r\n'.repeat(200_000)}${approval.slice(7)}`;
-  const started = performance.now();
-  const screen = plainScreen(noisy, 60);
-  assert.ok(performance.now() - started < 200, 'quick');
+  let screen = '';
+  assert.ok(fastest(() => { screen = plainScreen(noisy, 60); }) < 200 * SLACK, 'quick');
   assert.equal(waitingForKey(screen), 'an approval');
   assert.ok(screen.split('\n').length <= 60);
   // A tail cut in the middle of an escape sequence leaves no stray pieces of it.

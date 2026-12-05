@@ -13,7 +13,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node scripts/test.ts",
     "check:private": "node scripts/check-private.ts",
     "prepare": "git config core.hooksPath .githooks || true",
     "manager": "node src/manager/main.ts",
