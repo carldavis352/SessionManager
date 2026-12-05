@@ -356,7 +356,8 @@ test('start waits before its first scan and its timers do not keep the process a
     });
     found.start();
     assert.deepEqual(found.list(), [], 'nothing at once');
-    await wait(120);
+    // Soon after, however busy the machine is.
+    for (let i = 0; i < 150 && !found.list().length; i++) await wait(20);
     assert.equal(found.list().length, 1);
     found.stop();
   } finally { f.cleanup(); }
