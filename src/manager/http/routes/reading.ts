@@ -47,14 +47,9 @@ export function readingRoutes(router: Router): void {
   // A paste into a terminal's input line is keys typed: the owner's alone.
   router.post('/api/sessions/:id/input-line', async r => r.hub.uploads.placeInInput(r.params[0]!, await r.body()), { scope: 'owner' });
 
-  router.get('/api/artifacts', r => r.hub.artifacts.list());
-  router.post('/api/artifacts/refresh', async r => { await r.body(); return r.hub.artifacts.refresh(); });
-
-  // Summaries, questions and drafts by the manager's AI come in a later version.
-  const later = () => { throw new HubError('Not available yet: the manager\'s AI comes in a later version.', 503); };
-  router.get('/api/sessions/:id/summary', r => { r.hub.ctx.session(r.params[0]!); return { summary: null }; });
-  for (const path of ['/api/sessions/:id/summary', '/api/sessions/:id/ask', '/api/ask', '/api/skills/draft', '/api/repos/suggest',
-    '/api/repos/file', '/api/tasks/suggest-repos', '/api/tasks/overseer', '/api/tasks/:id/ask-report', '/api/tasks/:id/continue']) router.post(path, later);
+  // Handing tasks to the overseer, asking a session for its report and carrying a task on come in a later version.
+  const later = () => { throw new HubError('Not available yet: this comes in a later version.', 503); };
+  for (const path of ['/api/tasks/overseer', '/api/tasks/:id/ask-report', '/api/tasks/:id/continue']) router.post(path, later);
   // The Repos view (git on the devices) comes in a later version too.
   const reposLater = () => { throw new HubError('Not available yet: repositories come in a later version.', 503); };
   router.get('/api/repos', reposLater);

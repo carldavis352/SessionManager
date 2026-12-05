@@ -4,17 +4,20 @@ import type { BrowserMessage, DashboardState, OverseerInfo, WorkerMessage } from
 import { Password } from '../auth/password.ts';
 import { Tokens } from '../auth/tokens.ts';
 import type { Store } from '../store/index.ts';
+import { AI } from './ai.ts';
+import { Artifacts } from './artifacts.ts';
 import { Asking } from './asking.ts';
 import { Chat } from './chat.ts';
 import { HubContext } from './context.ts';
 import { Dashboards } from './dashboards.ts';
 import { Devices } from './devices.ts';
 import { Enrollment } from './enrollment.ts';
-import { Artifacts, Readers } from './extras.ts';
+import { Filing } from './filing.ts';
 import { Groups } from './groups.ts';
 import { Models } from './models.ts';
 import { Move } from './move.ts';
 import { Prompts } from './prompts.ts';
+import { Readers } from './readers.ts';
 import { Sessions } from './sessions.ts';
 import { Skills } from './skills.ts';
 import { StateParts } from './state.ts';
@@ -35,6 +38,8 @@ export class Hub {
   readonly password: Password;
   readonly parts: StateParts;
   readonly dashboards: Dashboards;
+  readonly ai: AI;
+  readonly filing: Filing;
   readonly asking: Asking;
   readonly prompts: Prompts;
   readonly workers: Workers;
@@ -61,6 +66,7 @@ export class Hub {
     this.parts = new StateParts(ctx);
     this.dashboards = new Dashboards(ctx, this.parts);
     this.tokens.onRevoke.push(id => this.dashboards.closeGrant(id));
+    this.ai = new AI(ctx, this.parts, this.dashboards);
     this.asking = new Asking(ctx);
     this.prompts = new Prompts(ctx, this.asking);
     this.enrollment = new Enrollment(ctx);
@@ -69,6 +75,7 @@ export class Hub {
     this.models = new Models(ctx, this.parts);
     this.skills = new Skills(ctx, this.prompts, this.asking);
     this.tasks = new Tasks(ctx, this.skills);
+    this.filing = new Filing(ctx, this.ai, this.tasks);
     this.taskWatch = new TaskWatch(ctx, this.tasks, this.prompts, this.asking);
     this.sessions = new Sessions(ctx, this.prompts, this.models, this.skills, this.tasks);
     this.groups = new Groups(ctx, this.sessions);
@@ -77,12 +84,13 @@ export class Hub {
     this.move = new Move(ctx, this.sessions, this.groups, this.devices);
     this.tools = new SessionTools(ctx, this.sessions);
     this.chat = new Chat(ctx);
-    this.artifacts = new Artifacts(ctx);
-    this.readers = new Readers(ctx, this.parts);
+    this.artifacts = new Artifacts(ctx, this.parts);
+    this.readers = new Readers(ctx, this.parts, this.ai);
 
     this.dashboards.work = () => this.tasks.board();
     this.asking.onAnswered = id => this.prompts.release(id);
-    this.workers.onMessages.push((id, before) => this.taskWatch.onMessages(id, before), (id, before) => this.artifacts.onMessages(id, before));
+    this.workers.onMessages.push((id, before) => this.taskWatch.onMessages(id, before), (id, before) => this.artifacts.onMessages(id, before),
+      (id, _before, added) => this.ai.summaries.noteMessages(id, added));
     this.workers.onHello.push((deviceId, link) => {
       // Its sessions' tools tokens before any session is started again there, and how to read agy.
       this.tools.send(deviceId);
@@ -145,6 +153,7 @@ export class Hub {
 
   close(): void {
     clearInterval(this.timer);
+    this.ai.summaries.stop();
     this.asking.close();
     this.dashboards.close();
     this.workers.close();

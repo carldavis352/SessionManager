@@ -82,16 +82,6 @@ Write the skill's instructions in Markdown, from what the owner says it is for (
 - Only what the owner said or what follows clearly from it: do not invent project names, paths or commands. Where something must be filled in, write <like this>.
 - Keep it short: what an agent needs, nothing more. At most about 400 words.`;
 
-export function skillDraftPrompt(fields: { name: string; description: string; body: string; cli?: SkillCli }): string {
-  return [
-    `Name of the skill: ${fields.name || '(not given)'}`,
-    `What it is for: ${fields.description || '(not given)'}`,
-    fields.cli ? `This version is for ${SKILL_CLI_NAMES[fields.cli]} sessions only: write it for that CLI, with what it has of its own where that matters.` : '',
-    fields.body.trim() ? `The owner's draft:\n${fields.body.trim()}` : '',
-    'Write the instructions.',
-  ].filter(Boolean).join('\n\n');
-}
-
 /** The model's answer as instructions: without a fence around all of it. */
 export function readSkillDraft(reply: string): string {
   const text = reply.trim();
