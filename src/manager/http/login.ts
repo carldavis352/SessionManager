@@ -60,6 +60,6 @@ export function logout(hub: Hub, dashboardToken: string, req: IncomingMessage, r
   if (!sameOrigin(req)) return json(req, res, 403, { error: 'Not from this page' });
   const grant = grantOf(req, dashboardToken, hub.tokens);
   if (grant?.kind === 'browser') hub.tokens.revoke(grant.id);
-  res.writeHead(303, { ...SECURITY_HEADERS, location: '/', 'set-cookie': signOutCookie(secure(req)) });
+  res.writeHead(303, { ...SECURITY_HEADERS, location: '/login', 'set-cookie': signOutCookie(secure(req)) });
   res.end();
 }

@@ -1,11 +1,12 @@
 // The page's socket to the manager: the state and its patches, and for the session open its
 // terminal output (binary frames), screen snapshots, messages and steps. Out of sight, the page
 // tells the manager so and is sent nothing until it is back. A dropped socket is opened again,
-// unless the sign-in ran out (then the page reloads to the sign-in form).
+// unless the sign-in ran out (then it goes to the sign-in form).
 import type { BrowserMessage, DashboardMessage } from '../../../src/shared/protocol/index.ts';
 import { decodeFrame } from '../../../src/shared/protocol/frames.ts';
 import { app, patchState, pageChanged, setState } from './state.ts';
 import { reposChanged, setWork } from './work.ts';
+import { toSignIn } from '../lib/api.ts';
 
 export interface SessionStream {
   output(sessionId: string, data: string): void;
@@ -54,8 +55,7 @@ function signedOut(): void {
   document.body.classList.add('signed-out');
   const summary = document.getElementById('summary');
   if (summary) summary.textContent = 'Signed out: the sign-in of this browser was taken back.';
-  // Any page of the app shows the sign-in form to a browser that is not signed in.
-  location.assign('/sessions');
+  toSignIn();
 }
 
 function connect(): void {
@@ -85,9 +85,9 @@ function connect(): void {
     pageChanged('connection');
     // This browser's sign-in was taken back (Access, or a new password): the sign-in form, at once.
     if (event.code === SIGNED_OUT) return signedOut();
-    // Signed out (the sign-in ran out or was taken back): the reload shows the sign-in form.
+    // Signed out (the sign-in ran out or was taken back): on to the sign-in form.
     const res = await fetch('/api/state', { method: 'HEAD', credentials: 'same-origin' }).catch(() => undefined);
-    if (res?.status === 401) return location.reload();
+    if (res?.status === 401) return toSignIn();
     setTimeout(connect, retry);
     retry = Math.min(retry * 2, 15_000);
   };

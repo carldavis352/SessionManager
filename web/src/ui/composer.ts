@@ -169,6 +169,20 @@ $('terminal').addEventListener('paste', event => {
   if (!canAttach()) return showNotice('A picture or file can only be added to an AI session, on a device whose app is up to date.');
   if (addAttachments(pasted)) showNotice('Added below. Type what to ask about it and press Send.');
 }, true);
+// Dropped on the terminal, as on the box: uploaded and put in its input line.
+const termPane = $('pane-terminal');
+termPane.addEventListener('dragover', event => {
+  if (!canAttach() || ![...(event.dataTransfer?.types ?? [])].includes('Files')) return;
+  event.preventDefault();
+  termPane.classList.add('dropping');
+});
+termPane.addEventListener('dragleave', event => { if (!termPane.contains(event.relatedTarget as Node | null)) termPane.classList.remove('dropping'); });
+termPane.addEventListener('drop', event => {
+  termPane.classList.remove('dropping');
+  if (!canAttach() || !event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  if (addAttachments([...event.dataTransfer.files])) showNotice('Added below. Type what to ask about it and press Send.');
+});
 
 /** A path put in the box (from the Explorer), to go with the next prompt. */
 export function addToPrompt(text: string): void {

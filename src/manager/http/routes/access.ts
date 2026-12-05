@@ -4,12 +4,13 @@ import { safeEqual } from '../../auth/compare.ts';
 import { clientAddress } from '../../auth/hosts.ts';
 import { PASSWORD_MIN } from '../../auth/password.ts';
 import { HubError } from '../../hub/errors.ts';
+import type { AccessAnswer } from '../../../shared/protocol/index.ts';
 import type { Router } from '../router.ts';
 
 const SMALL = 16 * 1024;
 
 export function accessRoutes(router: Router, dashboardToken: string): void {
-  router.get('/api/access', r => ({
+  router.get('/api/access', (r): AccessAnswer => ({
     password: r.hub.password.isSet(), passwordMin: PASSWORD_MIN,
     tokens: r.hub.tokens.list().filter(t => t.kind !== 'session' || r.hub.ctx.sessions.has(t.sessionId ?? '')),
     ...(r.grant.kind === 'browser' ? { current: r.grant.id } : {}),

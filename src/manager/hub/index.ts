@@ -9,6 +9,7 @@ import { AI } from './ai.ts';
 import { Artifacts } from './artifacts.ts';
 import { Asking } from './asking.ts';
 import { Chat } from './chat.ts';
+import { CommitEmails } from './commitemails.ts';
 import { HubContext } from './context.ts';
 import { Dashboards } from './dashboards.ts';
 import { Devices } from './devices.ts';
@@ -60,6 +61,7 @@ export class Hub {
   readonly devices: Devices;
   readonly move: Move;
   readonly repos: Repos;
+  readonly commitEmails: CommitEmails;
   readonly tools: SessionTools;
   readonly chat: Chat;
   readonly artifacts: Artifacts;
@@ -92,6 +94,10 @@ export class Hub {
     this.move = new Move(ctx, this.sessions, this.groups, this.devices);
     this.repos = new Repos(ctx, this.devices, this.dashboards);
     this.filing.board = fresh => this.repos.board(fresh);
+    this.commitEmails = new CommitEmails(ctx, this.devices, this.dashboards);
+    this.sessions.emailsAt = (deviceId, folders) => this.commitEmails.at(deviceId, folders);
+    this.repos.ownEmail = (deviceId, path) => this.commitEmails.isOwn(deviceId, path);
+    ctx.changes.onWork.push(() => this.commitEmails.workChanged());
     this.tools = new SessionTools(ctx, this.sessions);
     this.chat = new Chat(ctx);
     this.artifacts = new Artifacts(ctx, this.parts);
@@ -99,12 +105,14 @@ export class Hub {
 
     this.dashboards.work = () => this.tasks.board();
     this.asking.onAnswered = id => this.prompts.release(id);
+    this.dashboards.onTyped.push(id => this.asking.typed(id));
     this.workers.onMessages.push((id, before) => this.taskWatch.onMessages(id, before), (id, before) => this.artifacts.onMessages(id, before),
       (id, _before, added) => this.ai.summaries.noteMessages(id, added));
     this.workers.onHello.push((deviceId, link) => {
       // Its sessions' tools tokens before any session is started again there, and how to read agy.
       this.tools.send(deviceId);
       this.readers.sendMaps(link);
+      this.commitEmails.hello(deviceId);
     });
     this.workers.onGone.push(id => this.taskWatch.deviceGone(id));
     this.workers.onReaderTrouble = (id, sample) => this.readers.trouble(id, sample);
@@ -164,6 +172,7 @@ export class Hub {
   close(): void {
     clearInterval(this.timer);
     this.ai.summaries.stop();
+    this.commitEmails.close();
     this.asking.close();
     this.dashboards.close();
     this.workers.close();

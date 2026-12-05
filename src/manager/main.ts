@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { dataDir } from '../shared/config.ts';
+import { remoteSettings } from '../shared/remoteconfig.ts';
 import { onRestartRequest } from '../shared/files.ts';
 import { tailscaleStatus } from '../shared/tailscale.ts';
 import { listAccountArtifacts, ptySpawner } from './ai/accountartifacts.ts';
@@ -14,6 +15,9 @@ import { ConfigError, initManagerConfig, loadManagerConfig, managerConfigPath } 
 import { Hub } from './hub/index.ts';
 import { listenWithRetry } from './listen.ts';
 import { publishedVersions } from './published.ts';
+import { RemoteAccess } from './remote/index.ts';
+import { startRemote } from './remote/start.ts';
+import type { RemoteListener } from './remote/start.ts';
 import { createManagerServer } from './server.ts';
 import { Store } from './store/index.ts';
 
@@ -67,11 +71,22 @@ if (claude) {
 // The names it answers to: its own, localhost, what manager.json lists, and its tailnet name and addresses.
 trustProxy(config.trustProxy);
 const hosts = new Hosts([...(config.publicNames ?? []), config.host]);
-const { server, close } = createManagerServer(hub, { ...config, hosts });
+// Remote access for cloud AI apps (experimental): off unless manager.json turns it on. A problem
+// with it keeps it off and is said here; the dashboard runs either way.
+const remoteConfig = config.remote ?? remoteSettings(undefined);
+const remote = new RemoteAccess(hub, remoteConfig);
+const { server, close } = createManagerServer(hub, { ...config, hosts, remote });
 listenWithRetry(server, config.port, config.host).then(
   () => console.log(`Manager listening on http://${config.host}:${config.port} (workers connect to /worker)`),
   e => { console.error(e); process.exit(1); },
 );
+let remoteListener: RemoteListener | undefined;
+if (remoteConfig.enabled) {
+  startRemote(remote, remoteConfig, { dataDir: dataDir() }).then(l => { remoteListener = l; }, (e: Error) => {
+    remote.problem = e.message;
+    console.error(e.message);
+  });
+}
 
 // The tailnet's devices (until Tailscale is up this finds nothing and fills in later).
 const refreshTailnet = async () => {
@@ -105,7 +120,7 @@ const shutdown = () => {
   if (stopping) return;
   stopping = true;
   setTimeout(() => process.exit(0), 5_000).unref();
-  void close().finally(() => {
+  void Promise.all([close(), remoteListener?.close()]).finally(() => {
     hub.close();
     store.close();
     process.exit(0);

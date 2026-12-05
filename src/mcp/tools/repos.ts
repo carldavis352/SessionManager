@@ -2,7 +2,7 @@
 // into the owner's companies and projects (only when the owner asks).
 import type { Company, DashboardState, Project, RepoBoard, Task, Work } from '../../shared/protocol/index.ts';
 import type { Tool } from './common.ts';
-import { ago, clip, deviceName, findDevice, reposIfAny, text } from './common.ts';
+import { ApiError, ago, clip, deviceName, findDevice, reposIfAny, text } from './common.ts';
 import { findCompany, findProject, findRepo, repoNames } from './work.ts';
 
 export const repoTools: Tool[] = [
@@ -88,7 +88,13 @@ export const repoTools: Tool[] = [
       const add = list(args.add).map(name => findRepo(board, name));
       const remove = list(args.remove).map(name => findRepo(board, name));
       if (!add.length && !remove.length) throw new Error('Name repositories to add or remove.');
-      await api('POST', project ? `/api/projects/${project.id}/repos` : `/api/companies/${company.id}/repos`, { add, remove });
+      try {
+        await api('POST', project ? `/api/projects/${project.id}/repos` : `/api/companies/${company.id}/repos`, { add, remove });
+      } catch (e) {
+        // A company with a commit email has it written into its repositories' git settings: the owner files those.
+        if (!(e instanceof ApiError && e.status === 403 && company.commitEmail)) throw e;
+        throw new Error(`${company.name} has a commit email (${company.commitEmail}), which the manager writes into the git settings of its repositories, so only the owner adds repositories to it or takes them out, in the dashboard. Ask them to; nothing was changed.`);
+      }
       const names = repoNames(board);
       const place = [company.name, project?.name].filter(Boolean).join(' › ');
       return [

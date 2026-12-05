@@ -4,7 +4,7 @@
 // signed in, and each computer's own worker token. A token is shown once, when it is made, with what
 // to paste into each app, and is forgotten when the dialog closes; after that only its name is
 // listed, and taking it back shuts that app out at once.
-import type { AccessToken } from '../../../src/shared/protocol/index.ts';
+import type { AccessAnswer, AccessToken } from '../../../src/shared/protocol/index.ts';
 import { api, path } from '../lib/api.ts';
 import { copyButton } from '../lib/copy.ts';
 import { h } from '../lib/dom.ts';
@@ -14,19 +14,9 @@ import { pendingRow } from '../ui/pending.ts';
 import { field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
 import type { PairingPart } from './pairing.ts';
 import { pairingPart } from './pairing.ts';
+import { remotePart } from './remote.ts';
 
-/** What GET /api/access answers. */
-interface AccessData {
-  password: boolean;
-  passwordMin: number;
-  tokens: AccessToken[];
-  /** This browser's sign-in. */
-  current?: string;
-  /** Each computer's worker token: when it was made and last used, never the token. */
-  computers: { deviceId: string; name: string; createdAt: string; lastUsedAt?: string }[];
-  /** What AI apps and sessions' tools changed lately, newest first. */
-  changes: { at: string; actor: string; method: string; path: string }[];
-}
+type AccessData = AccessAnswer;
 
 const DEFAULT_REPO = '~/session-manager';
 /** How many of the recent changes are listed. */
@@ -59,6 +49,7 @@ const parts = lazy(() => {
   const changesBox = h('details', { className: 'ac-recent' }, h('summary', { textContent: 'Recent changes by AI apps and session tools' }), changes);
   const signOut = h('button', { type: 'button', textContent: 'Sign out here', hidden: true });
   const pairing = pairingPart(message => dialog.error(message));
+  const remote = remotePart(message => dialog.error(message));
 
   const dialog = makeDialog({ id: 'access-dialog', title: 'Access' },
     h('section', { className: 'ac-part' },
@@ -79,6 +70,7 @@ const parts = lazy(() => {
       h('h3', { textContent: 'Computers' }),
       hint('Each computer\'s app connects with a token of its own, made when it joined. Add one with a pairing code, good once for 15 minutes. Taking a token back cuts that computer off at once: it has to join again.'),
       pairing.element, computers),
+    remote.element,
     h('section', { className: 'ac-part' }, changesBox));
   dialog.extra.append(signOut);
 
@@ -122,8 +114,9 @@ const parts = lazy(() => {
   // The token goes when the dialog closes.
   dialog.dialog.addEventListener('close', forget);
   dialog.dialog.addEventListener('close', pairing.forget);
+  dialog.dialog.addEventListener('close', remote.forget);
 
-  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut, pairing };
+  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut, pairing, remote };
 });
 
 /** Drops the token just made: from memory and from the page. */
@@ -139,6 +132,7 @@ async function load(): Promise<void> {
   try {
     data = await api<AccessData>('GET', '/api/access');
     dialog.error();
+    void parts().remote.load(data.tokens);
   } catch (e) {
     dialog.error(`Could not read them: ${(e as Error).message}`);
   }

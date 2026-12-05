@@ -174,3 +174,34 @@ export function readWorkPlace(params: URLSearchParams): { scope: Scope | null; t
     ...(Number.isSafeInteger(task) && task > 0 ? { taskId: task } : {}),
   };
 }
+
+/**
+ * The company's commit email, and how many copies of its repositories do not commit with it yet
+ * (naming the devices whose app cannot set it). '' without one.
+ */
+export function commitsAs(email: string | undefined, copies: readonly { deviceId: string; email?: string; ownEmail?: boolean }[],
+  canSet: (deviceId: string) => boolean, deviceName: (deviceId: string) => string): string {
+  if (!email) return '';
+  // A copy the owner gave an email of its own keeps it: said so, and not counted as behind.
+  const own = copies.filter(c => c.ownEmail && c.email !== email).length;
+  const behind = copies.filter(c => c.email !== email && !c.ownEmail);
+  const owns = own ? `${own} ${own === 1 ? 'copy uses its' : 'copies use their'} own email` : '';
+  if (!behind.length) return `commits as ${email}${owns ? ` (${owns})` : ''}`;
+  const old = [...new Set(behind.filter(c => !canSet(c.deviceId)).map(c => deviceName(c.deviceId)))];
+  return `commits as ${email} (not yet in ${behind.length} of ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}` +
+    `${old.length ? `; the app on ${old.join(', ')} needs an update to set it` : ''}${owns ? `; ${owns}` : ''})`;
+}
+
+/** What the manager's AI suggests, by where it would go ("Acme Co (new) › Website"), in the order it said them. */
+export function suggestionGroups<T extends { company: string; companyId?: string; project?: string; projectId?: string }>(list: readonly T[]): [string, T[]][] {
+  const where = new Map<string, T[]>();
+  for (const s of list) {
+    const head = [`${s.company}${s.companyId ? '' : ' (new)'}`, s.project ? `${s.project}${s.projectId ? '' : ' (new)'}` : ''].filter(Boolean).join(' › ');
+    where.set(head, [...(where.get(head) ?? []), s]);
+  }
+  return [...where];
+}
+
+/** How many repositories on the devices are in no company (listed under Other). */
+export const looseRepos = (board: { companies: { id?: string; repos: unknown[] }[] } | null | undefined): number =>
+  (board?.companies ?? []).filter(c => !c.id).reduce((n, c) => n + c.repos.length, 0);

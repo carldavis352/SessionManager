@@ -182,6 +182,9 @@ test('the editor\'s CSP shims act only on what the editor makes', async () => {
   const { rewritesMarkup, rewritesStyleAttribute, takesStyleElement, EDITOR_SELECTOR } = await import('../web/src/logic/editorscope.ts');
   assert.match(EDITOR_SELECTOR, /\.monaco-editor/);
   assert.match(EDITOR_SELECTOR, /\[data-editor-host\]/);
+  // The terminal makes its own <style> elements too (its scroll bar, its DOM renderer): taken the same way.
+  assert.match(EDITOR_SELECTOR, /\.xterm\b/);
+  assert.match(EDITOR_SELECTOR, /\[data-terminal-host\]/);
   // Markup: inside the editor or not in the page yet, only with style attributes, never where it parses in context.
   const markup = (more: Partial<Parameters<typeof rewritesMarkup>[0]>) => rewritesMarkup({ connected: true, inEditor: true, styled: true, contextual: false, ...more });
   assert.equal(markup({}), true);
@@ -209,4 +212,21 @@ test('an untrusted repository says which of its settings make git run programs',
   assert.match(untrustedText(['core.fsmonitor', 'filter.lfs.clean']), /core\.fsmonitor, filter\.lfs\.clean/);
   assert.match(untrustedText(Array.from({ length: 10 }, (_, i) => `filter.f${i}.clean`)), /and 2 more/);
   assert.match(untrustedText([]), /trust it/);
+});
+
+test('beside the file, the sections open show; as tabs, only the one chosen', async () => {
+  const { sectionOpen } = await import('../web/src/logic/repoboard.ts');
+  const open = new Set(['changes', 'history']);
+  assert.deepEqual(['changes', 'history', 'files'].map(s => sectionOpen('sections', open, 'files', s)), [true, true, false]);
+  assert.deepEqual(['changes', 'history', 'files'].map(s => sectionOpen('tabs', open, 'files', s)), [false, false, true]);
+});
+
+test('from the first load only <style> elements are taken; style attributes and markup are rewritten only once the editor or the terminal\'s DOM drawing needs it', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = (path: string) => readFile(new URL(`../web/src/${path}`, import.meta.url), 'utf8');
+  const [shim = '', styles = '', editor = '', terminal = ''] = await Promise.all(['app/cspshim.ts', 'views/repos/cspstyles.ts', 'views/repos/editor.ts', 'ui/terminal.ts'].map(read));
+  assert.doesNotMatch(shim, /installAttrShim/);
+  assert.doesNotMatch(styles, /^import .*cspattrs|installAttrShim\(/m, 'the <style> shim does not bring the attribute shim with it');
+  assert.match(editor, /installAttrShim\(\)/);
+  assert.match(terminal, /renderer = 'dom';\s+installAttrShim\(\)/);
 });

@@ -46,3 +46,30 @@
 @media (hover: hover) {
   .session-row:hover .row-tools, .session-row:focus-within .row-tools { display: flex; }
 }
+/* A tmux session on the device, not open here: a click opens it; End is always there. */
+.tmux-item { cursor: pointer; }
+.tmux-item .pill { color: var(--muted); }
+.tmux-row .tmux-tools { display: flex; background: none; }
+
+/* Selecting: a tick before each session and in each head, and the bar of what to do with them. */
+#select-mode { flex: none; padding: 4px 10px; font-size: 13px; }
+#select-mode[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.select-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 10px; font-size: 13px; }
+.select-bar #sel-count { flex: 1; color: var(--muted); white-space: nowrap; }
+.select-bar select { width: auto; padding: 2px 6px; font-size: 13px; }
+.select-bar button { padding: 2px 10px; font-size: 13px; }
+.session-row.picking { display: flex; align-items: center; gap: 4px; }
+.session-row.picking .session-item { flex: 1; min-width: 0; }
+.session-row.picking .row-tools { display: none !important; }
+.session-row.picked .session-item { background: var(--surface-2); border-color: var(--accent); }
+.pick-box { flex: none; margin: 0 2px 0 4px; }
+.device-head .pick-box { margin: 0; }
+
+/* Dragging: where it can go is outlined; the top is a place only while a group inside another is dragged. */
+.device.drop > .device-head, .device.drop.pinned > .group-body { outline: 2px dashed var(--accent); outline-offset: 1px; border-radius: 6px; }
+.device.drop { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 8px; }
+.group-top { display: none; margin: 0 0 10px; padding: 8px; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+body.dragging-inner-group .sidebar[data-list-by="groups"] .group-top { display: block; }
+.group-top.drop { border-color: var(--accent); color: var(--accent); }
+.device-head[draggable="true"] { cursor: grab; }
+body.dragging-session .device.pinned.empty { display: block; }

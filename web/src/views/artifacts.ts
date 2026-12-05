@@ -27,6 +27,8 @@ let only: string | null = null;
 let seen = '';
 let loading = false;
 let again = false;
+/** The count the list was last read for, from a session's header. */
+let wantedCount = -1;
 
 const deviceName = (id: string) => deviceById(id)?.name ?? 'a device';
 
@@ -181,5 +183,14 @@ export const artifactsView = {
   },
   hide(): void { visible = false; },
   address: (): string => (only ? `/artifacts?${new URLSearchParams({ session: only })}` : '/artifacts'),
+  /** The ones a session mentioned, from the list as last read. */
+  ofSession: (id: string): ArtifactLink[] => (list ?? []).filter(a => a.mentions.some(m => m.sessionId === id)),
+  /** The list is wanted (a session's header shows its own): read when the manager's count of them changed; `done` once read. */
+  wanted(count: number, done: () => void): void {
+    if (!count && !list) return;
+    if (list && count === wantedCount) return;
+    wantedCount = count;
+    void load().then(done);
+  },
   title: (): string => 'Artifacts',
 };

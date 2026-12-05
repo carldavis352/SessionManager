@@ -10,9 +10,14 @@ export class ApiError extends Error {
   }
 }
 
-/** The sign-in ran out or was taken back: the page reloads, which shows the sign-in form. */
+/** The sign-in form, which comes back to the place shown now once signed in again. */
+export function toSignIn(): void {
+  location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+}
+
+/** The sign-in ran out or was taken back: on to the sign-in form. */
 function signedOut(): never {
-  location.reload();
+  toSignIn();
   throw new ApiError('Signed out', 401);
 }
 

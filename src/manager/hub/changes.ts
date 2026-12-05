@@ -13,6 +13,8 @@ export class Changes {
   work = false;
   /** Called when something changed; `soon` is false for activity alone. */
   onChange: (soon: boolean) => void = () => {};
+  /** Told when companies, projects or tasks changed. */
+  readonly onWork: (() => void)[] = [];
 
   session(id: string): void {
     this.removed.delete(id);
@@ -39,6 +41,7 @@ export class Changes {
   workChanged(): void {
     this.work = true;
     this.onChange(true);
+    for (const listener of this.onWork) listener();
   }
 
   /** Takes what changed, leaving nothing. */

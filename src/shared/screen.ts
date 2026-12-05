@@ -20,7 +20,7 @@ export function plainScreen(output: string, lines = 40, tail = SCREEN_TAIL): str
   }
   // What was drawn before the screen was last cleared (or a full-screen CLI took a fresh one) is gone from it.
   const fresh = Math.max(recent.lastIndexOf('\x1b[2J'), recent.lastIndexOf('\x1b[?1049h'));
-  return recent.slice(Math.max(0, fresh))
+  return dropErased(recent.slice(Math.max(0, fresh)))
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
     // A full-screen CLI moves the cursor instead of printing spaces and line breaks.
     .replace(/\x1b\[[0-9;?]*[ -/]*([@-~])/g, (_, final: string) => ('CG'.includes(final) ? ' ' : 'ABEFHdf'.includes(final) ? '\n' : ''))
@@ -28,6 +28,39 @@ export function plainScreen(output: string, lines = 40, tail = SCREEN_TAIL): str
     .replace(/\r/g, '\n')
     .split('\n').map(l => l.trimEnd()).filter(l => l.trim())
     .slice(-lines).join('\n');
+}
+
+/** Lines erased and the cursor moved up over them, as a CLI redrawing its frame does ("\x1b[2K\x1b[1A" for each, then "\x1b[2K"). */
+const ERASED = /(?:\x1b\[2K\x1b\[1A)*\x1b\[2K/g;
+/** The most erasures followed in one read: as many as a screen's tail (SCREEN_TAIL) can hold. */
+const MAX_ERASES = 4096;
+
+/**
+ * Output without what a CLI erased since: a CLI that redraws its frame (Claude Code, and others
+ * drawn with Ink) erases the lines of the frame before, from the cursor's line up, and draws the
+ * new one there. The question answered goes with them, however little is drawn in its place.
+ */
+export function dropErased(output: string): string {
+  if (!output.includes('\x1b[2K')) return output;
+  // One pass over the lines, the last being the one the cursor is on; at most MAX_ERASES are followed.
+  const lines: string[] = [''];
+  const add = (text: string) => {
+    const parts = text.split('\n');
+    lines[lines.length - 1] += parts[0]!;
+    for (let i = 1; i < parts.length; i++) lines.push(parts[i]!);
+  };
+  let last = 0;
+  let erases = 0;
+  for (const m of output.matchAll(ERASED)) {
+    if (++erases > MAX_ERASES) break;
+    add(output.slice(last, m.index));
+    const up = (m[0].length - 4) / 8;
+    lines.length = Math.max(0, lines.length - up - 1);
+    lines.push('');
+    last = m.index + m[0].length;
+  }
+  add(output.slice(last));
+  return lines.join('\n');
 }
 
 /**

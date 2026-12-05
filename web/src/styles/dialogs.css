@@ -41,3 +41,5 @@ dialog .pick-item.depth-4, dialog .pick-item.depth-5, dialog .pick-item.depth-6,
 .fork-quote { margin: 0; max-height: 8em; overflow: hidden; padding: 6px 10px; border-left: 3px solid var(--border); color: var(--muted); font-size: 13px; white-space: pre-wrap; }
 #copy-dialog { width: min(900px, calc(100vw - 32px)); }
 #copy-dialog textarea { width: 100%; height: min(60vh, 520px); font: 12px/1.35 var(--mono); white-space: pre; }
+.pick-heading { list-style: none; padding: 8px 10px 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.sort-note { margin: 8px 0 4px; }

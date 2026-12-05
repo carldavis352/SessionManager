@@ -1,11 +1,15 @@
-// Where the editor's CSP shims (views/repos/cspstyles.ts, cspattrs.ts) act: only on what the editor
-// (Monaco) makes. Everything else in the page keeps the browser's own behaviour, and so the page's
-// Content-Security-Policy applies to it unchanged. Pure: the DOM is read by the shims, and these
-// decide from what they read.
+// Where the CSP shims (views/repos/cspstyles.ts, cspattrs.ts) act: only on what the editor (Monaco)
+// and the terminal (xterm) make. Everything else in the page keeps the browser's own behaviour, and
+// so the page's Content-Security-Policy applies to it unchanged. Pure: the DOM is read by the
+// shims, and these decide from what they read.
 
-/** The editor's own containers: its editors, and the menus, hovers and widgets it puts elsewhere. */
+/**
+ * The editor's own containers (its editors, and the menus, hovers and widgets it puts elsewhere)
+ * and the terminal's (its element, and the page's place for it).
+ */
 export const EDITOR_SELECTOR = [
   '.monaco-editor', '.monaco-diff-editor', '.context-view', '.monaco-menu-container', '.monaco-hover', '.overflowingContentWidgets', '[data-editor-host]',
+  '.xterm', '[data-terminal-host]',
 ].join(', ');
 
 /**

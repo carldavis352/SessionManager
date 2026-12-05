@@ -23,6 +23,7 @@ import { readingRoutes } from './http/routes/reading.ts';
 import { repoRoutes } from './http/routes/repos.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
 import { workRoutes } from './http/routes/work.ts';
+import type { RemoteAccess } from './remote/index.ts';
 import { StaticFiles } from './http/static.ts';
 import { attachSockets } from './ws/sockets.ts';
 
@@ -33,6 +34,8 @@ export interface ServerOptions {
   webDir?: string;
   /** The names this manager answers to (Host); default: this machine's, localhost and loopback. */
   hosts?: Hosts;
+  /** Remote access (experimental): its owner routes here, and the router its tools call in-process. */
+  remote?: RemoteAccess;
 }
 
 const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -64,6 +67,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);
   pairingRoutes(router);
+  options.remote?.mount(router);
   const files = new StaticFiles(options.webDir ?? join(projectRoot, 'web', 'dist'));
   const hosts = options.hosts ?? new Hosts();
 
@@ -95,6 +99,16 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
     }
   }
 
+  /** The sign-in form at an address of its own (where a page that was signed out goes); signed in already, on to where it was going. */
+  function signInPage(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    const next = pageToReturnTo(url.searchParams.get('next'));
+    if (grantOf(req, options.dashboardToken, hub.tokens)?.kind === 'browser') {
+      res.writeHead(303, { ...SECURITY_HEADERS, location: next, 'cache-control': 'no-store' });
+      return void res.end();
+    }
+    sendLoginPage(res, 200, loginPage('', next, hub.password.isSet()));
+  }
+
   const server = createServer(async (req, res) => {
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://x'); } catch { return void json(req, res, 400, { error: 'Bad address' }).catch(() => res.destroy()); }
@@ -104,6 +118,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
     try {
       if (path === '/login' && req.method === 'POST') return await login(hub, options.dashboardToken, req, res);
       if (path === '/logout' && req.method === 'POST') return await logout(hub, options.dashboardToken, req, res);
+      if (path === '/login' && (req.method === 'GET' || req.method === 'HEAD')) return signInPage(req, res, url);
       if (path.startsWith('/api/')) return await api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return await json(req, res, 405, { error: 'Method not allowed' });
       if (isPage(path)) return await page(req, res, url);

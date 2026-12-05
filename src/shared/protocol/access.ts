@@ -22,6 +22,42 @@ export interface AccessToken {
   lastUsedAt?: string;
 }
 
+/** A computer's own worker token, as Access lists it: when it was made and last used, never the token. */
+export interface ComputerToken {
+  deviceId: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt?: string;
+}
+
+/** Something an AI app or a session's tools changed through the API, as Access lists it. */
+export interface AuditEntry {
+  at: string;
+  /** Who: the AI app's or the session's name. */
+  actor: string;
+  method: string;
+  path: string;
+}
+
+/** What GET /api/access answers (the owner's only). */
+export interface AccessAnswer {
+  /** A password is set (else the dashboard token signs in). */
+  password: boolean;
+  passwordMin: number;
+  tokens: AccessToken[];
+  /** This browser's own sign-in, when a browser asks. */
+  current?: string;
+  computers: ComputerToken[];
+  /** The latest first. */
+  changes: AuditEntry[];
+}
+
+/** What POST /api/clis/check answers: the computers asked again, and those that could not be, with why. */
+export interface CliCheckAnswer {
+  checked: string[];
+  notChecked: { device: string; why: string }[];
+}
+
 /**
  * A claude.ai artifact: a page Claude published at a link of its own. Known from the owner's list
  * on claude.ai, from sessions that mentioned it, or both.

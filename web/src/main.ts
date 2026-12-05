@@ -1,5 +1,6 @@
 // The dashboard page: puts the parts together, follows the address, and on each change of the
 // state redraws only the parts that show what changed.
+import './app/cspshim.ts';
 import '@xterm/xterm/css/xterm.css';
 import './styles/index.css';
 import { $, show } from './lib/dom.ts';
@@ -17,11 +18,13 @@ import { fitKeyboard } from './app/keyboard.ts';
 import { applicationCursor, fitSoon, onTyped, onWindows, resetTerminal, scrollPage, scrollToBottom, typeKeys, writeOutput, writeSnapshot } from './ui/terminal.ts';
 import { chat } from './ui/chat.ts';
 import { summaryPane } from './ui/summary.ts';
+import { docsPane, hasDocs, renderDocs } from './ui/docs.ts';
 import './ui/chatbar.ts';
 import { forgetLive, renderLive, watchLive } from './ui/live.ts';
 import { addToPrompt, renderComposer, resetComposer, showNotice } from './ui/composer.ts';
 import { typedInTerminal } from './ui/attachments.ts';
 import { renderSession, sessionTitle } from './ui/session.ts';
+import { renderSessionExtras, resetSessionExtras } from './ui/runs.ts';
 import { initSidebar, renderList, showNeedsYou } from './ui/sidebar.ts';
 import { moreMenu, renderTopbar } from './ui/topbar.ts';
 import { renderPendingBar } from './ui/pending.ts';
@@ -64,15 +67,17 @@ function tabFor(id: string | null): Tab {
 
 function showTab(tab: Tab): void {
   app.tab = tab;
-  for (const t of ['terminal', 'chat', 'summary'] as const) {
+  for (const t of ['terminal', 'chat', 'summary', 'docs'] as const) {
     $(`tab-${t}`).setAttribute('aria-selected', String(t === tab));
     show($(`pane-${t}`), t === tab);
   }
   show($('keys'), tab === 'terminal' && !current()?.external);
-  show($('copy-open'), tab !== 'summary');
+  show($('copy-open'), tab === 'terminal' || tab === 'chat');
+  if (tab === 'docs') docsPane.shown();
+  else docsPane.hidden();
   if (tab === 'terminal') fitSoon();
   else if (tab === 'chat') chat.shown();
-  else summaryPane.shown();
+  else if (tab === 'summary') summaryPane.shown();
   renderLive(toTerminal);
 }
 
@@ -92,6 +97,8 @@ function openSession(id: string, step = true, tab?: Tab): void {
     resetTerminal(onWindows());
     chat.reset();
     summaryPane.reset();
+    docsPane.reset();
+    resetSessionExtras();
     resetComposer();
     forgetLive();
     subscribe(id);
@@ -203,13 +210,16 @@ onChange(changed => {
   if (changed.all || parts.has('selected') || (s && changed.sessions.has(s.id))) sessionFilesChanged();
   show($('session'), !!s);
   show($('empty'), !s);
-  if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models', 'clock'].some(p => parts.has(p)))) {
+  if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models', 'clock', 'origins', 'artifacts', 'overseer'].some(p => parts.has(p)))) {
     noteSeen();
     renderSession();
     renderComposer();
     renderLive(toTerminal);
     if (isTerminal(s.provider) && app.tab !== 'terminal') showTab('terminal');
     if (s.external && app.tab === 'terminal') showTab('chat');
+    if (app.tab === 'docs' && !hasDocs(s)) showTab(tabFor(s.id));
+    renderDocs();
+    renderSessionExtras(s);
   }
   address();
   watchClock();
@@ -237,12 +247,12 @@ function watchClock(): void {
 
 // ---- The rest of the page's controls ----
 
-for (const tab of ['terminal', 'chat', 'summary'] as const) {
+for (const tab of ['terminal', 'chat', 'summary', 'docs'] as const) {
   $(`tab-${tab}`).addEventListener('click', () => {
     showTab(tab);
     address(true);
     const s = current();
-    if (narrow.matches && s && !isTerminal(s.provider) && !s.external && tab !== 'summary') save('phone-tab', tab);
+    if (narrow.matches && s && !isTerminal(s.provider) && !s.external && (tab === 'terminal' || tab === 'chat')) save('phone-tab', tab);
   });
 }
 
@@ -288,6 +298,7 @@ Object.assign(nav, {
   openRepos: (params: URLSearchParams) => showView('repos', true, params),
   openExplorer: (deviceId: string, at?: string) => showView('explorer', true, new URLSearchParams({ device: deviceId, ...(at ? { path: at } : {}) })),
   addressChanged: (step = false) => address(step),
+  go: (href: string) => { history.pushState(null, '', href); goTo(); },
   notice: (text: string) => showNotice(text),
   putInPrompt: async (file: string) => {
     const s = current();

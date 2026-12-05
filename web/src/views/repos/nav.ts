@@ -1,11 +1,14 @@
 // The list beside the file: its sections (Changes, Branches, Compare, History, Files), each folding
-// away as in VS Code (remembered in this browser), each drawn again only when what it shows
-// changed, so the others keep where they are scrolled to. And reading what the open ones show.
+// away as in VS Code, or (the button beside Go to file) as tabs, one at a time with all the height;
+// the layout, the sections open and the tab chosen are remembered in this browser. Each is drawn
+// again only when what it shows changed, so the others keep where they are scrolled to. And reading
+// what the open ones show.
 import { $ } from '../../lib/dom.ts';
 import { loadJson, saveJson } from '../../lib/storage.ts';
 import { ask, can, copyOf, deviceOf, redraw, rs, sameInfo } from './state.ts';
 import type { Section } from './layout.ts';
-import { SECTIONS } from './layout.ts';
+import { SECTIONS, TITLES } from './layout.ts';
+import { sectionOpen } from '../../logic/repoboard.ts';
 import { changesView } from './changes.ts';
 import { branchesView, loadBranches } from './branches.ts';
 import { compareView, startComparing } from './compare.ts';
@@ -20,12 +23,21 @@ const sections = new Set<Section>(loadJson<Section[]>('repo-sections', SECTIONS.
 const navKeys: Partial<Record<Section, string>> = {};
 let navHidden = loadJson<boolean>('repo-nav-hidden', false, v => typeof v === 'boolean');
 
-export const sectionShown = (name: Section): boolean => sections.has(name);
+let layout = loadJson<'sections' | 'tabs'>('repo-layout', 'sections', v => v === 'sections' || v === 'tabs');
+let tab = loadJson<Section>('repo-tab', 'changes', v => SECTIONS.includes(v as Section));
+
+export const sectionShown = (name: Section): boolean => sectionOpen(layout, sections, tab, name);
 
 function setSection(name: Section, isOpen: boolean): void {
-  if (isOpen) sections.add(name);
-  else sections.delete(name);
-  saveJson('repo-sections', SECTIONS.filter(s => sections.has(s)));
+  if (layout === 'tabs') {
+    if (!isOpen) return;
+    tab = name;
+    saveJson('repo-tab', tab);
+  } else {
+    if (isOpen) sections.add(name);
+    else sections.delete(name);
+    saveJson('repo-sections', SECTIONS.filter(s => sections.has(s)));
+  }
   renderNav();
   redraw.commit();
   loadSections();
@@ -33,7 +45,18 @@ function setSection(name: Section, isOpen: boolean): void {
 
 /** Brings a section into view, opening it if it was folded away. */
 export function showSection(name: Section): void {
-  if (!sections.has(name)) setSection(name, true);
+  if (!sectionShown(name)) setSection(name, true);
+}
+
+function renderLayout(): void {
+  const tabs = layout === 'tabs';
+  const nav = $('rs-changes').parentElement!;
+  nav.classList.toggle('tabs', tabs);
+  $('r-tabs').hidden = !tabs;
+  const button = $('r-layout');
+  button.title = tabs ? 'Show them as sections, any of them open at once' : 'Show them as tabs, one at a time with all of the height';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', String(tabs));
 }
 
 /** What the open sections show, read when first shown; the changes always, for the commit box and the counts. */
@@ -110,7 +133,13 @@ export function renderNav(): void {
     compare: '',
     files: '',
   };
-  $('rs-changes').parentElement!.classList.toggle('alone', sections.size === 1);
+  $('rs-changes').parentElement!.classList.toggle('alone', layout === 'tabs' || sections.size === 1);
+  for (const button of $('r-tabs').querySelectorAll<HTMLButtonElement>('button')) {
+    const name = button.dataset.section as Section;
+    button.setAttribute('aria-selected', String(name === tab));
+    button.querySelector('.rsec-count')!.textContent = counts[name];
+    button.title = TITLES[name];
+  }
   for (const name of SECTIONS) {
     const section = $(`rs-${name}`);
     const isOpen = sectionShown(name);
@@ -144,6 +173,17 @@ export function forgetNav(): void {
 
 export function wireNav(): void {
   for (const name of SECTIONS) $(`rs-${name}`).querySelector('.rsec-head')!.addEventListener('click', () => setSection(name, !sections.has(name)));
+  for (const button of $('r-tabs').querySelectorAll<HTMLButtonElement>('button')) button.addEventListener('click', () => setSection(button.dataset.section as Section, true));
+  $('r-layout').addEventListener('click', () => {
+    layout = layout === 'tabs' ? 'sections' : 'tabs';
+    saveJson('repo-layout', layout);
+    renderLayout();
+    forgetNav();
+    renderNav();
+    redraw.commit();
+    loadSections();
+  });
+  renderLayout();
   $('r-nav-toggle').addEventListener('click', () => {
     navHidden = !navHidden;
     saveJson('repo-nav-hidden', navHidden);

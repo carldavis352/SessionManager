@@ -58,3 +58,36 @@ test('a terminal is read only once it has been quiet a moment, and the pages get
   assert.deepEqual(patch.sessions.map(s => [s.id, s.asking]), [[S1, 'an approval']]);
   hub.close();
 });
+
+test('keys typed into a session that asks are followed by another look, drawn or not, and Needs you goes with the question', () => {
+  const hub = makeHub({ askQuietMs: 0, askSettleMs: 1_000 });
+  const w = worker(hub);
+  w.hello(device(), [session()]);
+  const page = browser();
+  hub.addBrowser(page.link);
+  hub.workerMessage(w.link, { type: 'output', sessionId: S1, data: approval });
+  hub.asking.check();
+  assert.equal(hub.state().sessions[0]!.asking, 'an approval');
+  // The answer: the CLI erases its question and draws a line in its place.
+  hub.browserMessage(page.link, { type: 'input', sessionId: S1, data: '1' });
+  assert.equal(w.of('input').at(-1)!.data, '1', 'the key went first');
+  hub.workerMessage(w.link, { type: 'output', sessionId: S1, data: `${'\x1b[2K\x1b[1A'.repeat(4)}\x1b[2K\x1b[G● Ran it\r\n` });
+  hub.asking.check();
+  assert.equal(hub.state().sessions[0]!.asking, undefined);
+
+  // Typed into while it asks, with nothing drawn since: read again a moment later.
+  hub.workerMessage(w.link, { type: 'output', sessionId: S1, data: approval });
+  hub.asking.check();
+  const read = hub.asking.waitsForKey.bind(hub.asking);
+  let reads = 0;
+  hub.asking.waitsForKey = id => { reads++; return read(id); };
+  hub.browserMessage(page.link, { type: 'input', sessionId: S1, data: '\x1b[B' });
+  const now = Date.now();
+  hub.asking.check(now);
+  assert.equal(reads, 1, 'once it is quiet');
+  hub.asking.check(now + 100);
+  assert.equal(reads, 1);
+  hub.asking.check(now + 1_500);
+  assert.equal(reads, 2, 'and once more after a moment');
+  hub.close();
+});
