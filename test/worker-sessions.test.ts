@@ -80,13 +80,14 @@ test('a CLI installed after the worker started can be used without a restart', a
 });
 
 test('prompts wait for the CLI to settle, then type and press Enter', async () => {
-  const f = setup();
+  const f = setup([], { readyQuietMs: 300, readyMaxMs: 2_000 }); // quiet for far longer than a busy machine pauses
   try {
     const s = await f.manager.start({ provider: 'claude', cwd: f.project, startedBy: 't' });
     const pty = f.ptys[0]!;
     pty.output('loading...');
     const sending = f.manager.prompt(s.id, 'line one\nline two');
-    await wait(10);
+    // A few turns of the event loop, not a timed wait: how long they take cannot let the quiet period pass.
+    for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(pty.written, [], 'nothing typed while output is still arriving');
     await sending;
     assert.deepEqual(pty.written, ['\x1b[200~line one\nline two\x1b[201~', '\r']);
@@ -100,26 +101,28 @@ test('prompts wait for the CLI to settle, then type and press Enter', async () =
 });
 
 test('the Enter after a typed prompt waits until the CLI has shown it and been quiet a moment', async () => {
-  const f = setup([], { readyQuietMs: 200, readyMaxMs: 300, typedMsPerChar: 10, enterAgainMs: 0 });
+  // Long against how late a busy machine runs a timer: the checks that Enter has not been pressed yet
+  // are made well before it can be.
+  const f = setup([], { readyQuietMs: 500, readyMaxMs: 750, typedMsPerChar: 20, enterAgainMs: 0 });
   try {
     const s = await f.manager.start({ provider: 'claude', cwd: f.project, startedBy: 't' });
     const pty = f.ptys[0]!;
-    await wait(250);
+    await wait(800);
     const sending = f.manager.prompt(s.id, 'a long prompt');
     await until(() => pty.written.length === 1);
-    await wait(100);
+    await wait(125);
     pty.output('a long prompt');
-    await wait(100);
+    await wait(125);
     assert.deepEqual(pty.written, ['a long prompt'], 'not while it is still showing it');
     await sending;
     assert.deepEqual(pty.written, ['a long prompt', '\r']);
-    // A longer one is given time for its length (60 characters, 10 ms each), shown or not.
+    // A longer one is given time for its length (60 characters, 20 ms each), shown or not.
     const longer = 'x'.repeat(60);
     const again = f.manager.prompt(s.id, longer);
     await until(() => pty.written.length === 3);
     await wait(50);
     pty.output(longer);
-    await wait(400);
+    await wait(800);
     assert.deepEqual(pty.written.slice(2), [longer]);
     await again;
     assert.deepEqual(pty.written.slice(2), [longer, '\r']);
@@ -127,20 +130,20 @@ test('the Enter after a typed prompt waits until the CLI has shown it and been q
 });
 
 test('Enter is pressed once more if a typed prompt reached nothing, unless the screen asks for a key', async () => {
-  const f = setup([], { readyQuietMs: 30, readyMaxMs: 100, typedMsPerChar: 0, enterAgainMs: 200 });
+  const f = setup([], { readyQuietMs: 30, readyMaxMs: 100, typedMsPerChar: 0, enterAgainMs: 500 });
   try {
     const s = await f.manager.start({ provider: 'claude', cwd: f.project, startedBy: 't' });
     const pty = f.ptys[0]!;
     await wait(100);
     // Nothing reached its conversation: once more, and only once.
     await f.manager.prompt(s.id, 'go');
-    await until(() => pty.written.length >= 3, 3_000);
-    await wait(250);
+    await until(() => pty.written.length === 3);
+    await wait(750); // and no third
     assert.deepEqual(pty.written, ['go', '\r', '\r']);
     // Its screen asks for a key after the prompt went in: an Enter would answer it.
     await f.manager.prompt(s.id, 'next');
     pty.output('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\n');
-    await wait(300);
+    await wait(750);
     assert.deepEqual(pty.written.slice(3), ['next', '\r']);
     // While it asks, a prompt is refused rather than typed into the question.
     await assert.rejects(f.manager.prompt(s.id, 'more'), /waits for a key/);
@@ -152,7 +155,7 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${s.providerSessionId}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'third' }, timestamp: new Date().toISOString() }) + '\n');
     await until(() => !!f.manager.list()[0]!.transcriptPath);
-    await wait(300);
+    await wait(750);
     assert.deepEqual(pty.written.slice(5), ['third', '\r']);
   } finally { f.cleanup(); }
 });

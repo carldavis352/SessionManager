@@ -178,6 +178,8 @@ docs/.screenshots-raw/
 web/dist/
 installer/output/
 .playwright-mcp/
+# The documentation PDF and its HTML (attached to a release, not committed)
+docs/dist/
 # Browser test output
 test-results/
 playwright-report/

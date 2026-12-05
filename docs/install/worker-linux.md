@@ -13,11 +13,19 @@ sudo apt-get install -y git python3 make g++
 
 ## 1. Get a pairing code
 
-In the dashboard: **Access → Computers → Add a computer**, name it (`pi-kitchen`, say), and copy
-the Linux command it shows. Or on the manager's computer: `session-manager manager pair --name pi-kitchen`.
-The code is good once, for 15 minutes, and joins one computer new to the manager.
+1. In the dashboard click **Access**, find **Computers**, type a name for the computer (`pi-kitchen`,
+   say) and click **Add a computer**.
+2. Open **Linux or Raspberry Pi**. It shows the pairing code and the command to run, with your
+   manager's address filled in. Keep this window open.
+
+Or on the manager's computer: `session-manager manager pair --name pi-kitchen`. The code is good
+once, for 15 minutes, and joins one computer new to the manager.
+
+![The pairing code and the Linux command in Access](../images/access-add-computer.png)
 
 ## 2. The install script
+
+On the computer that is joining, in a terminal:
 
 ```sh
 curl -fsSLo install-session-manager.sh https://raw.githubusercontent.com/carldavis352/SessionManager/master/deploy/install.sh

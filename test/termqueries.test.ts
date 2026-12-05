@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isQueryReply, withoutQueries } from '../src/shared/termqueries.ts';
 import { screenTail } from '../src/worker/sessions/output.ts';
+import { SLACK, fastest } from './helpers.ts';
 import { TerminalBuffer, replayTail } from '../src/manager/hub/terminal.ts';
 
 const QUERIES = [
@@ -39,8 +40,8 @@ test('answers to queries are told from keys', () => {
 
 test('the patterns stay fast on output made to defeat them', () => {
   const nasty = `${'\x1b['.repeat(50_000)}${'\x1bP$q'.repeat(20_000)}${'\x1b]4;'.repeat(20_000)}${';'.repeat(100_000)}`;
-  const start = performance.now();
-  withoutQueries(nasty);
-  isQueryReply(`\x1b[${';'.repeat(60_000)}`);
-  assert.ok(performance.now() - start < 200);
+  assert.ok(fastest(() => {
+    withoutQueries(nasty);
+    isQueryReply(`\x1b[${';'.repeat(60_000)}`);
+  }) < 200 * SLACK);
 });

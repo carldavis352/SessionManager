@@ -7,14 +7,20 @@
 // device has two made-up tmux terminals. Nothing outside a temporary folder is touched.
 //
 //   npm run build:web && node scripts/demo.ts [--port 7410]
+//
+// With --world it is the documentation's demo instead (scripts/demo-world/, used by npm run
+// docs:screenshots): several invented computers, sessions in every state, a company with tasks, skills,
+// tokens, a computer waiting to join and a cloud app asking to connect. SM_DEMO_BASE names the folder
+// it works in (so no personal path shows) and SM_DEMO_PASSWORD sets the owner's password.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { DeviceInfo, SessionInfo, WorkerMessage } from '../src/shared/protocol/index.ts';
 import { Hub } from '../src/manager/hub/index.ts';
+import { Hosts } from '../src/manager/auth/hosts.ts';
 import { createManagerServer } from '../src/manager/server.ts';
 import { Store } from '../src/manager/store/index.ts';
 import { ManagerConnection } from '../src/worker/connection.ts';
@@ -23,15 +29,31 @@ import { SessionManager } from '../src/worker/sessions/manager.ts';
 import type { PtyOptions, PtyProcess, SpawnPty } from '../src/worker/sessions/pty.ts';
 import { SessionToolsFiles } from '../src/worker/sessiontools.ts';
 import { Repos } from '../src/worker/git/index.ts';
+import { pretend } from './demo-world/ai.ts';
+import { seedWorld } from './demo-world/index.ts';
+import { makeRemote, startDemoRemote } from './demo-world/remote.ts';
+import { makeRepos } from './demo-world/repos.ts';
 
 const portArg = process.argv.indexOf('--port');
 const port = Number(portArg > 0 ? process.argv[portArg + 1] : process.env.SM_PORT ?? 7410);
 if (port === 7400) throw new Error('Port 7400 is the product default and may be in use by a live install: use another.');
 
-const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-demo-')));
+const world = process.argv.includes('--world');
+// With SM_DEMO_BASE it works in exactly that folder (so the paths it shows are short and the same each time).
+const worldBase = world ? process.env.SM_DEMO_BASE : undefined;
+if (worldBase) mkdirSync(worldBase, { recursive: true });
+const base = realpathSync.native(worldBase ?? mkdtempSync(join(tmpdir(), 'sm-demo-')));
+// Such a folder is emptied again when the demo stops, so it must be empty now or be one this made.
+const marker = join(base, '.sm-demo');
+if (worldBase) {
+  if (readdirSync(base).some(name => name !== '.sm-demo') && !existsSync(marker)) throw new Error(`${base} is not empty, and not a folder the demo made: choose another SM_DEMO_BASE.`);
+  writeFileSync(marker, 'Made by scripts/demo.ts --world; its contents are removed when it stops.\n');
+}
 const home = join(base, 'home');
-const root = join(base, 'projects');
-for (const dir of ['example-project', 'docs-site', join('example-project', 'web')]) mkdirSync(join(root, dir), { recursive: true });
+const root = join(base, world ? 'work' : 'projects');
+for (const dir of world ? [] : ['example-project', 'docs-site', join('example-project', 'web')]) mkdirSync(join(root, dir), { recursive: true });
+mkdirSync(root, { recursive: true });
+const worldNow = Date.now();
 const token = () => randomBytes(24).toString('base64url');
 const dashboardToken = process.env.SM_DEMO_TOKEN && process.env.SM_DEMO_TOKEN.length >= 24 ? process.env.SM_DEMO_TOKEN : token();
 const workerToken = token();
@@ -121,7 +143,9 @@ const spawn: SpawnPty = (_file, args, options) => new DemoCli(typeof args === 's
 
 // A repository with a commit and a change, where git is installed.
 let repos: Repos | undefined;
-try {
+if (world) {
+  if (makeRepos(root, worldNow)) repos = new Repos([root], () => 'git');
+} else try {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: join(root, 'example-project'), stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   writeFileSync(join(root, 'example-project', 'README.md'), '# Example project\n');
@@ -141,9 +165,10 @@ const hub = new Hub(store);
 hub.ai.use({
   available: true,
   backend: {
-    name: 'claude-cli', model: 'demo-model',
+    name: 'claude-cli', model: world ? 'sonnet' : 'demo-model',
     complete: async r => {
       // Asked where repositories go: each one listed goes to a made-up company.
+      if (world) return pretend(r);
       if (/keep their git repositories in order/.test(r.system ?? '')) {
         const repos = [...new Set(r.prompt.match(/demo-workstation:[^\s"]+/g) ?? [])];
         return JSON.stringify({ suggestions: repos.map(repo => ({ repo, company: 'Example Co', project: 'Website', why: 'a demo guess' })) });
@@ -152,11 +177,16 @@ hub.ai.use({
     },
   },
 }, { minGapMs: 0 });
-const { server, close } = createManagerServer(hub, { workerToken, dashboardToken });
+const remote = world ? makeRemote(hub) : undefined;
+const { server, close } = createManagerServer(hub, { workerToken, dashboardToken, ...(remote ? { remote } : {}), ...(world ? { hosts: new Hosts(['manager.example.ts.net']) } : {}) });
 await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
 const actualPort = (server.address() as AddressInfo).port;
 
-const clis = [{ provider: 'claude' as const, path: join(base, 'bin', 'claude') }, { provider: 'tmux' as const, path: join(base, 'bin', 'tmux') }];
+const clis = [
+  { provider: 'claude' as const, path: join(base, 'bin', 'claude') },
+  ...(world ? [{ provider: 'codex' as const, path: join(base, 'bin', 'codex') }, { provider: 'grok' as const, path: join(base, 'bin', 'grok') }] : []),
+  { provider: 'tmux' as const, path: join(base, 'bin', 'tmux') },
+];
 let connection: ManagerConnection | undefined;
 const send = (m: WorkerMessage) => { connection?.send(m); };
 // Enrolled already, as if the owner had approved it under Access: it connects with its own token.
@@ -167,7 +197,8 @@ const sessions = new SessionManager({
   transcriptPollMs: 200, transcriptFindMs: 200, transcriptFindMaxMs: 2_000, outputFlushMs: 16, readyQuietMs: 200, readyMaxMs: 1_000, activityMs: 1_000,
 });
 const device: DeviceInfo = {
-  id: 'demo-workstation', name: 'workstation', hostname: 'workstation', platform: 'linux', arch: 'x64', clis, roots: [root],
+  id: 'demo-workstation', name: 'workstation', hostname: 'workstation', platform: world ? process.platform : 'linux', arch: 'x64', clis, roots: [root],
+  ...(world ? { tailscaleIp: '100.64.0.12', chooseModel: true, forks: true } : {}),
   browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true, docs: true,
   ...(repos ? { repos: true, commits: true, sync: true, findFiles: true, createFiles: true, discardChanges: true, switchBranches: true, discardLeft: true, compareBranches: true, commitEmail: true } : {}),
 };
@@ -193,15 +224,22 @@ connection = new ManagerConnection({
 });
 connection.start();
 
+let remoteListener: { close: () => Promise<void> } | undefined;
+if (world && remote) {
+  await startDemoRemote(hub, remote, base).then(l => { remoteListener = l; });
+  await seedWorld({ hub, url: `http://127.0.0.1:${actualPort}`, dashboardToken, now: worldNow, realDeviceId: 'demo-workstation', root, ...(process.env.SM_DEMO_PASSWORD ? { password: process.env.SM_DEMO_PASSWORD } : {}) });
+}
 console.log(`Demo manager on http://127.0.0.1:${actualPort}  (sign in with: ${dashboardToken})`);
-console.log(`Ready: ${JSON.stringify({ port: actualPort })}`);
+console.log(`Ready: ${JSON.stringify({ port: actualPort, now: worldNow })}`);
 
 const stop = async () => {
   connection?.stop();
   sessions.shutdown();
+  await remoteListener?.close();
   await close();
   hub.close();
-  rmSync(base, { recursive: true, force: true });
+  if (worldBase) for (const name of readdirSync(base)) rmSync(join(base, name), { recursive: true, force: true });
+  else rmSync(base, { recursive: true, force: true });
   process.exit(0);
 };
 process.on('SIGINT', () => void stop());

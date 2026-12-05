@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import type { ManagerMessage, WorkerMessage } from '../src/shared/protocol/index.ts';
 import { ManagerConnection, createTailnetLookup } from '../src/worker/connection.ts';
+import { SLACK, until, wait } from './helpers.ts';
 
 const hello: WorkerMessage = {
   type: 'hello',
@@ -26,13 +27,6 @@ async function server(verify?: (token: string | undefined) => boolean) {
   return { wss, url, close: () => new Promise<void>(resolve => { for (const c of wss.clients) c.terminate(); wss.close(() => resolve()); }) };
 }
 
-const until = async (check: () => boolean, ms = 3_000) => {
-  const start = Date.now();
-  while (!check()) {
-    if (Date.now() - start > ms) throw new Error('Timed out');
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
-};
 
 test('hello goes first with the token; checked messages are handed on, refused ones answered', async () => {
   const s = await server(token => token === 'Bearer worker-token-for-tests');
@@ -58,7 +52,7 @@ test('hello goes first with the token; checked messages are handed on, refused o
     peer!.send(JSON.stringify({ type: 'stop', requestId: 'r9', sessionId: '' }));
     peer!.send('not json');
     await until(() => fromWorker.some(m => m.type === 'reply'));
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await until(() => got.length >= 1);
     assert.deepEqual(got, [{ type: 'resize', sessionId: 's1', cols: 100, rows: 30 }]);
     const reply = fromWorker.find(m => m.type === 'reply');
     assert.equal(reply.requestId, 'r9');
@@ -75,14 +69,15 @@ test('hello goes first with the token; checked messages are handed on, refused o
 });
 
 test('a rejected token is retried slowly and logged once', async () => {
-  const s = await server(() => false);
+  let attempts = 0;
+  const s = await server(() => { attempts++; return false; });
   const logs: string[] = [];
   const c = new ManagerConnection({
     url: s.url, token: 'wrong', hello: async () => hello, onMessage: () => {}, log: l => logs.push(l), rejectedBackoffMs: 30, minBackoffMs: 10,
   });
   try {
     c.start();
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await until(() => attempts >= 3); // tried again and again, and said so once
     assert.equal(c.connected, false);
     assert.equal(logs.filter(l => /rejected the worker token/.test(l)).length, 1);
   } finally {
@@ -99,7 +94,8 @@ test('a manager that is not up yet is reached once it is, with backoff', async (
   const c = new ManagerConnection({ url, token: 't', hello: async () => hello, onMessage: () => {}, log: l => logs.push(l), minBackoffMs: 20, maxBackoffMs: 40 });
   try {
     c.start();
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await until(() => logs.some(l => /Cannot reach/.test(l)));
+    await wait(200); // several more tries at 20-40 ms
     assert.equal(logs.filter(l => /Cannot reach/.test(l)).length, 1, 'the same problem is logged once');
     const port = Number(new URL(url).port);
     const wss = new WebSocketServer({ host: '127.0.0.1', port });
@@ -139,7 +135,7 @@ test('pongs sent unasked do not keep a link alive that never answers our pings',
   const c = new ManagerConnection({ url, token: 't', hello: async () => hello, onMessage: () => {}, log: l => logs.push(l), heartbeatMs: 50, minBackoffMs: 10 });
   try {
     c.start();
-    await until(() => connections >= 2, 3_000);
+    await until(() => connections >= 2);
     assert.ok(logs.some(l => /Disconnected/.test(l)), 'the silent link was dropped and dialled again');
   } finally {
     c.stop();
@@ -152,11 +148,11 @@ test('a manager that answers our pings keeps the link', async () => {
   const s = await server();
   let connections = 0;
   s.wss.on('connection', () => { connections++; });
-  const c = new ManagerConnection({ url: s.url, token: 't', hello: async () => hello, onMessage: () => {}, log: () => {}, heartbeatMs: 30 });
+  const c = new ManagerConnection({ url: s.url, token: 't', hello: async () => hello, onMessage: () => {}, log: () => {}, heartbeatMs: 250 * SLACK });
   try {
     c.start();
     await until(() => c.connected);
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await wait(750 * SLACK); // three heartbeats
     assert.equal(connections, 1);
     assert.ok(c.connected);
   } finally {

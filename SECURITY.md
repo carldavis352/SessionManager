@@ -22,3 +22,9 @@ with control rights, has that power. The design therefore:
 ## Supported versions
 
 Only the latest release gets security fixes.
+
+## More
+
+See the [user guide](docs/user-guide.md#access) for what each part of **Access** does, the
+[session tools](docs/mcp.md#security-notes) for how AI apps are given access, and
+[remote access](docs/remote-access.md) (experimental) for its threat model.

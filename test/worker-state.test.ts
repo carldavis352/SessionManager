@@ -1,10 +1,11 @@
 // The worker's identity and sessions survive a restart; writes are debounced and asynchronous.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionInfo } from '../src/shared/protocol/index.ts';
+import { until } from './helpers.ts';
 import { ReportedTranscripts } from '../src/worker/reported.ts';
 import { MAX_KEPT_REPORTED, WorkerStateFile } from '../src/worker/state.ts';
 
@@ -28,7 +29,7 @@ test('saves are debounced into one write, and flush writes at once', async () =>
   const dir = await mkdtemp(join(tmpdir(), 'sm-state-'));
   try {
     const path = join(dir, 'worker-state.json');
-    const state = await WorkerStateFile.open(path, 50);
+    const state = await WorkerStateFile.open(path, 60_000); // never fires: only flush writes, however slow the machine
     state.save([session]);
     state.save([{ ...session, title: 'Fix the login bug' }]);
     assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).sessions, [], 'not written yet');
@@ -57,13 +58,14 @@ test('the conversations reported are kept across a restart, bounded, and saved w
     const state = await WorkerStateFile.open(path, 20);
     const a = join(dir, 'a.jsonl');
     const b = join(dir, 'b.jsonl');
+    const emptySize = (await stat(path)).size;
     const reported = new ReportedTranscripts(undefined, state.loadReported(), paths => state.saveReported(paths));
     reported.note({ type: 'session', session: { ...session, transcriptPath: a } });
     reported.note({ type: 'hello', device: {} as any, sessions: [{ ...session, transcriptPath: b }] });
-    // Written by itself soon (no session changed), however busy the machine is.
-    const written = async () => JSON.parse(await readFile(path, 'utf8').catch(() => '{}')).reported;
-    for (let i = 0; i < 200 && !(await written())?.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
-    assert.deepEqual(await written(), [a, b], 'written without a session change');
+    // Wait for the write by its size, not by reading the file: on Windows a file that is open cannot be
+    // replaced, so a reader polling it could make the (atomic, rename-based) write fail.
+    await until(async () => (await stat(path).catch(() => ({ size: emptySize }))).size > emptySize); // debounced 20 ms; a busy machine may take longer
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).reported, [a, b], 'written without a session change');
 
     // After a restart: still known, so a forgotten session's whole chat can be read.
     const again = await WorkerStateFile.open(path);
