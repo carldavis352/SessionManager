@@ -1,0 +1,87 @@
+// Pictures and other files sent from the dashboard for an AI session to look at. They are saved in
+// the folder the owner chose in the dashboard for the session or its device, which the manager
+// sends with each; else in the device's uploads folder (`uploadFolder` in worker.json; the
+// account's Downloads folder unless it is set). The prompt names where.
+import { mkdir, open } from 'node:fs/promises';
+import { isAbsolute, join, resolve } from 'node:path';
+import { MAX_UPLOAD_BYTES } from '../../shared/protocol/index.ts';
+
+export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+/** Any other file: as large as an upload into a repository. */
+export const MAX_FILE_BYTES = MAX_UPLOAD_BYTES;
+
+export type UploadKind = 'picture' | 'file';
+
+/** The picture format, from the file's own first bytes rather than its name. */
+export function imageType(bytes: Uint8Array): 'png' | 'jpg' | 'gif' | 'webp' | undefined {
+  const starts = (...values: number[]) => values.every((v, i) => bytes[i] === v);
+  const ascii = (from: number, text: string) => [...text].every((c, i) => bytes[from + i] === c.charCodeAt(0));
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'png';
+  if (starts(0xff, 0xd8, 0xff)) return 'jpg';
+  if (ascii(0, 'GIF87a') || ascii(0, 'GIF89a')) return 'gif';
+  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'webp';
+  return undefined;
+}
+
+/** Where uploads go: `configured` (a leading ~ is the home folder), or the account's Downloads folder. */
+export function uploadsFolder(configured: string | undefined, home: string): string {
+  const value = configured?.trim();
+  if (!value) return join(home, 'Downloads');
+  if (value === '~') return home;
+  return resolve(/^~[\\/]/.test(value) ? join(home, value.slice(2)) : value);
+}
+
+/**
+ * A folder the owner chose in the dashboard, for the device or one session: a whole path, or one
+ * from the home folder (~). Anything else is refused rather than taken from where the worker runs.
+ */
+export function chosenFolder(given: string, home: string): string {
+  const value = given.trim();
+  if (value === '~' || /^~[\\/]/.test(value)) return uploadsFolder(value, home);
+  if (!value || !isAbsolute(value) || /[\0\r\n]/.test(value)) throw new Error(`Not a whole path to a folder: ${given}`);
+  return resolve(value);
+}
+
+/** What the file is saved as: the extension its content (a picture) or its name (another file) says. */
+function extension(name: string, bytes: Uint8Array, kind: UploadKind): string {
+  if (!bytes.length) throw new Error(`The ${kind} is empty`);
+  if (kind === 'picture') {
+    if (bytes.length > MAX_IMAGE_BYTES) throw new Error('The picture is larger than 15 MB');
+    const type = imageType(bytes);
+    if (!type) throw new Error('Only PNG, JPEG, GIF and WebP pictures can be added');
+    return type;
+  }
+  if (bytes.length > MAX_FILE_BYTES) throw new Error(`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`);
+  return name.match(/\.([A-Za-z0-9]{1,10})$/)?.[1] ?? '';
+}
+
+/**
+ * Saves a picture or another file in `folder` (made if it is missing) and returns its path. A
+ * picture must be one (PNG, JPEG, GIF or WebP, told from its first bytes) and is named for what it
+ * is; another file keeps the extension of its name. The name is made safe, so it cannot put the
+ * file anywhere else, and starts with when it came; nothing there is written over or removed (it
+ * may be the owner's own Downloads).
+ */
+export async function saveUpload(folder: string, name: string, bytes: Uint8Array, kind: UploadKind = 'picture', now = new Date()): Promise<string> {
+  const ext = extension(name, bytes, kind);
+  await mkdir(folder, { recursive: true });
+  const base = name.replace(/\.[^.\\/]*$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || kind;
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  for (let n = 1; n < 1000; n++) {
+    const path = join(folder, `${stamp}-${base}${n > 1 ? `-${n}` : ''}${ext ? `.${ext}` : ''}`);
+    let fh;
+    try {
+      fh = await open(path, 'wx');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw e;
+    }
+    try {
+      await fh.writeFile(bytes);
+    } finally {
+      await fh.close();
+    }
+    return path;
+  }
+  throw new Error('Too many files of that name were saved in that second');
+}
