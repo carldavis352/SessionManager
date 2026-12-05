@@ -28,6 +28,8 @@ const WINDOWS_PROMPT_ARG = 24_000;
 const OVERSEER_CLIENT = /\boverseer$/i;
 /** An overseer's session that did something this recently is the one busy starting a session. */
 const BUSY_MS = 120_000;
+/** agy is a session like any other, on any device, but never the overseer itself. */
+const AGY_NOT_OVERSEER = 'agy is not the overseer: choose Claude, Codex or Grok for that. It can be a session on any device.';
 
 export interface StartOptions {
   taskIds?: number[];
@@ -91,6 +93,7 @@ export class Sessions {
     const keepGoing = !options.review && (keepGoingAsked ?? tasks.some(t => t.keepGoing));
     const overseer = !!this.ctx.overseer && deviceId === this.ctx.overseer.deviceId && !isTerminal(request.provider)
       && typeof request.cwd === 'string' && normPath(request.cwd) === normPath(this.ctx.overseer.folder);
+    if (overseer && request.provider === 'agy') throw new HubError(AGY_NOT_OVERSEER, 403);
     const chosen = options.skills !== undefined && options.skills !== null;
     let skills = chosen ? this.skills.listOf(options.skills)
       : this.skills.named([...new Set([...tasks.flatMap(t => t.skills), ...(overseer ? this.skills.overseerSkills() : [])])]);
