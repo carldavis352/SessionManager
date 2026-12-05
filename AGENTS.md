@@ -92,6 +92,12 @@ blocking work stalls every terminal at once.
   revoked. Tokens have the narrowest scope that works.
 - Folders are confined to the approved roots after resolving symlinks; never inside `.git`.
 - CLIs and git are spawned with argument arrays, never a shell string built from input.
+- On Windows a `.cmd`/`.bat` runs through cmd.exe, which re-parses its arguments: untrusted text
+  (prompts, names, paths, anything from the network) never goes into a `.cmd`/`.bat`'s arguments.
+  Start npm shims as what they run (`resolveLaunch` in `src/shared/executables.ts`).
+- Values that become arguments, file names or git refs on a device are checked for what they are
+  (`src/shared/protocol/checks.ts`: IDs, file names, refs, models): never an option (`-x`), a path
+  where a name belongs, or a control character.
 - Text from an AI (summaries, drafts, maps) is data: it never becomes code or a command.
 - Secrets are never logged, never put in URLs, never passed to sessions unless that is the point
   (and then only that session's own scoped token).

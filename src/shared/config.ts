@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { isFullPath } from './executables.ts';
 import { writeJsonAtomic } from './files.ts';
 import type { OverseerInfo } from './protocol/index.ts';
 
@@ -23,6 +24,15 @@ export class ConfigError extends Error {
   override name = 'ConfigError';
 }
 
+/** Where JSON.parse stopped, as " (line 3, column 7)", from its message; never any of the text. */
+function jsonErrorPlace(text: string, message: string): string {
+  const at = /\bposition (\d+)/.exec(message);
+  if (!at) return '';
+  const before = text.slice(0, Number(at[1]));
+  const line = before.split('\n').length;
+  return ` (line ${line}, column ${before.length - before.lastIndexOf('\n')})`;
+}
+
 /** A config file's settings: {} when there is no file; an error when it is not a JSON object. */
 export async function readConfigFile(path: string): Promise<Record<string, unknown>> {
   let text: string;
@@ -36,7 +46,8 @@ export async function readConfigFile(path: string): Promise<Record<string, unkno
   try {
     value = JSON.parse(text.replace(/^﻿/, ''));
   } catch (e) {
-    throw new ConfigError(`${path} is not valid JSON: ${(e as Error).message}`);
+    // Only where: the parser's own message can quote the file's text, and a token with it.
+    throw new ConfigError(`${path} is not valid JSON${jsonErrorPlace(text, (e as Error).message)}`);
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigError(`${path} must hold a JSON object ({ … })`);
   return value as Record<string, unknown>;
@@ -116,7 +127,7 @@ export interface WorkerConfig {
   discover: 'approved' | 'all' | 'off';
   /** Allows a plain command line on this device from the dashboard. It is not confined to `roots`. Off unless set. */
   terminals: boolean;
-  /** Where pictures and files sent for a session are saved (a leading ~ is the home folder). Downloads unless set. */
+  /** Where pictures and files sent for a session are saved (a full path; a leading ~ is the home folder). Downloads unless set. */
   uploadFolder?: string;
   /** Lets the owner give an AI session here the session tools. false: none can be given them on this computer. */
   sessionTools: boolean;
@@ -129,11 +140,15 @@ export async function loadWorkerConfig(path = workerConfigPath(), env: Env = pro
   const managerUrl = s.string('managerUrl', 'SM_MANAGER_URL') ?? '';
   const token = s.string('token', 'SM_TOKEN') ?? '';
   const roots = s.list('roots', 'SM_ROOTS').map(r => expandHome(r));
+  const relative = roots.filter(r => !isFullPath(r));
   s.require(!!managerUrl, '"managerUrl" is missing (the manager\'s address, like ws://manager.example.ts.net:7400/worker)');
   s.require(!managerUrl || /^wss?:\/\/[^\s/]+/.test(managerUrl), '"managerUrl" must start with ws:// or wss://');
   s.require(!!token, '"token" is missing (the worker token from the manager)');
   s.require(roots.length > 0, '"roots" is missing (the folders sessions may run in)');
-  const uploadFolder = s.string('uploadFolder', 'SM_UPLOAD_FOLDER');
+  s.require(!relative.length, `"roots" must be full paths (like ${process.platform === 'win32' ? 'C:\\work' : '/home/alex/work'} or ~/work), not ${relative.map(r => JSON.stringify(r.slice(0, 200))).join(', ')}`);
+  const uploadText = s.string('uploadFolder', 'SM_UPLOAD_FOLDER');
+  const uploadFolder = uploadText ? expandHome(uploadText) : undefined;
+  s.require(!uploadFolder || isFullPath(uploadFolder), '"uploadFolder" must be a full path (or start with ~)');
   const config: WorkerConfig = {
     managerUrl, token, roots,
     deviceName: s.string('deviceName', 'SM_DEVICE_NAME'),

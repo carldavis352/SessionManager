@@ -17,11 +17,12 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
  * Writes a file so that readers see the old contents or the new, never half: into a temporary file
- * beside it (readable by this account only, flushed to disk), then renamed over it. On Windows a
+ * beside it (readable by this account only, flushed to disk), then renamed over it. Folders it
+ * makes on the way (the data folder) are this account's only too (0700). On Windows a
  * rename can fail for a moment while another process has the file open; it is tried again.
  */
 export async function writeFileAtomic(path: string, data: string | Uint8Array, mode = 0o600): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   try {
     const fh = await open(tmp, 'wx', mode);

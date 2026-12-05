@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ConfigError, dataDir, expandHome, initManagerConfig, loadManagerConfig, loadWorkerConfig, readConfigFile } from '../src/shared/config.ts';
-import { childEnv, findExecutable } from '../src/shared/executables.ts';
+import { childEnv, extraDirs, findExecutable, isFullPath, parseCmdShim, resolveLaunch } from '../src/shared/executables.ts';
 import { onRestartRequest, readJson, writeJsonAtomic } from '../src/shared/files.ts';
 import { modelText } from '../src/shared/modeltext.ts';
 import { findTailnetIp, parseTailscaleStatus } from '../src/shared/tailscale.ts';
@@ -27,9 +27,9 @@ test('the data folder is SM_DATA_DIR, else ~/.session-manager; ~ means the home 
 test('worker.json is read, overridden by SM_* variables, and every problem is named at once', async () => {
   await withDir(async dir => {
     const path = join(dir, 'worker.json');
-    await writeFile(path, JSON.stringify({ managerUrl: 'ws://manager.example.ts.net:7400/worker', token: 't', roots: ['~/work', '/srv/repos'], discover: 'all', terminals: true }));
+    await writeFile(path, JSON.stringify({ managerUrl: 'ws://manager.example.ts.net:7400/worker', token: 't', roots: ['~/work', join(dir, 'repos')], discover: 'all', terminals: true }));
     const config = await loadWorkerConfig(path, {});
-    assert.deepEqual(config.roots, [join(homedir(), 'work'), '/srv/repos']);
+    assert.deepEqual(config.roots, [join(homedir(), 'work'), join(dir, 'repos')]);
     assert.equal(config.discover, 'all');
     assert.equal(config.terminals, true);
     assert.equal(config.sessionTools, true);
@@ -56,6 +56,45 @@ test('a config file that is not JSON says so; a missing one counts as empty', as
     await assert.rejects(readConfigFile(path), /must hold a JSON object/);
     await writeFile(path, '﻿{"port": 7410}');
     assert.deepEqual(await readConfigFile(path), { port: 7410 }, 'a byte-order mark (Windows editors) is fine');
+  });
+});
+
+test('a config file that is not JSON is reported by place, never with any of its text', async () => {
+  await withDir(async dir => {
+    const path = join(dir, 'manager.json');
+    const secret = ['invented', 'token', 'value', '7f3a'].join('-');
+    for (const text of [`{\n  "workerToken": ${secret}\n}`, `{\n  "workerToken": "${secret}",\n}`]) {
+      await writeFile(path, text);
+      const error = await readConfigFile(path).then(() => undefined, (e: Error) => e);
+      assert.ok(error instanceof ConfigError);
+      assert.ok(!error.message.includes('invented') && !error.message.includes('workerToken'), error.message);
+    }
+    assert.match((await readConfigFile(path).catch((e: Error) => e) as Error).message, /not valid JSON \(line 3, column 1\)/);
+  });
+});
+
+test('roots and the upload folder must be full paths', async () => {
+  await withDir(async dir => {
+    const path = join(dir, 'worker.json');
+    const base = { managerUrl: 'ws://manager.example.ts.net:7400/worker', token: 't' };
+    await writeFile(path, JSON.stringify({ ...base, roots: ['.', 'projects', join(dir, 'ok')], uploadFolder: 'uploads' }));
+    const error = await loadWorkerConfig(path, {}).then(() => undefined, (e: Error) => e);
+    assert.match(error!.message, /"roots" must be full paths .* not "\.", "projects"/);
+    assert.match(error!.message, /"uploadFolder" must be a full path/);
+    await assert.rejects(loadWorkerConfig(path, { SM_ROOTS: '.' }), /"roots" must be full paths/);
+    if (process.platform === 'win32') {
+      await writeFile(path, JSON.stringify({ ...base, roots: ['\\work'] }));
+      await assert.rejects(loadWorkerConfig(path, {}), /"roots" must be full paths/, 'a folder on whatever drive is current is not full');
+    }
+    await writeFile(path, JSON.stringify({ ...base, roots: ['~/work'], uploadFolder: '~/Downloads' }));
+    assert.equal((await loadWorkerConfig(path, {})).uploadFolder, join(homedir(), 'Downloads'));
+  });
+});
+
+test('the folders made for a data file are this account\'s only', { skip: process.platform === 'win32' ? 'no POSIX modes on Windows' : false }, async () => {
+  await withDir(async dir => {
+    await writeJsonAtomic(join(dir, 'data', 'state.json'), { a: 1 });
+    assert.equal((await stat(join(dir, 'data'))).mode & 0o777, 0o700);
   });
 });
 
@@ -114,17 +153,35 @@ test('a restart request file restarts the part once and is consumed', async () =
   });
 });
 
-test('programs are found in absolute folders only, real executables first on Windows', async () => {
+test('programs are found in full-path folders only, in PATH order, real executables first within a folder on Windows', async () => {
+  const platform = process.platform === 'win32' ? 'win32' : 'linux';
   await withDir(async dir => {
     await mkdir(join(dir, 'bin'));
+    await mkdir(join(dir, 'first'));
     await writeFile(join(dir, 'bin', 'claude.cmd'), '');
     await writeFile(join(dir, 'bin', 'claude.exe'), '');
     await writeFile(join(dir, 'bin', 'codex'), '');
-    assert.equal(await findExecutable('claude', [join(dir, 'bin')], 'win32'), join(dir, 'bin', 'claude.exe'));
-    assert.equal(await findExecutable('codex', ['', 'relative/bin', join(dir, 'bin')], 'linux'), join(dir, 'bin', 'codex'));
-    assert.equal(await findExecutable('grok', [join(dir, 'bin')], 'linux'), undefined);
+    await writeFile(join(dir, 'first', 'claude.cmd'), '');
+    if (platform === 'win32') {
+      assert.equal(await findExecutable('claude', [join(dir, 'bin')], 'win32'), join(dir, 'bin', 'claude.exe'));
+      assert.equal(await findExecutable('claude', [join(dir, 'first'), join(dir, 'bin')], 'win32'), join(dir, 'first', 'claude.cmd'), 'the folder first on PATH wins');
+      assert.equal(await findExecutable('claude', [join(dir, 'bin').slice(2), join(dir, 'first')], 'win32'), join(dir, 'first', 'claude.cmd'), 'no drive: skipped');
+    } else {
+      assert.equal(await findExecutable('codex', ['', 'relative/bin', join(dir, 'bin')], 'linux'), join(dir, 'bin', 'codex'));
+      assert.equal(await findExecutable('codex', [join(dir, 'bin')], 'win32'), undefined, 'not a full path on Windows');
+    }
+    assert.equal(await findExecutable('grok', [join(dir, 'bin')], platform), undefined);
     await assert.rejects(findExecutable('../evil', [dir], 'linux'), /Not a program name/);
+    await assert.rejects(findExecutable('-x', [dir], 'linux'), /Not a program name/);
   });
+  // Full paths, as each platform has them.
+  for (const [dir, win, posix] of [['C:\\tools', true, false], ['\\\\server\\share\\bin', true, false], ['\\tools', false, false], ['C:tools', false, false], ['/usr/bin', false, true], ['bin', false, false]] as const) {
+    assert.equal(isFullPath(dir, 'win32'), win, dir);
+    assert.equal(isFullPath(dir, 'linux'), posix, dir);
+  }
+  // POSIX folders are searched only off Windows.
+  assert.ok(!extraDirs({}, 'win32').some(d => d.startsWith('/usr')));
+  assert.ok(extraDirs({}, 'linux').includes('/usr/bin'));
   const env = childEnv({ PATH: '/usr/bin', SM_WORKER_TOKEN: 'secret', sm_token: 'secret', CLAUDECODE: '1', CLAUDE_CODE_SSE_PORT: '1', CLAUDE_CONFIG_DIR: '/x' });
   assert.deepEqual(env, { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/x' });
 });
@@ -157,4 +214,35 @@ test('a session shows the model and effort it runs with, and never "default"', (
 test('the config examples are valid for the loaders', async () => {
   const worker = JSON.parse(await readFile(new URL('../config/worker.example.json', import.meta.url), 'utf8'));
   assert.ok(typeof worker.managerUrl === 'string' && Array.isArray(worker.roots));
+});
+
+// As npm's cmd-shim writes them, for a JavaScript CLI and for one that is a program of its own.
+const scriptShim = [
+  '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '',
+  'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '',
+  'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\example-cli\\cli.js" %*', '',
+].join('\r\n');
+const exeShim = ['@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+  '"%dp0%\\node_modules\\example-cli\\bin\\example.exe"   %*', ''].join('\r\n');
+
+test('an npm .cmd shim is started as what it runs, never through cmd.exe', async () => {
+  const dir = 'C:\\Users\\alex\\AppData\\Roaming\\npm';
+  assert.deepEqual(parseCmdShim(scriptShim, dir, 'C:\\node\\node.exe'),
+    { command: 'C:\\node\\node.exe', args: ['C:\\Users\\alex\\AppData\\Roaming\\npm\\node_modules\\example-cli\\cli.js'] });
+  assert.deepEqual(parseCmdShim(exeShim, dir, 'node'), { command: 'C:\\Users\\alex\\AppData\\Roaming\\npm\\node_modules\\example-cli\\bin\\example.exe', args: [] });
+  // Not a shim it understands, or one reaching outside its folder: not resolved.
+  assert.equal(parseCmdShim('@echo off\r\ncmd /c %1', dir, 'node'), undefined);
+  assert.equal(parseCmdShim('"%dp0%\\..\\..\\evil.exe" %*', dir, 'node'), undefined);
+  assert.equal(parseCmdShim('"%dp0%\\%OTHER%\\x.exe" %*', dir, 'node'), undefined);
+
+  if (process.platform !== 'win32') return;
+  await withDir(async base => {
+    await mkdir(join(base, 'node_modules', 'example-cli', 'bin'), { recursive: true });
+    await writeFile(join(base, 'node_modules', 'example-cli', 'cli.js'), '');
+    await writeFile(join(base, 'example.cmd'), scriptShim);
+    await writeFile(join(base, 'odd.cmd'), '@echo off\r\nrem something else\r\n');
+    assert.deepEqual(await resolveLaunch(join(base, 'example.cmd')), { command: process.execPath, args: [join(base, 'node_modules', 'example-cli', 'cli.js')] });
+    assert.deepEqual(await resolveLaunch(join(base, 'odd.cmd')), { command: join(base, 'odd.cmd'), args: [], viaCmd: true });
+    assert.deepEqual(await resolveLaunch(join(base, 'real.exe')), { command: join(base, 'real.exe'), args: [] });
+  });
 });
