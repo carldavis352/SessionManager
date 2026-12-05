@@ -151,10 +151,12 @@ test('wrong passwords sent all at once are counted before they are checked', asy
   assert.equal(answers.filter(a => a === 'too many').length, 20);
   assert.equal(await hub.password.check('a-long-enough-pass', '100.64.0.10'), 'too many', 'that address waits');
   assert.equal(await hub.password.check('a-long-enough-pass', '100.64.0.11'), 'right', 'another address does not');
-  // The address is the socket's, unless a proxy on this machine names the client.
+  // The address is the socket's, unless a trusted proxy on this machine names the client.
   const req = (peer: string, forwarded?: string) => ({ socket: { remoteAddress: peer }, headers: forwarded ? { 'x-forwarded-for': forwarded } : {} }) as unknown as IncomingMessage;
   assert.equal(clientAddress(req('100.64.0.20', '1.2.3.4')), '100.64.0.20');
-  assert.equal(clientAddress(req('127.0.0.1', '100.64.0.21')), '100.64.0.21');
+  assert.equal(clientAddress(req('127.0.0.1', '100.64.0.21')), '127.0.0.1', 'not believed unless trustProxy is set');
+  assert.equal(clientAddress(req('127.0.0.1', '100.64.0.21'), true), '100.64.0.21');
+  assert.equal(clientAddress(req('100.64.0.20', '1.2.3.4'), true), '100.64.0.20', 'only from a proxy on this machine');
   hub.close();
 });
 

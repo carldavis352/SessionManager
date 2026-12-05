@@ -1,6 +1,7 @@
 // The manager's core, independent of HTTP: devices and sessions, the workers and the pages, and
 // the owner's work. Each concern is a part of its own; this puts them together.
 import type { BrowserMessage, DashboardState, OverseerInfo, WorkerMessage } from '../../shared/protocol/index.ts';
+import { PairingCodes } from '../auth/pairing.ts';
 import { Password } from '../auth/password.ts';
 import { Tokens } from '../auth/tokens.ts';
 import type { Store } from '../store/index.ts';
@@ -46,6 +47,8 @@ export class Hub {
   readonly prompts: Prompts;
   readonly workers: Workers;
   readonly enrollment: Enrollment;
+  /** Codes the owner made for a new computer to join with. */
+  readonly pairing = new PairingCodes();
   readonly models: Models;
   readonly skills: Skills;
   readonly tasks: Tasks;

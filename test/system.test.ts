@@ -113,7 +113,7 @@ test('the folders made for a data file are this account\'s only', { skip: proces
 test('manager.json needs strong, different tokens; init makes them', async () => {
   await withDir(async dir => {
     const path = join(dir, 'manager.json');
-    await assert.rejects(loadManagerConfig(path, { SM_DATA_DIR: dir }), /"workerToken" must be at least 24 characters[\s\S]*session-manager init/);
+    await assert.rejects(loadManagerConfig(path, { SM_DATA_DIR: dir }), /"workerToken" must be at least 24 characters[\s\S]*session-manager manager init/);
     const made = await initManagerConfig(path, { SM_DATA_DIR: dir });
     assert.ok(made.workerToken.length >= 24 && made.workerToken !== made.dashboardToken);
     const loaded = await loadManagerConfig(path, { SM_DATA_DIR: dir, SM_PORT: '7410' });
