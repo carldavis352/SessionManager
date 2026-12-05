@@ -184,8 +184,11 @@ export type RepoAsk =
 
 export type RepoAskKind = RepoAsk['what'];
 
-/** What an email address for commits has to look like: name@domain.tld, nothing git or a shell would take apart. */
-export const COMMIT_EMAIL = /^[^\s@<>"'`\\]+@[^\s@<>"'`\\]+\.[^\s@<>"'`\\.]{2,}$/;
+/**
+ * What an email address for commits has to look like: name@domain.tld, at most 254 characters,
+ * nothing git or a shell would take apart, no control characters, and never an option (-x).
+ */
+export const COMMIT_EMAIL = /^(?!-)(?=[^]{3,254}$)[^\s\x00-\x1f\x7f@<>"'`\\]+@[^\s\x00-\x1f\x7f@<>"'`\\]+\.[^\s\x00-\x1f\x7f@<>"'`\\.]{2,}$/;
 
 /** Uncommitted changes left on a branch when another was switched to, kept in git's stash. */
 export interface RepoLeft {

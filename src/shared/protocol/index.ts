@@ -11,3 +11,4 @@ export * from './dashboard.ts';
 export * from './messages.ts';
 export { checkBrowserMessage, checkManagerMessage, checkWorkerMessage, isBrowserMessage, isManagerMessage, isWorkerMessage, parseMessage } from './validate.ts';
 export type { Check } from './checks.ts';
+export { idPattern, isGitRef } from './checks.ts';

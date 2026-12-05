@@ -1,5 +1,5 @@
 // Checks for the data types that travel inside messages (sessions, devices, chat).
-import { anyObject, bool, id, int, list, num, oneOf, opt, pattern, shape, str, text } from './checks.ts';
+import { anyObject, bool, id, int, list, num, oneOf, opt, pathText, pattern, shape, str, terminalName, text } from './checks.ts';
 import type { Check } from './checks.ts';
 import { toolKinds } from './chat.ts';
 import { effortPattern, modelPattern } from './models.ts';
@@ -9,25 +9,27 @@ const optText = opt(text);
 const optBool = opt(bool);
 const optId = opt(id);
 const ids = list(id);
+/** A CLI's own conversation ID, or for a tmux terminal the tmux session's name. */
+const providerRef: Check = (v, at) => id(v, at) && terminalName(v, at);
 
 export const provider = oneOf(providerNames);
-export const model = pattern(modelPattern, 'a model name (letters, digits and . : / @ [ ] + -)');
+export const model = pattern(modelPattern, 'a model name (letters, digits and . : / @ [ ] + -, not starting with -)');
 export const effort = pattern(effortPattern, 'an effort (a short lower-case word)');
 
 export const toolStep = shape({
   id, tool: optText, kind: opt(oneOf(toolKinds)), title: optText, input: optText, output: optText,
-  done: optBool, failed: optBool, added: opt(int(0)), removed: opt(int(0)), timestamp: optText,
+  done: optBool, failed: optBool, added: opt(int(0)), removed: opt(int(0)), timestamp: opt(str(64)),
 });
 
 export const chatMessage = shape({
-  role: oneOf(['user', 'assistant'] as const), text, timestamp: optText, id: optId, seq: opt(int(0)), steps: opt(list(toolStep)),
+  role: oneOf(['user', 'assistant'] as const), text, timestamp: opt(str(64)), id: optId, seq: opt(int(0)), steps: opt(list(toolStep)),
 });
 
 const ranWith = shape({ model: optText, effort: optText });
-const docInfo = shape({ path: id, size: num, at: text });
+const docInfo = shape({ path: pathText, size: num, at: text });
 
 export const sessionInfo = shape({
-  id, deviceId: id, provider, providerSessionId: optId, cwd: text, dirs: opt(list(text)), title: optText, name: optText,
+  id, deviceId: id, provider, providerSessionId: opt(providerRef), cwd: text, dirs: opt(list(text)), title: optText, name: optText,
   uploadsTo: optText, status: oneOf(sessionStatuses), exitCode: opt(int()), pid: opt(int(0)), createdAt: text,
   lastActivityAt: optText, lastMessageAt: optText, transcriptPath: optText, startedBy: text,
   external: opt(shape({ match: oneOf(['exact', 'likely'] as const), busy: optBool, source: optText, background: optBool })),
@@ -59,7 +61,8 @@ export const deviceInfo = shape({
   ...Object.fromEntries(capabilities.map(c => [c, optBool])),
 });
 
-export const tmuxSession = shape({ name: id, windows: int(0), attached: bool, createdAt: optText, open: optBool });
+/** Workers leave out terminals whose names do not fit terminalName: they could not be opened or ended. */
+export const tmuxSession = shape({ name: terminalName, windows: int(0), attached: bool, createdAt: optText, open: optBool });
 export const subagentInfo = shape({
   id, type: optText, description: optText, model: optText, running: bool,
   startedAt: optText, endedAt: optText, status: optText, toolUseId: optText,

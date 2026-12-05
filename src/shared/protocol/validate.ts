@@ -1,6 +1,9 @@
 // Runtime checks for every message that arrives over a socket. Use checkX for the reason a message
 // was refused (for a log line), isX as a type guard.
-import { anyObject, bool, guard, id, int, list, literal, nullable, oneOf, opt, pattern, record, shape, str, text, union } from './checks.ts';
+import {
+  anyObject, bool, commitHash, deepKeys, fileName, gitRef, gitRev, guard, id, int, isObject, list, literal, nullable, oneOf, opt, pattern, record, shape,
+  str, terminalName, text, union,
+} from './checks.ts';
 import type { Check } from './checks.ts';
 import type { BrowserMessage, ManagerMessage, WorkerMessage } from './messages.ts';
 import { COMMIT_EMAIL } from './repos.ts';
@@ -29,7 +32,10 @@ const workerShapes: Record<WorkerMessage['type'], Check> = {
   reply: shape(replyFields),
 };
 
-export const checkWorkerMessage: Check = (v, at = 'message') => union('type', workerShapes)(v, at);
+/** Every message is first checked for keys that reach a prototype, at any depth. */
+const checked = (shapes: Record<string, Check>): Check => (v, at = 'message') => deepKeys(v, at) ?? union('type', shapes)(v, at);
+
+export const checkWorkerMessage: Check = checked(workerShapes);
 export const isWorkerMessage = guard<WorkerMessage>(checkWorkerMessage);
 
 // ---- Browser to manager -----------------------------------------------------------------------
@@ -41,7 +47,7 @@ const browserShapes: Record<BrowserMessage['type'], Check> = {
   away: shape({ away: bool }),
 };
 
-export const checkBrowserMessage: Check = (v, at = 'message') => union('type', browserShapes)(v, at);
+export const checkBrowserMessage: Check = checked(browserShapes);
 export const isBrowserMessage = guard<BrowserMessage>(checkBrowserMessage);
 
 // ---- Manager to worker ------------------------------------------------------------------------
@@ -54,9 +60,9 @@ const optEmail = opt(pattern(COMMIT_EMAIL, 'an email address'));
 const repoAskShapes: Record<RepoAskKind, Check> = {
   status: shape({}),
   log: shape({ limit: opt(int(1, 10_000)), skip: opt(int(0)) }),
-  commit: shape({ hash: id }),
+  commit: shape({ hash: commitHash }),
   list: shape({ dir: optText }),
-  read: shape({ file: text, rev: opt(id), watch: optBool }),
+  read: shape({ file: text, rev: opt(gitRev), watch: optBool }),
   write: shape({ file: text, text, version: optText }),
   create: shape({ file: text, folder: optBool, data: optText, replace: optBool }),
   diff: shape({ file: text, watch: optBool }),
@@ -68,20 +74,27 @@ const repoAskShapes: Record<RepoAskKind, Check> = {
   pull: shape({}),
   push: shape({}),
   branches: shape({}),
-  compare: shape({ base: id, head: id }),
-  switch: shape({ branch: id, track: opt(id), create: optBool, leave: optBool }),
+  compare: shape({ base: gitRev, head: gitRev }),
+  switch: shape({ branch: gitRef, track: opt(gitRef), create: optBool, leave: optBool }),
   restore: shape({}),
-  dropLeft: shape({ id }),
+  dropLeft: shape({ id: commitHash }),
   commitEmail: shape({ email: commitEmail, was: optEmail, back: optEmail }),
 };
 
 const request = (fields: Record<string, Check>) => shape({ requestId: id, ...fields });
+const both = (a: Check, b: Check): Check => (v, at) => a(v, at) ?? b(v, at);
+
+/** What start may resume: a CLI's conversation ID, or for tmux the name of the tmux session to attach to. */
+const resumeFor: Check = (v, at) => {
+  if (!isObject(v) || v.resume === undefined) return undefined;
+  return (v.provider === 'tmux' ? terminalName : id)(v.resume, `${at}.resume`);
+};
 
 const managerShapes: Record<ManagerMessage['type'], Check> = {
-  start: request({
+  start: both(request({
     provider, cwd: text, dirs: opt(list(text, 100)), prompt: optText, model: opt(model), effort: opt(effort),
-    resume: opt(id), cols: opt(cols), rows: opt(rows), startedBy: text,
-  }),
+    resume: opt(str(128)), cols: opt(cols), rows: opt(rows), startedBy: text,
+  }), resumeFor),
   input: shape({ sessionId: id, data: text }),
   prompt: request({ sessionId: id, text }),
   resize: shape({ sessionId: id, cols, rows }),
@@ -92,8 +105,8 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   folders: request({ path: optText, query: optText }),
   browse: request({ path: optText, query: optText, hidden: optBool, uploads: optText }),
   terminals: request({}),
-  endTerminal: request({ name: id }),
-  file: request({ sessionId: id, name: id, data: text, kind: opt(oneOf(['picture', 'file'] as const)), folder: optText }),
+  endTerminal: request({ name: terminalName }),
+  file: request({ sessionId: id, name: fileName, data: text, kind: opt(oneOf(['picture', 'file'] as const)), folder: optText }),
   capture: request({ sessionId: id, lines: opt(int(1, 1_000_000)) }),
   repos: request({}),
   repo: request({ path: text, ask: union('what', repoAskShapes) }),
@@ -103,11 +116,11 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   checkClis: request({}),
   takeover: request({ sessionId: id, endOriginal: bool, startedBy: text }),
   readerMaps: shape({ maps: shape({ agy: opt(anyObject) }) }),
-  sessionTools: shape({ tokens: record(str(4096)) }),
+  sessionTools: shape({ tokens: record(str(4096), 10_000, id) }),
   fork: request({ provider, cwd: text, from: id, at: id, model: opt(model) }),
 };
 
-export const checkManagerMessage: Check = (v, at = 'message') => union('type', managerShapes)(v, at);
+export const checkManagerMessage: Check = checked(managerShapes);
 export const isManagerMessage = guard<ManagerMessage>(checkManagerMessage);
 
 /**

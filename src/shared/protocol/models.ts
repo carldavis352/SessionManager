@@ -77,6 +77,6 @@ export interface ModelChoice {
   effort?: string;
 }
 
-/** What a model or an effort may look like: it is given to the CLI as a word of its own. */
-export const modelPattern = /^[\w.:/@[\]+-]{1,120}$/;
+/** What a model or an effort may look like: it is given to the CLI as a word of its own, never as an option (-x). */
+export const modelPattern = /^(?!-)[\w.:/@[\]+-]{1,120}$/;
 export const effortPattern = /^[a-z]{1,16}$/;

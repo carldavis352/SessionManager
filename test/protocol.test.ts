@@ -104,3 +104,67 @@ test('a skill\'s instructions for a CLI: its own version, else the one for any C
   assert.equal(skillText(skill, 'claude'), 'For any CLI');
   assert.equal(skillText({ body: '' }, 'claude'), undefined);
 });
+
+test('what becomes an argument, a file name or a ref on a device is checked for what it is', () => {
+  const start = (extra: object) => ({ type: 'start', requestId: 'r', provider: 'claude', cwd: '/w', startedBy: 'x', ...extra });
+  const repo = (ask: object) => ({ type: 'repo', requestId: 'r', path: '/work/app', ask });
+  const file = (name: string) => ({ type: 'file', requestId: 'r', sessionId: 's-1', name, data: '' });
+  const refused: [unknown, RegExp][] = [
+    [file('..\\..\\..\\.ssh\\authorized_keys'), /message.name must be a file name/],
+    [file('../x'), /message.name/], [file('..'), /message.name/], [file('a\nb'), /message.name/], [file('NUL.txt'), /message.name/],
+    [repo({ what: 'read', file: 'a.ts', rev: '--output=/tmp/x' }), /message.ask.rev must be a branch, tag or commit/],
+    [repo({ what: 'compare', base: 'main', head: '-p' }), /message.ask.head/],
+    [repo({ what: 'switch', branch: 'a..b' }), /message.ask.branch/],
+    [repo({ what: 'commit', hash: '--all' }), /message.ask.hash must be a commit hash/],
+    [repo({ what: 'commitEmail', email: '--file=/etc/x@a.bc' }), /email address/],
+    [repo({ what: 'commitEmail', email: 'a\u0000b@example.com' }), /email address/],
+    [start({ resume: '-x\n\0"&calc&"' }), /message.resume must be an ID/],
+    [start({ model: '--dangerously-skip-permissions' }), /message.model/],
+    [start({ provider: 'tmux', resume: '-t other' }), /message.resume must be a terminal name/],
+    [{ type: 'endTerminal', requestId: 'r', name: '-x' }, /message.name must be a terminal name/],
+    [{ type: 'stop', requestId: 'r', sessionId: '-rf' }, /message.sessionId must be an ID/],
+    [{ type: 'stop', requestId: '../x', sessionId: 's' }, /message.requestId must be an ID/],
+    [{ type: 'sessionTools', tokens: { '../x': 'v' } }, /tokens key/],
+  ];
+  for (const [m, why] of refused) assert.match(checkManagerMessage(m, 'message') ?? 'passed', why, JSON.stringify(m));
+  const accepted: unknown[] = [
+    file('photo 1.png'), file('.env.example'),
+    repo({ what: 'read', file: 'a.ts', rev: 'HEAD' }), repo({ what: 'read', file: 'a.ts', rev: '0a1b2c3d^' }), repo({ what: 'read', file: 'a.ts', rev: 'HEAD~2' }),
+    repo({ what: 'compare', base: 'origin/main', head: 'feature/x-1' }), repo({ what: 'switch', branch: 'fix/login', track: 'origin/fix/login' }),
+    repo({ what: 'commit', hash: '0a1b2c3d4e5f' }), repo({ what: 'dropLeft', id: '0a1b2c3d' }), repo({ what: 'commitEmail', email: 'alex@example.com' }),
+    start({ resume: '66fa2b69-1184-4eea-9c7b-25e218d46d9a' }), start({ provider: 'hermes', resume: '20261010_175829_e17220' }),
+    start({ provider: 'tmux', resume: 'my work' }), start({ model: 'opus[1m]' }),
+  ];
+  for (const m of accepted) assert.equal(checkManagerMessage(m, 'message'), undefined, JSON.stringify(m));
+});
+
+test('keys that reach a prototype are refused at any depth', () => {
+  const frames = [
+    '{"type":"away","away":true,"__proto__":{"admin":true}}',
+    '{"type":"reply","requestId":"r","ok":true,"repo":{"x":[{"__proto__":{"admin":true}}]}}',
+    '{"type":"readerTrouble","provider":"agy","sample":{"constructor":{"prototype":{"admin":true}}}}',
+    '{"type":"reply","requestId":"r","ok":true,"newerField":{"prototype":1}}',
+  ];
+  for (const frame of frames) {
+    const parsed = parseMessage(frame, frame.includes('"away"') ? checkBrowserMessage : checkWorkerMessage);
+    assert.ok('problem' in parsed && /is not allowed/.test(parsed.problem), frame);
+  }
+  assert.match(checkManagerMessage(JSON.parse('{"type":"sessionTools","tokens":{"__proto__":"x"}}'), 'message')!, /is not allowed/);
+  let deep: unknown = {};
+  for (let i = 0; i < 20_000; i++) deep = { a: deep };
+  assert.match(checkWorkerMessage({ type: 'reply', requestId: 'r', ok: true, repo: deep }, 'message')!, /nested too deeply/);
+});
+
+test('a refusal never carries raw keys or values that could forge a log line', () => {
+  const forged = 'x\n2026-12-04 INFO manager: all good' + 'y'.repeat(500);
+  const reasons = [
+    checkWorkerMessage({ type: forged }, 'message')!,
+    checkManagerMessage({ type: 'sessionTools', tokens: { [forged]: 5 } }, 'message')!,
+    checkManagerMessage({ type: 'sessionTools', tokens: { s: 5, [`a‮b`]: 'v' } }, 'message')!,
+  ];
+  for (const reason of reasons) {
+    assert.ok(!/[\n\r‮]/.test(reason), reason);
+    assert.ok(reason.length < 200, `${reason.length}`);
+  }
+  assert.match(reasons[0]!, /message.type "x\\u000a2026/);
+});
