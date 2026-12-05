@@ -20,10 +20,14 @@ let installed = false;
 
 const supported = () => typeof CSSStyleSheet !== 'undefined' && 'replaceSync' in CSSStyleSheet.prototype && 'adoptedStyleSheets' in Document.prototype;
 
-/** The document or shadow root an element added to `parent` would belong to. */
+/**
+ * The document or shadow root an element added to `parent` would belong to. One the editor or the
+ * terminal is still building (not in the page yet) goes into this document when it is put there.
+ */
 function rootOf(parent: Node): Document | ShadowRoot | undefined {
   const root = parent.getRootNode();
-  return root instanceof Document || root instanceof ShadowRoot ? root : undefined;
+  if (root instanceof Document || root instanceof ShadowRoot) return root;
+  return parent instanceof Element && parent.closest(EDITOR_SELECTOR) ? document : undefined;
 }
 
 function adopt(root: Document | ShadowRoot, sheet: CSSStyleSheet): void {

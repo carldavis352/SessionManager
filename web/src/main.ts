@@ -1,5 +1,6 @@
 // The dashboard page: puts the parts together, follows the address, and on each change of the
 // state redraws only the parts that show what changed.
+import './app/cspshim.ts';
 import '@xterm/xterm/css/xterm.css';
 import './styles/index.css';
 import { $, show } from './lib/dom.ts';

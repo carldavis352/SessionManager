@@ -182,6 +182,9 @@ test('the editor\'s CSP shims act only on what the editor makes', async () => {
   const { rewritesMarkup, rewritesStyleAttribute, takesStyleElement, EDITOR_SELECTOR } = await import('../web/src/logic/editorscope.ts');
   assert.match(EDITOR_SELECTOR, /\.monaco-editor/);
   assert.match(EDITOR_SELECTOR, /\[data-editor-host\]/);
+  // The terminal makes its own <style> elements too (its scroll bar, its DOM renderer): taken the same way.
+  assert.match(EDITOR_SELECTOR, /\.xterm\b/);
+  assert.match(EDITOR_SELECTOR, /\[data-terminal-host\]/);
   // Markup: inside the editor or not in the page yet, only with style attributes, never where it parses in context.
   const markup = (more: Partial<Parameters<typeof rewritesMarkup>[0]>) => rewritesMarkup({ connected: true, inEditor: true, styled: true, contextual: false, ...more });
   assert.equal(markup({}), true);

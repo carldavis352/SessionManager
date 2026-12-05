@@ -13,7 +13,6 @@ import { app, current, deviceOf, narrow, online } from '../app/state.ts';
 import { send } from '../app/socket.ts';
 import { copyText } from '../lib/copy.ts';
 import { nav } from '../app/nav.ts';
-import { mirrorTerminalStyles } from './xtermstyles.ts';
 import { touchScroll } from './termtouch.ts';
 import { isQueryReply } from '../../../src/shared/termqueries.ts';
 import { cleanPaste } from '../logic/keys.ts';
@@ -21,7 +20,6 @@ import { cleanPaste } from '../logic/keys.ts';
 const RESIZE_SETTLE_MS = 200;
 
 const container = $('terminal');
-mirrorTerminalStyles(container);
 const term = new Terminal({
   // Smaller on a phone, where a CLI's layout needs every column it can get.
   fontSize: narrow.matches ? 11 : 13,
