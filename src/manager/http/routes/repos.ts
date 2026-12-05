@@ -2,7 +2,7 @@
 // files and branches, and what changes them (a save, an upload, a commit, a discard, fetch, pull,
 // push, a switch). Reading is open to any token that signs in, as the session tools list
 // repositories; whatever changes a repository or runs git against a remote is the owner's alone.
-import type { RepoAsk } from '../../../shared/protocol/index.ts';
+import type { ProviderName, RepoAsk, RepoPick } from '../../../shared/protocol/index.ts';
 import { HubError } from '../../hub/errors.ts';
 import type { Request, Router } from '../router.ts';
 
@@ -59,16 +59,16 @@ export function repoRoutes(router: Router): void {
   // What was chosen (whole files, or lines of one) is committed, or an AI CLI on the device writes the message for it.
   router.post('/api/devices/:id/repo/commit', async r => {
     const b = await r.body(PICKS_LIMIT);
-    return ask(r, b, { what: 'newCommit', message: b.message as string, files: b.files as never });
+    return ask(r, b, { what: 'newCommit', message: b.message as string, files: b.files as RepoPick[] });
   }, { ...owner, limit: PICKS_LIMIT });
   router.post('/api/devices/:id/repo/draft', async r => {
     const b = await r.body(PICKS_LIMIT);
-    return ask(r, b, { what: 'draft', cli: b.cli as never, files: b.files as never });
+    return ask(r, b, { what: 'draft', cli: b.cli as ProviderName, files: b.files as RepoPick[] });
   }, { ...owner, limit: PICKS_LIMIT });
   // Puts files ({ path, files: [{ path, from? }] }), or some lines of one ({ path, lines, diff }), back as they are in the last commit.
   router.post('/api/devices/:id/repo/discard', async r => {
     const b = await r.body(PICKS_LIMIT);
-    return ask(r, b, { what: 'discard', files: b.files as never });
+    return ask(r, b, { what: 'discard', files: b.files as RepoPick[] });
   }, { ...owner, limit: PICKS_LIMIT });
   // With the remote: fetch, pull (only ever forward) or push (never forced) the branch checked out there.
   for (const what of ['fetch', 'pull', 'push'] as const) {

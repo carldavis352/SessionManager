@@ -182,18 +182,31 @@ export class Repos {
       }
     }
     const said = new Map(run.map(s => [s.id, this.ctx.store.chat.messagesAfter(s.id, 0, 400).map(m => m.text).join('\n')]));
-    const repos = await Promise.all([...places.values()].slice(0, MAX_FILES_SESSIONS).map(async ({ since, until, ...place }) => {
-      const text = place.sessionIds.map(id => said.get(id) ?? '').join('\n');
-      const named = (path: string) => text.includes(path) || text.includes(path.split('/').pop()!);
-      try {
-        return { ...place, files: await this.changedFiles(place.deviceId, place.repo, since, until, named) };
-      } catch (e) {
-        return { ...place, files: [], error: (e as Error).message };
+    // Two repositories at a time: each is a few questions to its device, which queues heavy ones (requests.ts).
+    const list = [...places.values()].slice(0, MAX_FILES_SESSIONS);
+    const repos: SessionFiles['repos'] = new Array(list.length);
+    let next = 0;
+    await Promise.all([0, 1].map(async () => {
+      while (next < list.length) {
+        const index = next++;
+        repos[index] = await this.placeFiles(list[index]!, said);
       }
     }));
     return {
       at: new Date().toISOString(), sessionIds: run.map(s => s.id), repos, unknown,
       ...(guessed.length ? { guessed, guessedShown: options.guessed === true } : {}),
     };
+  }
+
+  /** One repository's files for the Files panel, or why there are none. */
+  private async placeFiles({ since, until, ...place }: { deviceId: string; repo: string; sessionIds: string[]; since: number; until: number },
+    said: Map<string, string>): Promise<SessionFiles['repos'][number]> {
+    const text = place.sessionIds.map(id => said.get(id) ?? '').join('\n');
+    const named = (path: string) => text.includes(path) || text.includes(path.split('/').pop()!);
+    try {
+      return { ...place, files: await this.changedFiles(place.deviceId, place.repo, since, until, named) };
+    } catch (e) {
+      return { ...place, files: [], error: (e as Error).message };
+    }
   }
 }
