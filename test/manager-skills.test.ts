@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { DeviceInfo, ManagerMessage, SessionInfo } from '../src/shared/protocol/index.ts';
 import type { Hub } from '../src/manager/hub/index.ts';
 import { readSkillDraft, readSkillFile } from '../src/manager/text/skilltext.ts';
-import { device as baseDevice, makeHub, sid, worker as fakeWorker } from './manager-helpers.ts';
+import { device as baseDevice, makeHub, sid, until, worker as fakeWorker } from './manager-helpers.ts';
 import { startServer } from './manager-server-helpers.ts';
 
 const device = (id: string, name: string, platform = 'linux'): DeviceInfo => baseDevice({
@@ -160,7 +160,7 @@ test('on Windows a first prompt too long for a command line is typed in once the
   const long = hub.skills.add({ name: 'long', body: 'Step.\n'.repeat(4_500) });
   await start(hub, 'pc', 'C:/Users/alex/projects/app', 'Go', { skills: [long.id] });
   assert.equal(pc.starts()[0]!.prompt, undefined);
-  await new Promise(resolve => setTimeout(resolve, 10));
+  await until(() => pc.prompts().length > 0);
   assert.match(pc.prompts()[0]!, /^Go\n\n## Skills[\s\S]*### Skill: long/);
   // A short one goes along as before.
   await start(hub, 'pc', 'C:/Users/alex/projects/app', 'Short');

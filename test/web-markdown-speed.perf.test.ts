@@ -27,13 +27,17 @@ const CASES: Record<string, string> = {
 /** 50 ms, scaled by SM_PERF_SLACK on slow shared machines such as CI runners (a quadratic case takes seconds). */
 const LIMIT = 50 * (Number(process.env.SM_PERF_SLACK) || 1);
 
-/** The quickest of three runs, in milliseconds: one slow moment of the machine is not the code. */
+/**
+ * The quickest of up to ten runs, in milliseconds, stopping at the first one inside the limit: one
+ * slow moment of the machine is not the code. A quadratic case is slow in every run, so it still fails.
+ */
 function fastest(run: () => void): number {
   let best = Infinity;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 10 && best >= LIMIT; i++) {
     const start = performance.now();
     run();
     best = Math.min(best, performance.now() - start);
+    if (best > LIMIT * 10) break; // plainly slow: no need to time it ten times
   }
   return best;
 }

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '../src/shared/protocol/index.ts';
-import { device, makeHub, session, sid, worker } from './manager-helpers.ts';
+import { device, makeHub, session, sid, until, worker } from './manager-helpers.ts';
 import { startServer } from './manager-server-helpers.ts';
 
 const FOLDER = '/home/alex/projects/session-overseer';
@@ -48,7 +48,7 @@ test('the session tools prompt an agy session through the manager as the dashboa
       const res = await s.api('POST', `/api/sessions/${own.id}/prompt`, { text }, undefined, client ? { 'x-sm-client': client } : {});
       assert.equal(res.status, 200, res.text);
     }
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await until(() => pc.prompts().includes('And on'));
     assert.deepEqual(pc.prompts().slice(-3), ['Go on', 'Carry on', 'And on']);
     assert.ok(pc.of('prompt').every(m => m.source === 'tool'), 'none of them is the owner typing');
   } finally { await s.close(); }

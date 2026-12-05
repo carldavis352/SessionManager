@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import type { ChatMessage, DashboardState } from '../src/shared/protocol/index.ts';
 import { ApiError, handleMessage, setReplyTiming, tools } from '../src/mcp/server.ts';
 import { newSince } from '../src/mcp/tools/prompt.ts';
+import { SLACK } from './helpers.ts';
 import { call, fakeApi, state } from './mcp-helpers.ts';
 
 test('send_prompt waits for the reply to finish, and says so when the device is offline', async () => {
@@ -64,7 +65,7 @@ test('cancelled by the agent, send_prompt stops waiting at once', async () => {
   setTimeout(() => controller.abort(), 30);
   const started = Date.now();
   const reply: any = await handleMessage({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'send_prompt', arguments: { session_id: 's-1', text: 'go', wait_seconds: 60 } } }, api, controller.signal);
-  assert.ok(Date.now() - started < 2_000);
+  assert.ok(Date.now() - started < 2_000 * SLACK, 'not the 60 seconds it was asked to wait');
   assert.match(reply.result.content[0].text, /^Stopped waiting; the prompt was delivered to s-1/);
 });
 
