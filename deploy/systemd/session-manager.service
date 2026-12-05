@@ -1,0 +1,22 @@
+# The manager as a system service (Linux). `session-manager service install --role manager` writes
+# this for you, with your paths; to do it by hand, change User and the paths, then:
+#   sudo cp session-manager.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now session-manager
+# Logs: journalctl -u session-manager -f
+[Unit]
+Description=Session Manager manager
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alex
+WorkingDirectory=/home/alex/.session-manager/app
+ExecStart=/usr/bin/node /home/alex/.session-manager/app/src/manager/main.ts
+Environment=NODE_NO_WARNINGS=1
+Environment=PATH=/usr/bin:/home/alex/.local/bin:/home/alex/.npm-global/bin:/usr/local/bin:/bin
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

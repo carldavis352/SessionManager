@@ -1,0 +1,22 @@
+# The worker as a user service (Linux, Raspberry Pi), so the AI CLIs run with your logins.
+# `session-manager service install --role worker` writes this for you, with your paths; by hand:
+#   mkdir -p ~/.config/systemd/user && cp session-manager-worker.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now session-manager-worker
+#   sudo loginctl enable-linger $USER    # keep running after you log out, and start at boot
+# Logs: journalctl --user -u session-manager-worker -f
+[Unit]
+Description=Session Manager worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/alex/.session-manager/app
+ExecStart=/usr/bin/node /home/alex/.session-manager/app/src/worker/main.ts
+Environment=NODE_NO_WARNINGS=1
+Environment=PATH=/usr/bin:/home/alex/.local/bin:/home/alex/.npm-global/bin:/usr/local/bin:/bin
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

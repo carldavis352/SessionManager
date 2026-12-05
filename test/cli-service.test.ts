@@ -178,3 +178,17 @@ test('doctor says what is wrong line by line; update says how, and changes nothi
     t.cleanup();
   }
 });
+
+test('the templates in deploy/ for doing it by hand are what the command writes', () => {
+  const root = new URL('../deploy/', import.meta.url);
+  const body = (text: string) => text.slice(text.indexOf('[Unit]'));
+  const base = { node: '/usr/bin/node', appDir: '/home/alex/.session-manager/app', dataDir: '/home/alex/.session-manager', home: '/home/alex', pathDirs: ['/usr/bin', '/home/alex/.local/bin', '/home/alex/.npm-global/bin'] };
+  const worker = systemdUnit(spec({ ...base, script: '/home/alex/.session-manager/app/src/worker/main.ts' }), { configHome: '/home/alex/.config' });
+  assert.equal(body(readFileSync(new URL('systemd/session-manager-worker.service', root), 'utf8')), body(worker));
+  const manager = systemdUnit(spec({ ...base, role: 'manager', name: 'session-manager', script: '/home/alex/.session-manager/app/src/manager/main.ts' }), { user: 'alex', configHome: '' });
+  assert.equal(body(readFileSync(new URL('systemd/session-manager.service', root), 'utf8')), body(manager));
+  const plist = readFileSync(new URL('launchd/session-manager-worker.plist', root), 'utf8');
+  const made = launchdPlist(spec({ node: '/opt/homebrew/bin/node', appDir: '/Users/alex/.session-manager/app', dataDir: '/Users/alex/.session-manager', home: '/Users/alex',
+    pathDirs: ['/opt/homebrew/bin', '/Users/alex/.local/bin', '/Users/alex/.npm-global/bin'], script: '/Users/alex/.session-manager/app/src/worker/main.ts' }));
+  assert.equal(plist.slice(plist.indexOf('<plist')), made.slice(made.indexOf('<plist')));
+});
