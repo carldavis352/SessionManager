@@ -1,0 +1,46 @@
+/* A phone (and a narrow window): one thing at a time, one line of top bar, the session's buttons
+   and the less used ones in ⋯ menus, the box growing with what is typed. */
+@media (max-width: 760px) {
+  .topbar { padding: 8px 12px; gap: 8px; justify-content: flex-end; }
+  .topbar .summary, .brand, .side-toggle, .views { display: none; }
+  .needs-chip:not([hidden]) { display: inline-flex; align-items: center; margin-right: auto; padding: 5px 12px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-weight: 600; text-decoration: none; }
+  .more-button { min-height: 36px; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { border-right: none; }
+  .layout.viewing .sidebar { display: none; }
+  .layout:not(.viewing) .detail { display: none; }
+  /* The terminal needs every line it can get: while a session is open the top bar goes (Back returns). */
+  body:has(.layout.viewing:not([hidden])) .topbar { display: none; }
+  .back { display: inline-block; font-size: 20px; line-height: 1; padding: 4px 10px; }
+  .session { padding: 8px 10px; gap: 6px; }
+  .session-head { gap: 6px 8px; flex-wrap: nowrap; }
+  .session-meta { min-width: 0; }
+  .session-meta h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-meta p { font-size: 12px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #session .session-head .actions, #session .session-head .pin-toggle { display: none; }
+  #session .session-head > .more-button { display: inline-flex; }
+  .chat-bar { position: static; padding: 0; }
+  .chat-bar #chat-code-label, .chat-bar #chat-copy, .chat-bar #chat-download { display: none; }
+  #composer-hint.routine { display: none; }
+  #attach { padding: 6px 10px; }
+  #attach-label { display: none; }
+  .menu-sheet[open] { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs button { padding: 4px 8px; }
+  .terminal-pane { padding: 4px; }
+  .composer textarea { min-height: 40px; height: 40px; }
+  .model-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* On a touch screen the page is as tall as what a phone's keyboard leaves, and where that is. */
+@media (pointer: coarse) {
+  html, body { height: var(--app-height, 100%); overflow: hidden; }
+  body { position: fixed; left: 0; right: 0; top: var(--app-top, 0); }
+}
+/* While a phone's keyboard is up: what is typed into, and what it shows. */
+html.keyboard .topbar, html.keyboard .session-head .actions, html.keyboard .session-meta p,
+html.keyboard .pin-toggle, html.keyboard #composer-hint, html.keyboard .chat-bar,
+html.keyboard.typing-prompt #keys { display: none !important; }
+html.keyboard .session { gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+html.keyboard .session-meta h1 { font-size: 14px; }
+html.keyboard dialog[open] { top: var(--app-top, 0); bottom: auto; margin: 8px auto; max-height: calc(var(--app-height, 100dvh) - 16px); overflow: auto; }

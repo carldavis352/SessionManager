@@ -1,0 +1,72 @@
+// Models: the model and effort each AI CLI starts with. Each CLI lists the models it has on its
+// device (the worker reads the CLI's own list); the owner chooses one per CLI here, which every
+// session the app starts gets unless it is given others (New session and Overseer can choose for
+// the one session).
+import type { ModelChoice, ProviderName } from '../../../src/shared/protocol/index.ts';
+import { api } from '../lib/api.ts';
+import { h } from '../lib/dom.ts';
+import { aiNames, offered } from '../logic/models.ts';
+import { readerText } from '../logic/readers.ts';
+import { app, pageChanged } from '../app/state.ts';
+import type { ModelPick } from '../ui/modelpick.ts';
+import { fillChoice, modelRow } from '../ui/modelpick.ts';
+import { hint, lazy, makeDialog } from '../ui/dialog.ts';
+
+/** The CLI each list is for, and how to read what was chosen. */
+let rows: { provider: ProviderName; choice: ModelPick }[] = [];
+
+const parts = lazy(() => {
+  const list = h('div', { className: 'model-list' });
+  const dialog = makeDialog({
+    id: 'models-dialog', title: 'Models', submit: 'Save',
+    onSubmit: async () => {
+      const body = Object.fromEntries(rows.map(r => [r.provider, r.choice.get()]));
+      app.state.models = await api<Partial<Record<ProviderName, ModelChoice>>>('PUT', '/api/models', body);
+      pageChanged('models');
+    },
+  },
+  hint('The model and effort each AI starts with, unless you choose others when you start a session. Sessions the overseer starts get them too. A computer whose CLI does not have the model chosen starts it as that CLI is set there.'),
+  list);
+  return { dialog, list };
+});
+
+const names = (list: readonly { name: string }[]): string => list.map(d => d.name).join(', ');
+
+/** What to say under a CLI's lists: where it is, and why a choice might not be there. */
+function whereText(provider: ProviderName): string {
+  const offer = offered(app.state.devices, provider);
+  const saved = app.state.models?.[provider];
+  const one = offer.cannot.length === 1;
+  return [
+    `On ${names(offer.devices)}.`,
+    !offer.can ? 'The app on those computers needs an update before a model can be chosen.'
+      : offer.cannot.length ? `${names(offer.cannot)} need${one ? 's' : ''} an update of the app first, and start${one ? 's' : ''} it as it is set there.`
+      : !offer.models.length ? 'It lists no models here, so only its effort can be chosen.' : '',
+    provider === 'agy' && !saved?.model && offer.models.some(m => m.id === 'gemini-4-argon') ? 'With no model chosen it starts with Gemini 4 Argon.' : '',
+    provider === 'agy' ? readerText(app.state.readers?.agy) : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** Opens Models with the owner's choice for each AI CLI that some device has. */
+export function openModels(): void {
+  const { dialog, list } = parts();
+  const devices = app.state.devices;
+  const saved = app.state.models ?? {};
+  const providers = (Object.keys(aiNames) as ProviderName[]).filter(p => devices.some(d => d.clis.some(c => c.provider === p)));
+  const shown: HTMLElement[] = [];
+  rows = providers.map(provider => {
+    const name = aiNames[provider] ?? provider;
+    const { row, models, efforts } = modelRow();
+    models.setAttribute('aria-label', `${name} model`);
+    efforts.setAttribute('aria-label', `${name} effort`);
+    const choice = fillChoice(models, efforts, offered(devices, provider), saved[provider]);
+    shown.push(h('div', { className: 'model-cli' },
+      h('span', { className: 'field-name', textContent: name }),
+      row,
+      hint(whereText(provider))));
+    return { provider, choice };
+  });
+  list.replaceChildren(...(shown.length ? shown : [hint('No computer with an AI CLI has connected yet.')]));
+  if (dialog.submit) dialog.submit.disabled = !rows.length;
+  dialog.open();
+}

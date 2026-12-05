@@ -1,0 +1,119 @@
+/* Colours, type and the plain controls, light and dark (the system's choice). */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --border: #dcdfe4;
+  --text: #1c1f24;
+  --muted: #5d6470;
+  --accent: #2f6fdb;
+  --accent-text: #ffffff;
+  --ok: #1f8a4c;
+  --busy: #c27a00;
+  --warn: #b3261e;
+  --idle: #6b7280;
+  --user-bubble: #e3ecfb;
+  --claude: #c96442;
+  --codex: #10a37f;
+  --grok: #52525b;
+  --hermes: #7c4dbb;
+  --agy: #1a73e8;
+  --github: #24292f;
+  --term-bg: #16181d;
+  --mono: "Cascadia Mono", Consolas, Menlo, "DejaVu Sans Mono", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317;
+    --surface: #1a1d23;
+    --surface-2: #232730;
+    --border: #2e333d;
+    --text: #e6e8ec;
+    --muted: #9aa1ad;
+    --accent: #5b8def;
+    --accent-text: #0b0d10;
+    --ok: #4cc27f;
+    --busy: #f0b33a;
+    --warn: #f07167;
+    --idle: #8a919c;
+    --user-bubble: #1e2c45;
+    --claude: #e08a6a;
+    --codex: #3cc79f;
+    --grok: #a1a1aa;
+    --hermes: #b79af0;
+    --agy: #8ab4f8;
+    --github: #9198a1;
+    --term-bg: #0d0f12;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+/* Class rules that set display would otherwise override the hidden attribute. */
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+button.subtle { background: transparent; }
+button.danger { color: var(--warn); border-color: var(--warn); }
+input, select, textarea {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  width: 100%;
+}
+input[type="checkbox"], input[type="radio"] { width: auto; padding: 0; accent-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hint { margin: 0; color: var(--muted); font-size: 12px; min-height: 1em; }
+.error { color: var(--warn); margin: 0; }
+.offscreen { position: fixed; top: 0; left: -9999px; opacity: 0; }
+
+.badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; color: #fff; text-transform: capitalize; white-space: nowrap; }
+.badge.claude { background: var(--claude); }
+.badge.codex { background: var(--codex); }
+.badge.grok { background: var(--grok); }
+.badge.hermes { background: var(--hermes); }
+.badge.agy { background: var(--agy); }
+.badge.tmux, .badge.powershell { background: var(--muted); }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.pill.working { color: var(--busy); }
+.pill.idle { color: var(--ok); }
+.pill.offline, .pill.interrupted { color: var(--warn); }
+.pill.asking { color: var(--warn); font-weight: 600; background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.pill.exited, .pill.stopped { color: var(--idle); }
+.count-badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); flex: none; }
+.dot.on { background: var(--ok); }
+.dot.busy { background: var(--busy); }
+.dot.off { background: transparent; border: 1.5px solid var(--idle); }
+.spinner { flex: none; width: 10px; height: 10px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border: none; border-radius: 6px; background: none; color: inherit; text-decoration: none; cursor: pointer; }
+.row:hover { background: var(--surface-2); }
+.with-button { display: flex; gap: 6px; }
+.with-button input { flex: 1; min-width: 0; }
+.field-name { font-weight: 500; }
+.tag { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+.pin-icon { flex: none; width: 14px; height: 14px; }
+.pin-icon path { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+[aria-pressed="true"] > .pin-icon .head, .device.pinned .device-head .pin-icon .head { fill: currentColor; }

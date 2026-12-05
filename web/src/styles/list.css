@@ -1,0 +1,48 @@
+/* The session list: by device, by group or all in one, with Needs you and Pinned above. */
+.list-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.list-by { flex: 1; display: flex; gap: 2px; background: var(--surface-2); border-radius: 8px; padding: 2px; }
+.list-by button { flex: 1; border: none; background: none; padding: 3px 10px; border-radius: 6px; color: var(--muted); }
+.list-by button[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--border); }
+#group-new { flex: none; padding: 4px 10px; font-size: 13px; }
+.sidebar:not([data-list-by="groups"]) #group-new { display: none; }
+.list-search { margin: -4px 0 10px; padding: 5px 9px; }
+.list-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+.list-option { display: flex; align-items: center; gap: 6px; margin: -4px 4px 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.list-sort select { padding: 2px 6px; font-size: 13px; width: auto; }
+#list-error { padding: 6px 12px; }
+.list-heading { margin: 4px 4px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.list-note { color: var(--muted); font-size: 13px; margin: 0 4px 14px; }
+.storage { padding: 10px 4px; }
+
+.device { margin-bottom: 14px; }
+.device.heading { margin-bottom: 0; }
+.device.pinned.empty { display: none; }
+.device-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px; cursor: pointer; border-radius: 6px; }
+.device-head:hover { background: var(--surface-2); }
+.device-head .fold { flex: none; width: 12px; color: var(--muted); font-size: 13px; }
+.device-name { font-weight: 600; flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-sub { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.device-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.asking-list .device-head .device-name { color: var(--warn); }
+.add-terminal { flex: none; white-space: nowrap; padding: 1px 8px; font-size: 12px; }
+.group-inner > .device.group { margin: 0 0 6px 6px; padding-left: 8px; border-left: 1px solid var(--border); }
+.sessions { list-style: none; margin: 0; padding: 0; }
+.no-sessions { color: var(--muted); font-size: 13px; padding: 2px 8px 4px 20px; list-style: none; }
+
+.session-row { position: relative; }
+.session-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 8px; border-radius: 8px; border: 1px solid transparent; }
+.session-item:hover { background: var(--surface-2); }
+.session-item[aria-current="true"] { background: var(--surface-2); border-color: var(--border); }
+.session-item .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-item.unread .title { font-weight: 700; }
+.session-item.unread .title::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.session-item .where { grid-column: 2 / 4; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found-ids { grid-column: 2 / 4; display: flex; flex-direction: column; }
+.session-item .found-id { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.session-item .found-id mark { background: none; color: var(--accent); font-weight: 700; }
+.row-tools { position: absolute; right: 7px; bottom: 6px; display: none; gap: 2px; background: var(--surface-2); border-radius: 6px; }
+.row-tools button { display: inline-flex; align-items: center; padding: 0 6px; font-size: 12px; line-height: 18px; border-color: transparent; background: none; color: var(--muted); }
+.row-tools button:hover:not(:disabled) { color: var(--text); border-color: var(--border); }
+@media (hover: hover) {
+  .session-row:hover .row-tools, .session-row:focus-within .row-tools { display: flex; }
+}
