@@ -1,0 +1,50 @@
+// The links the hub talks through, and its options.
+import type { DashboardMessage, ManagerMessage } from '../../shared/protocol/index.ts';
+
+export interface WorkerLink {
+  send(message: ManagerMessage): void;
+  close(): void;
+}
+
+export interface BrowserLink {
+  send(message: DashboardMessage): void;
+  /** Terminal output as a compact frame; without it, an `output` message. */
+  output?(sessionId: string, data: string): void;
+  /** Bytes waiting on the socket, not yet sent: a page that falls behind gets a snapshot later instead. */
+  buffered?(): number;
+}
+
+export interface HubOptions {
+  /** Resume sessions that were cut off when their device comes back. Default true. */
+  autoResume?: boolean;
+  requestTimeoutMs?: number;
+  /** How long a device has to be gone before the overseer is told about its tasks there. Default two minutes. */
+  offlineNoticeMs?: number;
+  /** How long a task's session has to be quiet before it counts as stopped. Default 90 seconds. */
+  quietMs?: number;
+  /** How often task sessions and held prompts are looked at. Default 5 seconds; 0 leaves it to tick(). */
+  checkEveryMs?: number;
+  /** How often quiet terminals that drew something are read for a question. Default 250 ms; 0 leaves it to checkAsking(). */
+  askEveryMs?: number;
+  /** How long a terminal must have been quiet before it is read for a question. Default 300 ms. */
+  askQuietMs?: number;
+  /** How many times one session is told to carry on. Default 10. */
+  keepGoingMax?: number;
+  /** How long a restarted session's CLI is given to end before it is started again. Default 1.5 seconds. */
+  restartPauseMs?: number;
+  /** How long a state change waits to go out with others. Default 50 ms; activity alone 1 s. */
+  broadcastMs?: number;
+}
+
+/** Who asked for something: what it is recorded as, the session whose tools asked, and whether the owner typed it on the page. */
+export interface Caller {
+  /** "dashboard", an AI app's name, or "Claude on laptop" for a session's tools. */
+  by: string;
+  /** The session whose tools asked. */
+  from?: string;
+  /** Typed by the owner in a signed-in browser: the only prompts the worker is told come from the owner. */
+  owner?: boolean;
+}
+
+export const BY_DASHBOARD = 'dashboard';
+export const OWNER: Caller = { by: BY_DASHBOARD, owner: true };
