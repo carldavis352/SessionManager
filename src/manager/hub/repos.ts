@@ -18,7 +18,7 @@ import { HubError } from './errors.ts';
 
 /** The most sessions whose files the overseer's Files panel shows. */
 const MAX_FILES_SESSIONS = 30;
-const WRITERS: readonly ProviderName[] = ['claude', 'codex', 'grok'];
+const WRITERS: readonly ProviderName[] = ['claude', 'codex'];
 
 /** What each kind of question needs the device to be able to do, and how it says so when it cannot. */
 const NEEDS: Partial<Record<RepoAsk['what'], [keyof RepoCapabilities, string]>> = {
@@ -34,7 +34,7 @@ type RepoCapabilities = Pick<DeviceInfo,
   'commits' | 'sync' | 'findFiles' | 'createFiles' | 'discardChanges' | 'switchBranches' | 'discardLeft' | 'compareBranches' | 'commitEmail'>;
 
 /** Questions that change what a device's list of repositories shows. */
-const RELISTS = new Set<RepoAsk['what']>(['create', 'newCommit', 'discard', 'fetch', 'pull', 'push', 'switch', 'restore', 'dropLeft', 'commitEmail']);
+const RELISTS = new Set<RepoAsk['what']>(['create', 'newCommit', 'discard', 'fetch', 'pull', 'push', 'switch', 'restore', 'dropLeft', 'commitEmail', 'trust']);
 
 /**
  * How long a device has: a commit runs the repository's hooks, an AI takes its time writing, a remote
@@ -105,7 +105,7 @@ export class Repos {
       throw new HubError(`Choose at least one file to ${ask.what === 'discard' ? 'discard' : 'commit'}`);
     }
     if (ask.what === 'newCommit' && (typeof ask.message !== 'string' || !ask.message.trim())) throw new HubError('Write a commit message first');
-    if (ask.what === 'draft' && !WRITERS.includes(ask.cli)) throw new HubError('Choose Claude, Codex or Grok to write it');
+    if (ask.what === 'draft' && !WRITERS.includes(ask.cli)) throw new HubError('Choose Claude or Codex to write it');
     const problem = checkManagerMessage({ type: 'repo', requestId: 'check', path, ask }, 'request');
     if (problem) throw new HubError(problem.replace(/^request\.ask\./, ''));
   }

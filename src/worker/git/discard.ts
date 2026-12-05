@@ -60,7 +60,7 @@ export async function discard(place: RepoPlace, files: unknown): Promise<RepoAns
     // Every change in a file taken back line by line: what was staged for it goes too, as for a whole file.
     for (const { path, tracked } of patched) {
       if (!tracked || !head) continue;
-      const same = await run(git, repo, ['diff', '--quiet', 'HEAD', '--', path], { env: LITERAL }).then(() => true, () => false);
+      const same = await run(git, repo, ['diff', '--quiet', '--no-ext-diff', '--no-textconv', 'HEAD', '--', path], { env: LITERAL }).then(() => true, () => false);
       if (same) await whenFree(place, ['reset', '-q', '--', path], { env: LITERAL });
     }
   }

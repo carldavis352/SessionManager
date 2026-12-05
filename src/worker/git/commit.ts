@@ -167,7 +167,7 @@ export async function newCommit(place: RepoPlace, message: unknown, files: unkno
   const { git, repo } = place;
   const covered = await ownIndex(async env => {
     const covered = await stage(place, picks, env, head);
-    const same = await run(git, repo, ['diff', '--cached', '--quiet'], { env }).then(() => true, e => {
+    const same = await run(git, repo, ['diff', '--cached', '--quiet', '--no-ext-diff', '--no-textconv'], { env }).then(() => true, e => {
       if ((e as GitError).code === 1) return false;
       throw e;
     });

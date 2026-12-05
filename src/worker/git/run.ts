@@ -4,6 +4,7 @@
 // never waits at a sign-in prompt or opens a sign-in window, never takes the lock a session's own
 // git needs just to look, and answers in English, as a few of its messages are read here.
 import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
 import { childEnv, findExecutable } from '../../shared/executables.ts';
 
 export const findGit = (): Promise<string | undefined> => findExecutable('git');
@@ -24,6 +25,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Everything git said on failure, not just its first line: what a commit hook printed. */
   fullError?: boolean;
+  /** It talks to a remote: the account's own ssh command may be used. */
+  network?: boolean;
 }
 
 /** Too much printed: what execFile says when maxBuffer is passed. */
@@ -51,12 +54,37 @@ export const NO_PROMPTS: Record<string, string> = {
   GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', SSH_ASKPASS_REQUIRE: 'never', GCM_INTERACTIVE: 'never',
 };
 
+/**
+ * Settings on every git run, over whatever a repository's own config says: no program a repository
+ * names runs just to look at it (an fsmonitor hook, an external diff, a pager, a signature check).
+ * Filters and textconv drivers a repository's own config names make it untrusted (trust.ts) instead.
+ */
+const SAFE = ['-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'diff.external=',
+  '-c', 'log.showSignature=false', '-c', 'core.pager=cat', '-c', 'submodule.recurse=false'];
+/** Away from the network, not even the account's own ssh command is wanted. */
+const OFFLINE = ['-c', 'core.sshCommand='];
+
+/** Environment git may take from the worker's own that would point it at another repository or other settings. */
+const NOT_INHERITED = /^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|CONFIG_PARAMETERS|CONFIG_COUNT|CONFIG_KEY_\d+|CONFIG_VALUE_\d+|EXTERNAL_DIFF|PAGER|EDITOR|SEQUENCE_EDITOR|PROXY_COMMAND|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)$/;
+
+function gitEnv(cwd: string, extra: Record<string, string> = {}): Record<string, string> {
+  const env = childEnv();
+  for (const key of Object.keys(env)) if (NOT_INHERITED.test(key)) delete env[key];
+  return {
+    ...env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: 'en',
+    // git never looks above the folder it is run in for a repository: one that is not a repository
+    // itself is never taken for the one around it.
+    GIT_CEILING_DIRECTORIES: dirname(cwd),
+    ...extra,
+  };
+}
+
 /** Runs git in `cwd`. Rejects with GitError: git's own words (first line, or all with fullError), sign-in details taken out. */
 export function run(git: string, cwd: string, args: string[], options: RunOptions = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = execFile(git, ['-c', 'core.quotepath=off', ...args], {
+    const child = execFile(git, [...SAFE, ...(options.network ? [] : OFFLINE), ...args], {
       cwd, encoding: 'buffer', windowsHide: true, timeout: options.timeoutMs ?? 20_000, maxBuffer: options.maxBytes ?? 16 * 1024 * 1024,
-      env: { ...childEnv(), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: 'en', ...options.env },
+      env: gitEnv(cwd, options.env),
     }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout);
       const lines = String(stderr).trim().split('\n').filter(line => line.trim());

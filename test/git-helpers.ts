@@ -8,22 +8,28 @@ import { findGit } from '../src/worker/git/index.ts';
 
 export const git = await findGit();
 
-export const run = (cwd: string, ...args: string[]): string =>
-  execFileSync(git!, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-
 /** A temporary folder, as its real long path. */
 export const tempDir = (prefix = 'sm-repos-'): string => realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
 
-/** A new repository on `main`, committing as a test user, its hooks where git keeps them whatever this computer's git config says. */
+// None of this computer's own git config (a hooks folder, filters, signing): an empty one of the tests' own.
+const isolated = join(tempDir('sm-gitconfig-'), 'gitconfig');
+writeFileSync(isolated, '');
+process.env.GIT_CONFIG_GLOBAL = isolated;
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+
+export const run = (cwd: string, ...args: string[]): string =>
+  execFileSync(git!, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** A new repository on `main`, committing as a test user. */
 export function repo(path: string): string {
   mkdirSync(path, { recursive: true });
   run(path, 'init', '-q', '-b', 'main');
   return identity(path);
 }
 
-/** Commits in the repository as a test user, unsigned, with plain line endings and the repository's own hooks. */
+/** Commits in the repository as a test user, unsigned, with plain line endings. */
 export function identity(path: string): string {
-  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false'], ['core.hooksPath', '.git/hooks']]) {
+  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']]) {
     run(path, 'config', key!, value!);
   }
   return path;

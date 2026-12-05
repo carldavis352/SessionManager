@@ -87,4 +87,9 @@ export function repoRoutes(router: Router): void {
     const b = await r.body();
     return ask(r, b, { what: 'dropLeft', id: b.id as string });
   }, owner);
+  // The owner trusts what a repository's own git config names for git to run ({ path, id }: the `untrusted.id` the list gave).
+  router.post('/api/devices/:id/repo/trust', async r => {
+    const b = await r.body();
+    return ask(r, b, { what: 'trust', id: b.id as string });
+  }, owner);
 }

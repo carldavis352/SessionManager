@@ -39,7 +39,7 @@ export function explainSync(what: SyncKind, said: string): string {
 /** Fetches, pulls or pushes the branch checked out, and says what came of it with the branch as it is now. */
 export async function sync(place: RepoPlace, what: SyncKind): Promise<RepoAnswer> {
   const { git: gitPath, repo, root } = place;
-  const git = (args: string[]) => run(gitPath, repo, args, { env: NO_PROMPTS, timeoutMs: SYNC_MS, fullError: true });
+  const git = (args: string[]) => run(gitPath, repo, args, { env: NO_PROMPTS, timeoutMs: SYNC_MS, fullError: true, network: true });
   const before = await repoInfo(gitPath, root, repo);
   if (before.error) throw new Error(before.error);
   const remotes = (await run(gitPath, repo, ['remote'])).toString('utf8').split('\n').map(r => r.trim()).filter(r => REMOTE.test(r));
@@ -52,11 +52,11 @@ export async function sync(place: RepoPlace, what: SyncKind): Promise<RepoAnswer
   try {
     if (what === 'fetch') {
       // Every remote: the one the branch follows need not be called origin.
-      await git(['fetch', '--all', '--prune', '--quiet']);
+      await git(['fetch', '--all', '--prune', '--quiet', '--no-recurse-submodules']);
     } else if (what === 'pull') {
       if (!before.upstream) throw new Error(`${branch} is not on the remote yet, so there is nothing to pull. Push it first.`);
       await notMidway(place);
-      await git(['pull', '--ff-only', '--no-rebase', '--quiet']);
+      await git(['pull', '--ff-only', '--no-rebase', '--quiet', '--no-recurse-submodules']);
     } else if (before.upstream) {
       // Where the branch is set to go, by name: whatever the device's push.default says.
       const config = (key: string) => run(gitPath, repo, ['config', '--get', key]).then(out => out.toString('utf8').trim(), () => '');
@@ -66,14 +66,14 @@ export async function sync(place: RepoPlace, what: SyncKind): Promise<RepoAnswer
       // No count against the branch it follows: that branch is not on the remote (yet, or any more), and the push makes it.
       if (before.ahead === 0) said = `Nothing to push: ${before.upstream} has every commit here already.`;
       else {
-        await git(['push', '--quiet', '--no-force-with-lease', remote, `HEAD:${target}`]);
+        await git(['push', '--quiet', '--no-force-with-lease', '--recurse-submodules=no', remote, `HEAD:${target}`]);
         if (before.ahead === undefined) said = `Published ${branch} to ${before.upstream}.`;
       }
     } else {
       // Not on the remote yet: published to origin (or the only remote), and followed from then on.
       const remote = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0]! : undefined;
       if (!remote) throw new Error(`This repository has several remotes and none is called origin; ask a session to publish ${branch}.`);
-      await git(['push', '--quiet', '--set-upstream', remote, `refs/heads/${branch}:refs/heads/${branch}`]);
+      await git(['push', '--quiet', '--recurse-submodules=no', '--set-upstream', remote, `refs/heads/${branch}:refs/heads/${branch}`]);
       said = `Published ${branch} to ${remote}; it follows ${remote}/${branch} from now on.`;
     }
   } catch (e) {

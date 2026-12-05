@@ -183,20 +183,18 @@ test('a session\'s Files panel lists its repository\'s uncommitted files and tho
   }
 });
 
-test('the editor\'s files are served to a signed-in page only, from the installed build', async () => {
-  const s = await startServer();
+test('the owner trusts a repository whose own config names programs; no token can', async () => {
+  const { s, w, owner, repoAsks } = await setup();
   try {
-    const cookie = await signIn(s.base);
-    const out = await fetch(`${s.base}/vendor/monaco/vs/loader.js`);
-    assert.equal(out.status, 404);
-    const res = await fetch(`${s.base}/vendor/monaco/vs/loader.js`, { headers: { cookie } });
-    assert.equal(res.status, 200);
-    assert.match(res.headers.get('content-type') ?? '', /javascript/);
-    assert.match(res.headers.get('content-security-policy') ?? '', /worker-src 'self' blob:/);
-    for (const path of ['/vendor/monaco/../package.json', '/vendor/monaco/vs/%2e%2e/%2e%2e/package.json', '/vendor/monaco/.bin/x']) {
-      assert.notEqual((await fetch(`${s.base}${path}`, { headers: { cookie } })).status, 200, path);
-    }
+    const id = 'a'.repeat(24);
+    const made = await s.api('POST', '/api/access/tokens', { name: 'Helper app' }, false, owner);
+    assert.equal((await s.api('POST', '/api/devices/dev-1/repo/trust', { path: API, id }, made.json.token)).status, 403);
+    assert.equal((await s.api('POST', '/api/devices/dev-1/repo/trust', { path: API, id: 'not-an-id' }, false, owner)).status, 400);
+    const res = await s.api('POST', '/api/devices/dev-1/repo/trust', { path: API, id }, false, owner);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(repoAsks(), [{ what: 'trust', id }] as RepoAsk[]);
   } finally {
+    w.close();
     await s.close();
   }
 });

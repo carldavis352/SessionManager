@@ -7,7 +7,9 @@ import { basename, dirname, join, relative } from 'node:path';
 import type { RepoChange, RepoInfo } from '../../shared/protocol/index.ts';
 import { realRoots } from '../files/roots.ts';
 import { COMMIT_FORMAT, parseCommits, parseConfig, parseStatus } from './parse.ts';
+import { ownTop } from './paths.ts';
 import { cleanRemote, inTurn, run } from './run.ts';
+import { RepoTrust, untrusted } from './trust.ts';
 
 export interface RepoLimits {
   /** Levels below an approved folder a repository may be. */
@@ -54,11 +56,17 @@ export async function findRepos(roots: string[], limits: RepoLimits = {}): Promi
   return [...found.values()];
 }
 
-/** One repository's branch, counts, last commit, origin and commit email; its changes too. */
-export async function repoInfo(git: string, root: string, path: string): Promise<RepoInfo & { changes?: RepoChange[] }> {
+/** A repository's name, and the folders between its approved folder and it. */
+function baseInfo(root: string, path: string): RepoInfo {
   const info: RepoInfo = { path, name: basename(path), changed: 0 };
   const group = path === root ? '' : relative(root, dirname(path)).replaceAll('\\', '/');
   if (group) info.group = group;
+  return info;
+}
+
+/** One repository's branch, counts, last commit, origin and commit email; its changes too. */
+export async function repoInfo(git: string, root: string, path: string): Promise<RepoInfo & { changes?: RepoChange[] }> {
+  const info = baseInfo(root, path);
   try {
     const [status, last, config] = await Promise.all([
       // Every new file by itself, not just the folder it is in.
@@ -86,13 +94,15 @@ export class RepoList {
   private approved: string[];
   private git: () => string | undefined;
   private limits: RepoLimits;
+  private trust: RepoTrust;
   private walked?: { at: number; found: Promise<{ root: string; path: string }[]> };
   private listed?: { at: number; list: Promise<RepoInfo[]> };
 
-  constructor(approved: string[], git: () => string | undefined, limits: RepoLimits = {}) {
+  constructor(approved: string[], git: () => string | undefined, limits: RepoLimits = {}, trust = new RepoTrust()) {
     this.approved = approved;
     this.git = git;
     this.limits = limits;
+    this.trust = trust;
   }
 
   /** Every repository, by path. Several asking at once share one look. */
@@ -105,7 +115,7 @@ export class RepoList {
     return list;
   }
 
-  /** Something changed in a repository (a commit, a switch): the next list looks again. */
+  /** Something changed in a repository (a commit, a switch, a trust): the next list looks again. */
   changed(): void {
     this.listed = undefined;
   }
@@ -120,9 +130,16 @@ export class RepoList {
       found.catch(() => { if (this.walked?.found === found) this.walked = undefined; });
     }
     const found = [...await this.walked.found].sort((a, b) => byName(a.path, b.path));
-    return inTurn(found, AT_ONCE, async ({ root, path }) => {
+    const infos = await inTurn(found, AT_ONCE, async ({ root, path }): Promise<RepoInfo | undefined> => {
+      // A folder git does not take as a repository of its own (its .git empty or broken) is not one.
+      try { await ownTop(git, path); } catch { return undefined; }
+      // One whose own config names programs for git to run: listed, and git asked nothing more.
+      let doubt: RepoInfo['untrusted'];
+      try { doubt = await untrusted(git, path, this.trust); } catch (e) { return { ...baseInfo(root, path), error: (e as Error).message }; }
+      if (doubt) return { ...baseInfo(root, path), untrusted: doubt };
       const { changes: _changes, ...info } = await repoInfo(git, root, path);
       return info;
     });
+    return infos.filter((i): i is RepoInfo => !!i);
   }
 }

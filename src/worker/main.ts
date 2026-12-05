@@ -17,7 +17,7 @@ import { FileFollower } from './files/follow.ts';
 import { uploadsFolder } from './files/uploads.ts';
 import { cliWriter } from './git/drafts.ts';
 import { checkGithub } from './git/github.ts';
-import { Repos, findGit } from './git/index.ts';
+import { RepoTrust, Repos, findGit } from './git/index.ts';
 import { createHandler } from './handlers.ts';
 import { ReportedTranscripts } from './reported.ts';
 import { checkClis } from './health.ts';
@@ -94,11 +94,13 @@ const deviceInfo = deviceInfoBuilder({
 });
 
 // The Repos view: files open in a page are said to have changed the moment they do, and commit
-// messages are written by an AI CLI here, run in the worker's own data folder.
+// messages are written by an AI CLI here, each run in an empty folder of its own.
 const follower = new FileFollower((path, file) => send({ type: 'fileChanged', path, file }));
 const repos = new Repos(config.roots, () => git, {
   follow: (path, file, real) => follower.follow(path, file, real),
-  writer: cliWriter(() => clis, data),
+  writer: cliWriter(() => clis),
+  // Repositories whose own git config names programs, trusted by the owner: kept here, for this device.
+  trust: new RepoTrust(join(data, 'repo-trust.json')),
 });
 let lastDevice: DeviceInfo | undefined;
 

@@ -5,6 +5,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { insideOrEqual } from '../../shared/transcripts/index.ts';
 import { localPath, plainPath, realRoots } from '../files/roots.ts';
+import { run } from './run.ts';
 
 /** A repository a request is about: where it is, the approved folder it is in, and all of them. */
 export interface RepoPlace {
@@ -35,14 +36,35 @@ export function below(repo: string, file: unknown, allowTop = false): string {
   return join(repo, ...parts);
 }
 
-/** Follows links, and refuses what ends up outside the approved folders or inside .git. */
+/** Whether a real path is a .git folder, or inside one, anywhere below the approved folder it is in. */
+const inAnyGit = (root: string, real: string) => relative(root, real).split(/[\\/]/).some(isGitFolder);
+
+/**
+ * Follows links, and refuses what ends up outside the approved folders or inside any repository's
+ * .git (this one's, or another's a link leads to).
+ */
 export async function actual(place: Pick<RepoPlace, 'repo' | 'roots'>, target: string): Promise<string> {
   const real = plainPath(await realpath(target));
-  if (!place.roots.some(r => insideOrEqual(r, real))) throw new Error('That leads outside the approved folders');
-  if (insideOrEqual(place.repo, real) && relative(place.repo, real).split(/[\\/]/).some(isGitFolder)) {
-    throw new Error('That is not a path inside the repository');
-  }
+  const root = place.roots.find(r => insideOrEqual(r, real));
+  if (!root) throw new Error('That leads outside the approved folders');
+  if (inAnyGit(root, real)) throw new Error('That is not a path inside the repository');
   return real;
+}
+
+/**
+ * Refuses a folder that git does not take as a repository of its own: one whose .git is empty or
+ * broken would otherwise be read as the repository around it. git never looks above the folder's
+ * parent (run.ts), and the top it names must be the folder itself.
+ */
+export async function ownTop(git: string, repo: string): Promise<void> {
+  let top: string;
+  try {
+    top = plainPath(await realpath((await run(git, repo, ['rev-parse', '--show-toplevel'])).toString('utf8').trim()));
+  } catch {
+    throw new Error('Not a git repository of its own: git does not take its .git folder as one');
+  }
+  const same = process.platform === 'linux' ? top === repo : top.toLowerCase() === repo.toLowerCase();
+  if (!same) throw new Error('Not a git repository of its own: git takes it for part of another');
 }
 
 /** `path` as a repository inside an approved folder, or a sentence saying why not. */
@@ -57,7 +79,8 @@ export async function repoAt(approved: string[], git: string, path: unknown): Pr
   }
   const root = roots.find(r => insideOrEqual(r, repo));
   if (!root) throw new Error(`Folder is not in an approved area: ${path.slice(0, 300)}`);
-  if (relative(root, repo).split(/[\\/]/).some(isGitFolder)) throw new Error('Folders inside .git are not repositories to work in');
+  if (inAnyGit(root, repo)) throw new Error('Folders inside .git are not repositories to work in');
   try { await stat(join(repo, '.git')); } catch { throw new Error(`Not a git repository: ${path.slice(0, 300)}`); }
+  await ownTop(git, repo);
   return { git, repo, root, roots };
 }

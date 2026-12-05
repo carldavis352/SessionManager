@@ -1,7 +1,8 @@
 // A repository's files for the page: folders to look through, every file to find one by name, a
 // file to read (as it is, or as it was in a commit), to save (refused if it changed meanwhile), and
 // new files and folders. Everything is checked to stay inside the approved folders and out of .git.
-import { mkdir, opendir, readFile, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, opendir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { RepoAnswer, RepoEntry, RepoFile } from '../../shared/protocol/index.ts';
 import { MAX_TEXT_BYTES, MAX_UPLOAD_BYTES } from '../../shared/protocol/index.ts';
@@ -86,7 +87,7 @@ export async function readFileIn(place: RepoPlace, file: string, rev: unknown): 
   if (typeof rev !== 'string' || !REV.test(rev)) throw new Error('That is not a commit');
   let bytes: Buffer;
   try {
-    bytes = await run(place.git, place.repo, ['show', `${rev}:${file}`, '--'], { maxBytes: MAX_TEXT_BYTES, env: { GIT_LITERAL_PATHSPECS: '1' } });
+    bytes = await run(place.git, place.repo, ['cat-file', 'blob', `${rev}:${file}`], { maxBytes: MAX_TEXT_BYTES });
   } catch (e) {
     if ((e as GitError).code === TOO_MUCH) return { path: file, tooBig: true, limit: MAX_TEXT_BYTES };
     // Not in that commit (added later, or the commit has no parent): the empty side of a comparison.
@@ -123,8 +124,42 @@ export async function writeFileAt(place: RepoPlace, file: string, text: unknown,
   }
   // The page never sees a byte-order mark; a file that had one keeps it.
   const bytes = Buffer.concat([existing?.subarray(0, 3).equals(BOM) ? BOM : Buffer.alloc(0), Buffer.from(text, 'utf8')]);
-  await writeFile(real, bytes);
+  if (existing) await overwrite(real, bytes);
+  else await createNew(real, bytes);
   return { path: file, version: versionOf(bytes) };
+}
+
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+const LINK = 'There is a link there that leads nowhere; nothing is written through it';
+
+/**
+ * Writes over the file at `real` (a path with no link left in it): only that very file. It is
+ * opened without following a link, and refused when what was opened is not the file looked at
+ * (a link or another file put there meanwhile).
+ */
+async function overwrite(real: string, bytes: Buffer): Promise<void> {
+  const before = await lstat(real, { bigint: true });
+  if (!before.isFile()) throw new Error('That is not a plain file, so it is not written over');
+  const handle = await open(real, constants.O_WRONLY | NOFOLLOW);
+  try {
+    const now = await handle.stat({ bigint: true });
+    if (!now.isFile() || now.dev !== before.dev || now.ino !== before.ino) throw new Error('The file was replaced while it was being saved; nothing was written');
+    await handle.truncate(0);
+    await handle.writeFile(bytes);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Makes a new file at `path`, never over anything there already: a file, or a link leading anywhere. */
+async function createNew(path: string, bytes: Buffer): Promise<void> {
+  if (await lstat(path).then(s => s.isSymbolicLink(), () => false)) throw new Error(LINK);
+  try {
+    await writeFile(path, bytes, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('Something appeared at that name meanwhile; nothing was written');
+    throw e;
+  }
 }
 
 /** A new folder, or a new file (empty, or the bytes given in base64), with the folders it needs. */
@@ -145,7 +180,7 @@ export async function createAt(place: RepoPlace, file: string, folder: boolean, 
     if (folder || isFolder) throw new Error(`There is already a ${isFolder ? 'folder' : 'file'} named ${file}`);
     if (!replace) return { path: file, exists: true };
     // Written over where it really is, as a save is.
-    await writeFile(there, bytes);
+    await overwrite(there, bytes);
     return { path: file, version: versionOf(bytes) };
   }
   if (folder) {
@@ -153,8 +188,8 @@ export async function createAt(place: RepoPlace, file: string, folder: boolean, 
     return { path: file };
   }
   const into = await makeFolders(place, parts.slice(0, -1));
-  // wx: not over a file that appeared meanwhile.
-  await writeFile(join(into, parts.at(-1)!), bytes, { flag: 'wx' });
+  // Not over a file (or a link) that is there or appeared meanwhile.
+  await createNew(join(into, parts.at(-1)!), bytes);
   return { path: file, version: versionOf(bytes) };
 }
 
@@ -171,8 +206,19 @@ async function makeFolders(place: RepoPlace, parts: string[]): Promise<string> {
       throw e;
     }
     if (!(await stat(real)).isDirectory()) throw new Error(`${parts.slice(0, have).join('/')} is a file, not a folder`);
-    const made = join(real, ...parts.slice(have));
-    await mkdir(made, { recursive: true });
+    // One at a time, each new: a name there already (a link leading nowhere, say) is never gone through.
+    let made = real;
+    for (const part of parts.slice(have)) {
+      made = join(made, part);
+      try {
+        await mkdir(made);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        const there = await lstat(made);
+        if (there.isSymbolicLink()) throw new Error(LINK);
+        if (!there.isDirectory()) throw new Error(`${part} is a file, not a folder`);
+      }
+    }
     return made;
   }
   throw new Error('The repository\'s folder is not there');

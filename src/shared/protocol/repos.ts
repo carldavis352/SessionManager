@@ -22,6 +22,11 @@ export interface RepoInfo {
   email?: string;
   /** git could not read it; the other fields are then empty. */
   error?: string;
+  /**
+   * Its own git config names programs git would run (filters, an ssh command, hooks…): nothing is
+   * done in it, and nothing else is said of it, until the owner trusts it (`trust` with this id).
+   */
+  untrusted?: { id: string; keys: string[] };
 }
 
 export interface RepoCommit {
@@ -180,7 +185,9 @@ export type RepoAsk =
    * Sets `email` in the repository's own git config. `email: null` takes it back where it is still
    * `was`: to `back`, or to none so git uses the account's again.
    */
-  | { what: 'commitEmail'; email: string | null; was?: string; back?: string };
+  | { what: 'commitEmail'; email: string | null; was?: string; back?: string }
+  /** The owner trusts the settings in the repository's own config that `untrusted.id` names. */
+  | { what: 'trust'; id: string };
 
 export type RepoAskKind = RepoAsk['what'];
 

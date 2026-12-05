@@ -86,6 +86,7 @@ const repoAskShapes: Record<RepoAskKind, Check> = {
   restore: shape({}),
   dropLeft: shape({ id: commitHash }),
   commitEmail: shape({ email: commitEmail, was: optEmail, back: optEmail }),
+  trust: shape({ id: pattern(/^[0-9a-f]{24}$/, 'the id of what was shown') }),
 };
 
 const request = (fields: Record<string, Check>) => shape({ requestId: id, ...fields });
