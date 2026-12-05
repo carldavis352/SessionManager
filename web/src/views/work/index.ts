@@ -197,7 +197,7 @@ Open in Repos`, textContent: deviceById(c.deviceId)?.name ?? 'a device' }),
   }) : [h('li', { className: 'hint', textContent: 'No repositories are in here yet.' })]));
   const have = new Set(owner?.repos ?? []);
   const left = [...groups.values()].filter(g => !have.has(g.key)).sort((a, b) => a.name.localeCompare(b.name));
-  p.addRepo.replaceChildren(h('option', { value: '', textContent: knownRepos() ? (left.length ? 'Add a repository…' : 'Every repository is in here') : 'Repositories are not listed on this manager' }),
+  p.addRepo.replaceChildren(h('option', { value: '', textContent: !knownRepos() ? 'Repositories are not listed on this manager' : !groups.size ? 'No repositories on the connected devices' : left.length ? 'Add a repository…' : 'Every repository is in here' }),
     ...left.map(g => h('option', { value: g.key, textContent: g.name, title: g.key })));
   p.addRepo.disabled = !left.length;
   p.sessions.replaceChildren(...(at.length ? at.map(s => {
