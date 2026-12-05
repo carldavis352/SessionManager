@@ -1,6 +1,5 @@
 // Reading sessions and devices: messages, steps, the whole chat, the screen, sub-agents,
 // documents; folders and files on a device; and pictures and files for sessions.
-import { HubError } from '../../hub/errors.ts';
 import { send } from '../respond.ts';
 import type { Router } from '../router.ts';
 import { ANSWERED } from '../router.ts';
@@ -46,8 +45,4 @@ export function readingRoutes(router: Router): void {
   router.post('/api/sessions/:id/files', async r => ({ path: await r.hub.uploads.add(r.params[0]!, await r.body()) }), { status: 201, limit: UPLOAD_LIMIT });
   // A paste into a terminal's input line is keys typed: the owner's alone.
   router.post('/api/sessions/:id/input-line', async r => r.hub.uploads.placeInInput(r.params[0]!, await r.body()), { scope: 'owner' });
-
-  // Handing tasks to the overseer, asking a session for its report and carrying a task on come in a later version.
-  const later = () => { throw new HubError('Not available yet: this comes in a later version.', 503); };
-  for (const path of ['/api/tasks/overseer', '/api/tasks/:id/ask-report', '/api/tasks/:id/continue']) router.post(path, later);
 }

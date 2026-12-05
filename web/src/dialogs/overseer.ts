@@ -12,6 +12,8 @@ import { field, hint, lazy, makeDialog } from '../ui/dialog.ts';
 import type { ModelPick } from '../ui/modelpick.ts';
 import { fillChoice, modelRow } from '../ui/modelpick.ts';
 import { proposedSize } from '../ui/terminal.ts';
+import { skillPicker } from '../ui/skillpick.ts';
+import { work } from '../app/work.ts';
 
 const brainNames: Partial<Record<ProviderName, string>> = { claude: 'Claude', codex: 'ChatGPT (Codex)', grok: 'Grok' };
 const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, '').replace(/\\/g, '/') === b.replace(/[\\/]+$/, '').replace(/\\/g, '/');
@@ -39,8 +41,20 @@ const parts = lazy(() => {
       nav.openSession(session.id);
     },
   }, what, running, field('Brain', brain), models.row, field('Name (optional)', name), field('What should it do? (optional)', prompt));
+  // The skills it always has: given whenever it starts, and one added now is told to it where it runs.
+  const skillsHint = hint('Skills it always has: given whenever it starts; one added is told to it now if it is running.');
+  const skills = skillPicker(async next => {
+    dialog.error();
+    try {
+      await api('PUT', '/api/overseer/skills', { skills: next });
+    } catch (e) {
+      dialog.error((e as Error).message);
+      skills.set(work.now.overseerSkills);
+    }
+  }, { label: 'Give the overseer a skill' });
+  dialog.body.append(h('div', { className: 'skills-row' }, h('span', { className: 'field-name', textContent: 'Skills it always has' }), skills.element, skillsHint));
   brain.addEventListener('change', fillModels);
-  return { dialog, what, running, brain, models, name, prompt };
+  return { dialog, what, running, brain, models, name, prompt, skills };
 });
 
 function fillModels(): void {
@@ -67,6 +81,7 @@ export function openOverseer(): void {
   fillModels();
   p.name.value = '';
   p.prompt.value = '';
+  p.skills.set(work.now.overseerSkills);
   p.dialog.open();
   if (p.dialog.submit) p.dialog.submit.disabled = !device.connected || !p.brain.options.length;
   if (!device.connected) p.dialog.error(`${device.name} is offline.`);

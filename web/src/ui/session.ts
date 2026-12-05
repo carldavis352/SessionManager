@@ -15,6 +15,8 @@ import { openCopyText, openEnd, openRename, openTakeover, takeOver } from '../di
 import { openGroups, groupsOf } from '../dialogs/groups.ts';
 import { openMove } from '../dialogs/move.ts';
 import { openUploadsFolder } from '../dialogs/uploads.ts';
+import { openSessionSkills } from '../dialogs/sessionskills.ts';
+import { skillName } from './skillpick.ts';
 import { showNotice } from './composer.ts';
 
 const TOOLS_CLIS = ['claude', 'codex'];
@@ -48,11 +50,12 @@ const tools = button('s-tools', 'Session tools', () => toggleTools());
 const rename = button('s-rename', 'Rename', () => { const s = current(); if (s) openRename(s); }, 'Give it a name of your own (or double-click its name)');
 const copyId = button('s-copy-id', 'Copy ID', () => void copyId_());
 const groups = button('s-groups', 'Groups', () => { const s = current(); if (s) openGroups(s.id); });
+const skills = button('s-skills', 'Skills', () => { const s = current(); if (s) openSessionSkills(s); });
 const files = button('s-files', 'Files', () => { const s = current(); if (s) nav.openExplorer(s.deviceId, s.cwd); }, 'Its folder in the Explorer');
 const end = button('s-end', 'End', () => { const s = current(); if (s) openEnd(s); });
 const remove = sureButton('Remove', 'Confirm remove', () => act('DELETE', path`/api/sessions/${sel()}`), 'subtle');
 remove.id = 's-forget';
-$('s-actions').replaceChildren(takeover, resume, stop, restart, move, tools, rename, copyId, groups, files, end, remove);
+$('s-actions').replaceChildren(takeover, resume, stop, restart, move, tools, skills, rename, copyId, groups, files, end, remove);
 
 /** The ID Copy ID gives: the AI's own for the conversation (what --resume takes), or the app's. */
 const copiedIdOf = (s: SessionInfo) => (aiNames[s.provider] && s.providerSessionId ? s.providerSessionId : s.id);
@@ -154,6 +157,10 @@ export function renderSession(): void {
   pin.setAttribute('aria-pressed', String(pinned));
   pin.title = pinned ? 'Pinned at the top of the list. Click to unpin it.' : 'Pin it at the top of the list';
   pin.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin');
+  // Skills are given to an AI session the app runs, in a prompt of their own.
+  show(skills, !viewOnly && !terminal);
+  setText(skills, s.skills?.length ? `Skills (${s.skills.length})` : 'Skills');
+  skills.title = s.skills?.length ? `It has: ${s.skills.map(skillName).join(', ')}. Give it more, or take some away.` : 'Give this session skills';
   const inGroups = groupsOf(s.id).length;
   setText(groups, inGroups ? `Groups (${inGroups})` : 'Groups');
   copyId.title = `Copy its ID, ${copiedIdOf(s)}`;

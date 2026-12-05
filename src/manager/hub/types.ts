@@ -68,7 +68,18 @@ export interface Caller {
   from?: string;
   /** Typed by the owner in a signed-in browser: the only prompts the worker is told come from the owner. */
   owner?: boolean;
+  /**
+   * The owner's own: a signed-in browser or the dashboard token (the 'owner' scope). Only these
+   * attach skills an AI app wrote, give notes to sessions, edit others' notes, or link sessions.
+   */
+  ownerScope?: boolean;
 }
 
+/** Whether a caller acts with the owner's authority. A name alone (the hub called directly, as tests do) is the owner's. */
+export const isOwnerScope = (caller: Caller | string): boolean => typeof caller === 'string' || !!caller.ownerScope;
+
+/** A caller given as a name only: the hub called directly (tests, the manager itself). */
+export const callerOf = (caller: Caller | string): Caller => (typeof caller === 'string' ? { by: caller, ownerScope: true } : caller);
+
 export const BY_DASHBOARD = 'dashboard';
-export const OWNER: Caller = { by: BY_DASHBOARD, owner: true };
+export const OWNER: Caller = { by: BY_DASHBOARD, owner: true, ownerScope: true };

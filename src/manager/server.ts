@@ -52,7 +52,7 @@ function callerOf(hub: Hub, grant: Grant, req: IncomingMessage): Caller {
   const said = String(req.headers['x-sm-session'] ?? '');
   const from = hub.ctx.sessions.has(said) ? { from: said } : {};
   const client = String(req.headers['x-sm-client'] ?? '').replace(/[^\w .@-]/g, '').trim().slice(0, 40);
-  return { by: client || BY_DASHBOARD, ...from };
+  return { by: client || BY_DASHBOARD, ...from, ownerScope: true };
 }
 
 export function createManagerServer(hub: Hub, options: ServerOptions): { server: Server; close: () => Promise<void> } {

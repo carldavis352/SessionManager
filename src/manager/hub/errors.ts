@@ -18,6 +18,14 @@ export function words(value: unknown, what: string, max: number, required = true
   return text;
 }
 
+/** A name or title: as words(), on one line (line breaks and runs of spaces become one space). */
+export function line(value: unknown, what: string, max: number, required = true): string {
+  return words(typeof value === 'string' ? value.replace(/\s+/g, ' ') : value, what, max, required);
+}
+
+/** Text from the store put into a prompt's framing (a heading, a quoted title): on one line. */
+export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
 /** true, false, or undefined when not given. */
 export function flag(value: unknown, what: string): boolean | undefined {
   if (value === undefined || value === null) return undefined;
