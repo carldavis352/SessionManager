@@ -184,6 +184,11 @@ export interface ManagerConfig {
   overseer?: OverseerInfo;
   /** A folder on this machine that Claude Code trusts, for listing the owner's claude.ai artifacts. */
   artifactsFolder?: string;
+  /**
+   * More names the manager answers to (the Host a browser uses), besides this machine's name, its
+   * tailnet name and addresses, localhost and the address it listens on. Any other is refused.
+   */
+  publicNames?: string[];
 }
 
 /** The shortest token accepted: a guessable one would let anyone on the tailnet in. */
@@ -205,6 +210,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
   const o = file.overseer as Record<string, unknown> | undefined;
   s.require(o === undefined || (typeof o?.deviceId === 'string' && typeof o?.folder === 'string'), '"overseer" must have "deviceId" and "folder"');
   const artifactsFolder = s.string('artifactsFolder', 'SM_ARTIFACTS_FOLDER');
+  const publicNames = s.list('publicNames', 'SM_PUBLIC_NAMES');
   const config: ManagerConfig = {
     host: s.string('host', 'SM_HOST') ?? '127.0.0.1',
     port: s.int('port', 'SM_PORT', DEFAULT_PORT, 1, 65_535),
@@ -213,6 +219,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
     assistant: assistant as Record<string, unknown>,
     ...(o ? { overseer: { deviceId: o.deviceId as string, folder: o.folder as string } } : {}),
     ...(artifactsFolder ? { artifactsFolder } : {}),
+    ...(publicNames.length ? { publicNames } : {}),
   };
   s.done(path, 'Run `session-manager init` to make a manager.json with fresh tokens.');
   return config;

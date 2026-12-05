@@ -1,0 +1,154 @@
+// The manager's core, independent of HTTP: devices and sessions, the workers and the pages, and
+// the owner's work. Each concern is a part of its own; this puts them together.
+import type { BrowserMessage, DashboardState, OverseerInfo, WorkerMessage } from '../../shared/protocol/index.ts';
+import { Password } from '../auth/password.ts';
+import { Tokens } from '../auth/tokens.ts';
+import type { Store } from '../store/index.ts';
+import { Asking } from './asking.ts';
+import { Chat } from './chat.ts';
+import { HubContext } from './context.ts';
+import { Dashboards } from './dashboards.ts';
+import { Devices } from './devices.ts';
+import { Enrollment } from './enrollment.ts';
+import { Artifacts, Readers } from './extras.ts';
+import { Groups } from './groups.ts';
+import { Models } from './models.ts';
+import { Move } from './move.ts';
+import { Prompts } from './prompts.ts';
+import { Sessions } from './sessions.ts';
+import { Skills } from './skills.ts';
+import { StateParts } from './state.ts';
+import { Tasks } from './tasks.ts';
+import { TaskWatch } from './taskwatch.ts';
+import { SessionTools } from './tools.ts';
+import type { BrowserLink, HubOptions, WorkerLink } from './types.ts';
+import { Uploads } from './uploads.ts';
+import { Workers } from './workers.ts';
+
+export { HubError } from './errors.ts';
+export type { BrowserLink, Caller, HubOptions, WorkerLink } from './types.ts';
+export { BY_DASHBOARD, OWNER } from './types.ts';
+
+export class Hub {
+  readonly ctx: HubContext;
+  readonly tokens: Tokens;
+  readonly password: Password;
+  readonly parts: StateParts;
+  readonly dashboards: Dashboards;
+  readonly asking: Asking;
+  readonly prompts: Prompts;
+  readonly workers: Workers;
+  readonly enrollment: Enrollment;
+  readonly models: Models;
+  readonly skills: Skills;
+  readonly tasks: Tasks;
+  readonly taskWatch: TaskWatch;
+  readonly sessions: Sessions;
+  readonly groups: Groups;
+  readonly uploads: Uploads;
+  readonly devices: Devices;
+  readonly move: Move;
+  readonly tools: SessionTools;
+  readonly chat: Chat;
+  readonly artifacts: Artifacts;
+  readonly readers: Readers;
+  private timer?: ReturnType<typeof setInterval>;
+
+  constructor(store: Store, options: HubOptions = {}) {
+    this.tokens = new Tokens(store.tokens, store.settings);
+    this.password = new Password(store.settings, Date.now, options.passwordDelayMs);
+    const ctx = this.ctx = new HubContext(store, this.tokens, options);
+    this.parts = new StateParts(ctx);
+    this.dashboards = new Dashboards(ctx, this.parts);
+    this.tokens.onRevoke.push(id => this.dashboards.closeGrant(id));
+    this.asking = new Asking(ctx);
+    this.prompts = new Prompts(ctx, this.asking);
+    this.enrollment = new Enrollment(ctx);
+    this.parts.pendingDevices = () => this.enrollment.pending();
+    this.workers = new Workers(ctx, this.dashboards, this.asking, this.prompts, this.enrollment);
+    this.models = new Models(ctx, this.parts);
+    this.skills = new Skills(ctx, this.prompts, this.asking);
+    this.tasks = new Tasks(ctx, this.skills);
+    this.taskWatch = new TaskWatch(ctx, this.tasks, this.prompts, this.asking);
+    this.sessions = new Sessions(ctx, this.prompts, this.models, this.skills, this.tasks);
+    this.groups = new Groups(ctx, this.sessions);
+    this.uploads = new Uploads(ctx, this.parts, this.asking);
+    this.devices = new Devices(ctx, this.parts, this.uploads);
+    this.move = new Move(ctx, this.sessions, this.groups, this.devices);
+    this.tools = new SessionTools(ctx, this.sessions);
+    this.chat = new Chat(ctx);
+    this.artifacts = new Artifacts(ctx);
+    this.readers = new Readers(ctx, this.parts);
+
+    this.dashboards.work = () => this.tasks.board();
+    this.asking.onAnswered = id => this.prompts.release(id);
+    this.workers.onMessages.push((id, before) => this.taskWatch.onMessages(id, before), (id, before) => this.artifacts.onMessages(id, before));
+    this.workers.onHello.push((deviceId, link) => {
+      // Its sessions' tools tokens before any session is started again there, and how to read agy.
+      this.tools.send(deviceId);
+      this.readers.sendMaps(link);
+    });
+    this.workers.onGone.push(id => this.taskWatch.deviceGone(id));
+    this.workers.onReaderTrouble = (id, sample) => this.readers.trouble(id, sample);
+
+    const every = options.checkEveryMs ?? 5_000;
+    if (every > 0) {
+      this.timer = setInterval(() => this.tick(), every);
+      this.timer.unref?.();
+    }
+  }
+
+  /** The periodic look: held prompts that can go now, and task sessions that went quiet. */
+  tick(now = Date.now()): void {
+    try {
+      this.prompts.release();
+      this.prompts.watchScreens(now);
+      this.taskWatch.check(now);
+    } catch (e) {
+      console.error('The periodic look at sessions failed', e);
+    }
+  }
+
+  useOverseer(overseer: OverseerInfo | undefined): void {
+    this.ctx.overseer = overseer;
+    this.ctx.changes.part('overseer');
+  }
+
+  state(): DashboardState {
+    return this.parts.full();
+  }
+
+  workerMessage(link: WorkerLink, message: WorkerMessage): void {
+    this.workers.message(link, message);
+  }
+
+  workerClosed(link: WorkerLink): void {
+    this.workers.closed(link);
+  }
+
+  addBrowser(link: BrowserLink): void {
+    this.dashboards.add(link);
+  }
+
+  browserMessage(link: BrowserLink, message: BrowserMessage): void {
+    this.dashboards.message(link, message);
+  }
+
+  removeBrowser(link: BrowserLink): void {
+    this.dashboards.remove(link);
+  }
+
+  /** Sends what changed now rather than in a moment (tests, shutdown). */
+  flush(): void {
+    this.dashboards.broadcast();
+  }
+
+  close(): void {
+    clearInterval(this.timer);
+    this.asking.close();
+    this.dashboards.close();
+    this.workers.close();
+    this.enrollment.close();
+    this.ctx.close();
+  }
+}

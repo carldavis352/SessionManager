@@ -74,6 +74,8 @@ export type WorkerMessage =
   | { type: 'fileChanged'; path: string; file: string }
   /** The map agy's conversations are read with no longer fits (agy was updated): a sample to work out a new one from. */
   | { type: 'readerTrouble'; provider: 'agy'; sample: unknown }
+  /** The device token from `enrolled` is saved: the manager stops sending it again. */
+  | { type: 'enrolledAck'; deviceId: string }
   | WorkerReply;
 
 /** Manager to worker. */
@@ -126,6 +128,12 @@ export type ManagerMessage =
   | { type: 'readerMaps'; maps: { agy?: unknown } }
   /** The session tools' tokens, by session, for the sessions there the owner gave them to. Others are removed. */
   | { type: 'sessionTools'; tokens: Record<string, string> }
+  /**
+   * The device's own token, sent once when it first connects with the shared enrollment token: the
+   * worker keeps it (this account only) and connects with it from then on. The shared token no
+   * longer lets anything connect as this device.
+   */
+  | { type: 'enrolled'; deviceId: string; token: string }
   /** Make a new Claude conversation holding `from` up to and including message `at`; the reply's `forked` is its ID. */
   | { type: 'fork'; requestId: string; provider: ProviderName; cwd: string; from: string; at: string; model?: string };
 

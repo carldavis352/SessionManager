@@ -5,3 +5,6 @@ db4ada45d5380407c5d3c2897e73a20f61f16664:test/steps.test.ts:curl-auth-header:107
 db4ada45d5380407c5d3c2897e73a20f61f16664:test/steps.test.ts:curl-auth-header:108
 db4ada45d5380407c5d3c2897e73a20f61f16664:test/transcripts.test.ts:aws-access-token:73
 819dc3a79d9154dbe37444dfa5e77308df991613:test/redaction.test.ts:curl-auth-header:60
+# A WebSocket handshake key (a public test value from RFC 6455) in raw requests; the test now makes one at run time.
+47be6232076ddaa786f8985eb0b9f5334b640bfb:test/manager-security.test.ts:generic-api-key:61
+47be6232076ddaa786f8985eb0b9f5334b640bfb:test/manager-security.test.ts:generic-api-key:154

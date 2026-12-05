@@ -28,6 +28,8 @@ export interface WorkerContext {
   send: (message: WorkerMessage) => void;
   /** The owner's Check now: agy asked again, each CLI asked about itself, the device sent again. */
   checkNow: () => Promise<void>;
+  /** The manager gave this device its own token (`enrolled`): kept, and used from the next connect. */
+  enrolled?: (token: string, deviceId: string) => void;
   log: (line: string) => void;
   /** The conversations this worker reported: the only ones a request may name by path. */
   reported?: ReportedTranscripts;
@@ -150,6 +152,7 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
       case 'repos':
       case 'repo':
         return answer(message.requestId, () => { throw new Error(NOT_YET); });
+      case 'enrolled': return ctx.enrolled?.(message.token, message.deviceId);
       case 'sessionTools':
         if (!ctx.sessionTools) return;
         return void ctx.tools.set(message.tokens, id => sessions.has(id))

@@ -1,0 +1,265 @@
+// Starting, stopping, resuming, restarting, forking and removing sessions.
+import type { SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
+import { isProviderName, isTerminal } from '../../shared/protocol/index.ts';
+import { normPath } from '../../shared/transcripts/paths.ts';
+import { forkPrompt } from '../text/handoff.ts';
+import { promptText, toolPromptText } from '../text/prompttext.ts';
+import { skillsWithout, withSkills } from '../text/skilltext.ts';
+import { KEEP_GOING_INSTRUCTION, taskBrief, withContext } from '../text/taskreports.ts';
+import type { ContextNote } from '../text/taskreports.ts';
+import type { HubContext } from './context.ts';
+import { HubError, flag, words } from './errors.ts';
+import type { Models } from './models.ts';
+import type { Prompts } from './prompts.ts';
+import { MAX_PROMPT } from './prompts.ts';
+import type { Skills } from './skills.ts';
+import { MAX_DIRS } from './tasks.ts';
+import type { Tasks } from './tasks.ts';
+import { DEFAULT_SIZE } from './terminal.ts';
+import type { Caller } from './types.ts';
+
+/** A project is run as one session for its tasks; more than this is not one session's work. */
+const MAX_TASKS_PER_SESSION = 50;
+const MAX_SESSION_NAME = 100;
+const MAX_REMOVE_AT_ONCE = 500;
+/** A first prompt longer than this is typed into a Windows session once it is up (a command line has a limit). */
+const WINDOWS_PROMPT_ARG = 24_000;
+/** What the overseer's tools call themselves when they start something ("Claude overseer"). */
+const OVERSEER_CLIENT = /\boverseer$/i;
+/** An overseer's session that did something this recently is the one busy starting a session. */
+const BUSY_MS = 120_000;
+
+export interface StartOptions {
+  taskIds?: number[];
+  review?: boolean;
+  skills?: unknown;
+  keepGoing?: unknown;
+  name?: unknown;
+}
+
+/** A name the owner gives a session: one line, or undefined for none. */
+export function sessionName(name: unknown): string | undefined {
+  if (name === null || name === undefined) return undefined;
+  if (typeof name !== 'string') throw new HubError('A name is text');
+  const clean = name.replace(/\s+/g, ' ').trim();
+  if (clean.length > MAX_SESSION_NAME) throw new HubError(`The name is longer than ${MAX_SESSION_NAME} characters`);
+  return clean || undefined;
+}
+
+export class Sessions {
+  private ctx: HubContext;
+  private prompts: Prompts;
+  private models: Models;
+  private skills: Skills;
+  private tasks: Tasks;
+
+  constructor(ctx: HubContext, prompts: Prompts, models: Models, skills: Skills, tasks: Tasks) {
+    this.ctx = ctx;
+    this.prompts = prompts;
+    this.models = models;
+    this.skills = skills;
+    this.tasks = tasks;
+  }
+
+  nameSession(sessionId: string, name: string | undefined): void {
+    if (name) this.ctx.names.set(sessionId, name);
+    else this.ctx.names.delete(sessionId);
+    this.ctx.store.sessions.setName(sessionId, name);
+  }
+
+  /** The owner's notes that the sessions for these tasks are given in their prompts. */
+  contextFor(taskIds: number[]): ContextNote[] {
+    return taskIds.flatMap(id => this.ctx.store.work.task(id)?.notes.filter(n => n.context).map(n => ({ taskId: id, ...(n.title ? { title: n.title } : {}), text: n.text })) ?? []);
+  }
+
+  /**
+   * Starts a session. taskIds: the tasks it is for (it is noted on each, and the task instructions
+   * and report form go in its prompt); skills: exactly these, else its tasks' (and the overseer's
+   * own in its folder); model and effort as asked, else the owner's choice for its CLI.
+   */
+  async start(deviceId: string, request: StartRequest, options: StartOptions = {}, caller: Caller = { by: 'dashboard' }): Promise<SessionInfo> {
+    if (!isProviderName(request.provider)) throw new HubError('Unknown CLI');
+    const name = sessionName(options.name);
+    const ids = [...new Set(options.taskIds ?? [])];
+    if (ids.length > MAX_TASKS_PER_SESSION) throw new HubError(`A session can be for ${MAX_TASKS_PER_SESSION} tasks at most`);
+    const tasks = ids.map(id => this.tasks.task(id));
+    if (tasks.length && isTerminal(request.provider)) throw new HubError('A task is worked on by an AI session, not a terminal.');
+    if (options.review && !tasks.length) throw new HubError('A review is of a task: say which.');
+    const keepGoingAsked = flag(options.keepGoing, 'keepGoing');
+    if (request.prompt !== undefined && typeof request.prompt !== 'string') throw new HubError('Prompt must be text');
+
+    const keepGoing = !options.review && (keepGoingAsked ?? tasks.some(t => t.keepGoing));
+    const overseer = !!this.ctx.overseer && deviceId === this.ctx.overseer.deviceId && !isTerminal(request.provider)
+      && typeof request.cwd === 'string' && normPath(request.cwd) === normPath(this.ctx.overseer.folder);
+    const chosen = options.skills !== undefined && options.skills !== null;
+    let skills = chosen ? this.skills.listOf(options.skills)
+      : this.skills.named([...new Set([...tasks.flatMap(t => t.skills), ...(overseer ? this.skills.overseerSkills() : [])])]);
+    if (skills.length && isTerminal(request.provider)) throw new HubError('Skills are for an AI session, not a terminal.');
+    const without = skillsWithout(skills, request.provider);
+    if (without.length && chosen) throw new HubError(this.skills.noVersion(without, request.provider));
+    skills = skills.filter(s => !without.includes(s));
+    if (tasks.length) request = { ...request, prompt: withContext(request.prompt, this.contextFor(ids)) };
+    if (skills.length) request = { ...request, prompt: withSkills(request.prompt, skills, request.provider) };
+    if (tasks.length) {
+      const instructions = this.tasks.instructions().text + (keepGoing ? `\n${KEEP_GOING_INSTRUCTION}` : '');
+      request = { ...request, prompt: taskBrief(request.prompt, instructions, ids, !!options.review) };
+    }
+    // The whole first prompt as composed (the caller's words, notes, skills, the task's brief) is
+    // text only; a tool's cannot start as a command.
+    if (request.prompt !== undefined) {
+      const clean = promptText(request.prompt);
+      request = { ...request, prompt: !clean.trim() ? undefined : caller.owner ? clean : toolPromptText(clean) };
+    }
+    if ((request.prompt?.length ?? 0) > MAX_PROMPT) {
+      throw new HubError(`The prompt is too long with what the manager adds (${request.prompt!.length.toLocaleString('en')} characters; at most ${MAX_PROMPT.toLocaleString('en')}).`);
+    }
+    if (isTerminal(request.provider)) request = { ...request, cwd: '' };
+    else if (typeof request.cwd !== 'string' || !request.cwd.trim() || request.cwd.length > 4096) throw new HubError('Folder is required');
+    const dirs = request.dirs ?? [];
+    if (!Array.isArray(dirs) || dirs.some(d => typeof d !== 'string' || !d.trim() || d.length > 4096)) throw new HubError('The other folders are given as a list of paths');
+    if (dirs.length > MAX_DIRS) throw new HubError(`A session can be given ${MAX_DIRS} other folders at most`);
+    if (dirs.length && isTerminal(request.provider)) throw new HubError('A terminal is not started in folders.');
+    if (!this.ctx.online(deviceId)) throw new HubError('Device is offline', 409);
+    const device = this.ctx.device(deviceId);
+    if (dirs.length && !device?.addDirs) throw new HubError(`The app on ${device?.name ?? 'that device'} is too old to open several repositories in one session.`, 409);
+    const choice = this.models.for(request, device);
+    const { dirs: _d, model: _m, effort: _e, ...rest } = request;
+    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by, ...(request.prompt ? { source: caller.owner ? 'owner' as const : 'tool' as const } : {}) };
+    const typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
+    if (typed) request = { ...request, prompt: undefined };
+    const started = await this.ctx.request(deviceId, { type: 'start', ...request });
+    if (!started) throw new HubError('Worker did not return a session', 502);
+    const asked = (request.cols ?? 0) > 1 && (request.rows ?? 0) > 1;
+    this.ctx.terminal(started.id).size = asked ? { cols: request.cols!, rows: request.rows! } : DEFAULT_SIZE;
+    if (typed) this.ctx.ask(deviceId, { type: 'prompt', sessionId: started.id, text: typed, source: caller.owner ? 'owner' : 'tool' }).catch(() => {});
+    if (skills.length) this.skills.setGiven(started.id, skills.map(s => s.id));
+    if (name) this.nameSession(started.id, name);
+    this.noteOrigin(started, caller);
+    if (skills.length || name) this.ctx.refresh(started.id);
+    const runner = caller.from && caller.from !== started.id ? this.ctx.sessions.get(caller.from) : undefined;
+    if (tasks.length) {
+      this.ctx.store.db.tx(() => {
+        for (const task of tasks) {
+          this.ctx.store.work.linkSession(task.id, started.id, !!options.review);
+          if (runner && !isTerminal(runner.provider) && !task.overseer) this.ctx.store.work.setOverseer(task.id, runner.id);
+          if (task.status === 'todo' && !options.review) this.ctx.store.work.updateTask(task.id, { status: 'doing' });
+          if (keepGoingAsked !== undefined && !options.review) this.ctx.store.work.setKeepGoing(task.id, keepGoing);
+        }
+      });
+      this.ctx.changes.workChanged();
+    }
+    return this.ctx.sessions.get(started.id) ?? started;
+  }
+
+  /** Which session asked for this one: as its tools said, or the one overseer session busy then. */
+  private noteOrigin(session: SessionInfo, caller: Caller): void {
+    if (caller.from && caller.from !== session.id && this.ctx.sessions.has(caller.from)) {
+      this.ctx.store.sessions.setOrigin(session.id, caller.from, 'told');
+    } else if (OVERSEER_CLIENT.test(caller.by)) {
+      const busy = [...this.ctx.sessions.values()].filter(o => this.ctx.isOverseerSession(o) && o.status === 'running' && o.id !== session.id
+        && Date.now() - Date.parse(o.lastActivityAt ?? '') < BUSY_MS);
+      if (busy.length === 1) this.ctx.store.sessions.setOrigin(session.id, busy[0]!.id, 'guessed');
+      else return;
+    } else return;
+    this.ctx.changes.part('origins');
+  }
+
+  async stop(sessionId: string): Promise<SessionInfo | undefined> {
+    const session = this.ctx.controllable(sessionId);
+    if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline', 409);
+    this.ctx.stoppedOnPurpose.add(sessionId);
+    return this.ctx.request(session.deviceId, { type: 'stop', sessionId }).catch(e => { this.ctx.stoppedOnPurpose.delete(sessionId); throw e; });
+  }
+
+  async resume(sessionId: string): Promise<SessionInfo | undefined> {
+    const session = this.ctx.controllable(sessionId);
+    if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline; it will resume when the device reconnects', 409);
+    if (this.ctx.moved.delete(sessionId)) this.ctx.refresh(sessionId);
+    await this.prompts.resume(sessionId);
+    return this.ctx.sessions.get(sessionId);
+  }
+
+  /** Stops an AI session and starts it again on its own conversation, so its CLI starts afresh. */
+  async restart(sessionId: string): Promise<SessionInfo | undefined> {
+    const session = this.ctx.controllable(sessionId);
+    if (isTerminal(session.provider)) throw new HubError('A terminal has no conversation to start again: end it and open a new one.', 409);
+    if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline', 409);
+    if (session.status === 'running') {
+      await this.stop(sessionId);
+      await new Promise(resolve => setTimeout(resolve, this.ctx.options.restartPauseMs ?? 1500));
+    }
+    return this.resume(sessionId);
+  }
+
+  async forget(sessionId: string): Promise<void> {
+    const session = this.ctx.controllable(sessionId);
+    if (session.status === 'running') throw new HubError('Stop the session before removing it', 409);
+    if (this.ctx.online(session.deviceId)) {
+      await this.ctx.ask(session.deviceId, { type: 'forget', sessionId }).catch(e => { if (!/Unknown session/.test((e as Error).message)) throw e; });
+    } else {
+      this.ctx.store.sessions.addForgotten(sessionId, session.deviceId);
+    }
+    this.ctx.dropSession(sessionId);
+  }
+
+  /** `{ ids, stopRunning? }`: each as Remove does; those that cannot go are left, with why. */
+  async remove(body: unknown): Promise<{ removed: string[]; left: { id: string; why: string }[] }> {
+    const { ids, stopRunning } = (body ?? {}) as { ids?: unknown; stopRunning?: unknown };
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw new HubError('ids must be a list of session ids');
+    if (ids.length > MAX_REMOVE_AT_ONCE) throw new HubError(`At most ${MAX_REMOVE_AT_ONCE} sessions at once`);
+    const stop = flag(stopRunning, 'stopRunning') ?? false;
+    const removed: string[] = [];
+    const left: { id: string; why: string }[] = [];
+    for (const id of new Set(ids as string[])) {
+      try {
+        const session = this.ctx.session(id);
+        if (session.external) throw new HubError('It was started outside the app, and is shown while it is there');
+        if (session.status === 'running') {
+          if (!stop) throw new HubError('It is running');
+          await this.stop(id);
+        }
+        await this.forget(id);
+        removed.push(id);
+      } catch (e) {
+        left.push({ id, why: (e as Error).message });
+      }
+    }
+    return { removed, left };
+  }
+
+  /**
+   * A new session carrying on a session's conversation from one of its messages: cut there by Claude
+   * itself where the device can (`forks`), else started with the conversation so far in its prompt.
+   */
+  async fork(sessionId: string, body: { at?: unknown; prompt?: unknown }, caller: Caller): Promise<{ session: SessionInfo; exact: boolean }> {
+    const source = this.ctx.session(sessionId);
+    if (isTerminal(source.provider)) throw new HubError('A terminal has no conversation to fork.', 409);
+    const at = Number(body.at);
+    const point = Number.isSafeInteger(at) && at > 0 ? this.ctx.store.chat.message(sessionId, at) : undefined;
+    if (!point) throw new HubError('That message is no longer kept: fork from a later one.', 404);
+    const prompt = words(body.prompt, 'The prompt', 20_000, false) || undefined;
+    const device = this.ctx.device(source.deviceId);
+    if (!this.ctx.online(source.deviceId)) throw new HubError(`${device?.name ?? 'Its device'} is offline`, 409);
+    const label = this.ctx.names.get(sessionId) ?? source.title ?? source.cwd.split(/[\\/]/).filter(Boolean).pop() ?? 'session';
+    const name = `${label.slice(0, 80)} (fork)`;
+    const choice = device?.chooseModel ? { ...(source.model ? { model: source.model } : {}), ...(source.effort ? { effort: source.effort } : {}) } : {};
+    const base = { provider: source.provider, cwd: source.cwd, ...(source.dirs?.length ? { dirs: source.dirs } : {}), startedBy: caller.by, ...choice };
+    if (source.provider === 'claude' && device?.forks && point.id && source.providerSessionId) {
+      const reply = await this.ctx.ask(source.deviceId, { type: 'fork', provider: 'claude', cwd: source.cwd, from: source.providerSessionId, at: point.id, ...(source.model ? { model: source.model } : {}) }, 6 * 60_000);
+      if (!reply.forked) throw new HubError('The worker did not make the fork', 502);
+      return { session: await this.start(source.deviceId, { ...base, resume: reply.forked, ...(prompt ? { prompt } : {}) }, { name }, caller), exact: true };
+    }
+    const messages = this.ctx.store.chat.messagesAfter(sessionId, 0).filter(m => m.seq <= at).map(({ seq: _seq, ...m }) => m);
+    return { session: await this.start(source.deviceId, { ...base, prompt: forkPrompt({ session: source, messages, prompt }) }, { name }, caller), exact: false };
+  }
+
+  /** Ends a terminal the app has open: the tmux session it shows, or the PowerShell itself. */
+  async end(sessionId: string, endTerminal: (deviceId: string, name: string) => Promise<void>): Promise<void> {
+    const session = this.ctx.controllable(sessionId);
+    if (!isTerminal(session.provider)) throw new HubError('Only terminals are ended this way; stop and remove an AI session instead.', 409);
+    if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline', 409);
+    if (session.provider === 'tmux' && session.providerSessionId) return endTerminal(session.deviceId, session.providerSessionId);
+    if (session.status === 'running') await this.ctx.request(session.deviceId, { type: 'stop', sessionId });
+    await this.forget(sessionId);
+  }
+}

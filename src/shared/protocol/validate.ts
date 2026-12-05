@@ -35,6 +35,7 @@ const workerShapes: Record<WorkerMessage['type'], Check> = {
   fileChanged: shape({ path: text, file: text }),
   // The sample itself is checked by asAgySample (transcripts/agysample.ts), where it is used.
   readerTrouble: shape({ provider: literal('agy'), sample: anyObject }),
+  enrolledAck: shape({ deviceId: id }),
   reply: shape(replyFields),
 };
 
@@ -126,6 +127,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   takeover: request({ sessionId: id, endOriginal: bool, startedBy: text }),
   readerMaps: shape({ maps: shape({ agy: opt(anyObject) }) }),
   sessionTools: shape({ tokens: record(str(4096), 10_000, id) }),
+  enrolled: shape({ deviceId: id, token: str(512) }),
   fork: request({ provider, cwd: text, from: id, at: id, model: opt(model) }),
 };
 

@@ -47,4 +47,22 @@ export interface DashboardState {
   readers?: { agy?: ReaderStatus };
   /** The newest Claude Code and Codex published, for the CLIs view. */
   published?: PublishedVersions;
+  /**
+   * Computers that connected with the shared enrollment token and wait for the owner to approve
+   * them (Access → Computers): until then they get nothing to do and none of their sessions are taken in.
+   */
+  pendingDevices?: PendingDevice[];
+}
+
+/** A computer waiting to be approved, as it describes itself (it is not trusted yet). */
+export interface PendingDevice {
+  id: string;
+  name: string;
+  hostname: string;
+  platform: string;
+  /** The address it connected from. */
+  address?: string;
+  since: string;
+  /** It claims a device that was enrolled before (its token was lost or taken back). */
+  known?: boolean;
 }
