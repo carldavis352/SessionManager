@@ -54,5 +54,12 @@ export function readingRoutes(router: Router): void {
   const later = () => { throw new HubError('Not available yet: the manager\'s AI comes in a later version.', 503); };
   router.get('/api/sessions/:id/summary', r => { r.hub.ctx.session(r.params[0]!); return { summary: null }; });
   for (const path of ['/api/sessions/:id/summary', '/api/sessions/:id/ask', '/api/ask', '/api/skills/draft', '/api/repos/suggest',
-    '/api/repos/file', '/api/tasks/suggest-repos', '/api/tasks/overseer']) router.post(path, later);
+    '/api/repos/file', '/api/tasks/suggest-repos', '/api/tasks/overseer', '/api/tasks/:id/ask-report', '/api/tasks/:id/continue']) router.post(path, later);
+  // The Repos view (git on the devices) comes in a later version too.
+  const reposLater = () => { throw new HubError('Not available yet: repositories come in a later version.', 503); };
+  router.get('/api/repos', reposLater);
+  router.get('/api/sessions/:id/changes', reposLater);
+  router.get('/api/devices/:id/repo', reposLater);
+  router.put('/api/devices/:id/repo/file', reposLater, { scope: 'owner' });
+  router.post('/api/devices/:id/repo/:action', reposLater, { scope: 'owner' });
 }

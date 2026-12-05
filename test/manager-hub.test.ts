@@ -229,3 +229,33 @@ test('activity is kept in memory and goes out as a patch, not the whole state', 
   assert.deepEqual(patch.set, {});
   hub.close();
 });
+
+test('heavy requests run a few at a time per device; beyond the waiting room they are refused', async () => {
+  const hub = makeHub({ requestTimeoutMs: 60_000 });
+  const asked: string[] = [];
+  const pending: (() => void)[] = [];
+  const link: WorkerLink = {
+    send: m => {
+      if (!('requestId' in m)) return;
+      asked.push(m.type);
+      const reply = () => hub.workerMessage(link, { type: 'reply', requestId: m.requestId, ok: true, chat: [] });
+      if (m.type === 'chat') pending.push(reply);
+      else queueMicrotask(reply);
+    },
+    close: () => {},
+  };
+  hub.workerMessage(link, { type: 'hello', device: device({ fullChat: true }), sessions: [session()] });
+  const exports = Array.from({ length: 10 }, () => hub.chat.export(sid(1)));
+  await until(() => asked.filter(t => t === 'chat').length === 2);
+  await assert.rejects(hub.chat.export(sid(1)).then(x => { if (x.why) throw new Error(x.why); }), /busy/);
+  // Light requests are not held up behind them.
+  await hub.sessions.stop(sid(1));
+  while (pending.length) pending.shift()!();
+  await until(() => asked.filter(t => t === 'chat').length === 4);
+  while (asked.filter(t => t === 'chat').length < 10 || pending.length) {
+    while (pending.length) pending.shift()!();
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  assert.equal((await Promise.all(exports)).length, 10);
+  hub.close();
+});

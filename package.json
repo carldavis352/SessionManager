@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "check:private": "node scripts/check-private.ts",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "manager": "node src/manager/main.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

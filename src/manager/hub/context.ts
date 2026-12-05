@@ -177,7 +177,7 @@ export class HubContext {
     if (next.status !== 'running' && this.asking.delete(next.id)) this.changes.session(next.id);
     this.markUnsaved(next.id);
     this.changes.session(next.id);
-    const ended = before?.status === 'running' && !next.external && next.status !== 'running';
+    const ended = before?.status === 'running' && !next.external && (next.status === 'exited' || next.status === 'stopped');
     if (ended) for (const hook of this.onEnded) hook(next);
     return next;
   }
