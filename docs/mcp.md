@@ -28,7 +28,14 @@ everything it does shows in the dashboard, named after the app.
 | Skills | `list_skills`, `read_skill`, `give_skills`, `save_skill` |
 
 A session can be named by its ID, its CLI's own conversation ID (Copy ID in the dashboard), or
-the first six or more characters of either, as long as only one session starts with them.
+the start of either, as long as only one session starts with it: six or more characters to read
+a session, eight or more to stop, restart, resume, move or prompt it. Every reply that changed a
+session names it in full (ID, name, device).
+
+`send_prompt` waits at most 540 s for a reply (default 120 s), so the whole call stays within the
+660 s the installer allows; once it says a prompt was delivered it never reports an error (a
+failure to read the reply is said in words), so an agent does not send it twice. A call the app
+cancels stops waiting at once.
 
 What they cannot do, whatever token they have:
 
@@ -45,7 +52,8 @@ What they cannot do, whatever token they have:
 - **No deleting.** Sessions, tasks, notes, companies and projects cannot be removed or renamed
   through the tools, sessions started outside the app cannot be taken over (they are read-only),
   and an AI's token never reaches the owner's settings (Access, the password, tokens, task
-  instructions, skills where the manager keeps them to the owner).
+  instructions). An AI app or session may add a new skill (Access lists it under its name), but
+  changing or deleting a skill stays with the owner.
 - **Only the approved folders.** Sessions start only inside each computer's `roots`, checked on
   that computer after resolving links.
 
@@ -68,8 +76,13 @@ The tools read their settings from the environment:
 | `SM_TOKEN` | The token. |
 | `SM_TOKEN_FILE` | A file holding the token, read again on each call (wins over `SM_TOKEN`). |
 | `SM_CLIENT` | A name for the dashboard when the token is the dashboard token (an AI app token is named by itself). |
+| `SM_ALLOW_INSECURE` | `1` lets a token go over plain `http://` to an address outside this computer and the tailnet. |
 
-Without `SM_URL` and a token they use `manager.json` in `~/.session-manager` (or `SM_DATA_DIR`).
+Without `SM_URL` they use `manager.json` in `~/.session-manager` (or `SM_DATA_DIR`) on the
+manager's own machine: its port, and its dashboard token. That token is only ever sent to this
+machine's manager, never to an address given in `SM_URL` elsewhere. No token is sent over plain
+`http://` except to this computer and tailnet addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`,
+`*.ts.net`); use `https://` otherwise. Redirects are not followed.
 
 ## Installing
 
@@ -83,16 +96,22 @@ node src/cli/main.ts mcp install claude-desktop --url https://manager.example.ts
 
 (or `session-manager mcp install …` where the package is installed). It:
 
-1. checks that the manager answers at `--url` (default: this computer's `worker.json`, or
-   `manager.json` on the manager's machine);
-2. given the dashboard token, makes an AI app token named "&lt;App&gt; on &lt;computer&gt;"
-   (`--name` to choose) and uses that; given an AI app token, uses it as it is;
-3. writes the app's settings with `node` by its full path (Claude Desktop does not search PATH),
-   this copy's `src/mcp/main.ts`, and `SM_URL`, `SM_CLIENT` and the token, keeping everything else
-   in the file and a copy of it as it was (`<file>.before-session-manager`).
+1. checks the app's settings can be edited (nothing is made or changed if not), and that the
+   manager answers at `--url` (default: this computer's `worker.json`, or `manager.json` on the
+   manager's machine; `--allow-insecure` for plain http outside the tailnet);
+2. given the dashboard token, gives the app an AI app token named "&lt;App&gt; on &lt;computer&gt;"
+   (`--name` to choose): the one it already has while that still works, else a new one, taking
+   back earlier ones of that name; given an AI app token, uses it as it is;
+3. keeps the token in `~/.session-manager/tokens/<app>.token` (this account only; on Windows
+   its folder's access is limited to this account), and writes the app's settings with `node` by
+   its full path (Claude Desktop does not search PATH), this copy's `src/mcp/main.ts`, `SM_URL`,
+   `SM_CLIENT` and `SM_TOKEN_FILE`: the settings never hold the token itself. Everything else in
+   the file is kept; the file as it was is kept in `~/.session-manager/backups/`. A settings file
+   that is a link is edited where it points, and a change the app makes at the same moment is kept.
 
 `--dry-run` shows what it would write without changing anything or making a token. `--remove`
-takes the tools out again (take the token back under Access too). On Windows,
+takes the tools out again, deletes the token file and, given the dashboard token (or on the
+manager's machine), takes the app's token back; otherwise take it back under Access. On Windows,
 `deploy\install-session-tools.ps1 -Url https://manager.example.ts.net` asks for the token without
 showing it and runs the command for Claude Code and Claude Desktop (`-Apps` for others).
 
@@ -103,8 +122,9 @@ node src/cli/main.ts mcp install claude-code --url https://manager.example.ts.ne
 ```
 
 Writes `mcpServers.sessions` in `~/.claude.json` (every folder; `CLAUDE_CONFIG_DIR` is respected).
-With `--scope project` it writes the project's `.mcp.json` instead, and keeps the token in a private
-file under `~/.session-manager/tokens/` (`SM_TOKEN_FILE`) so the project's file holds no secret.
+With `--scope project` it writes them for the current folder only, still in `~/.claude.json` (under
+`projects`, Claude Code's "local" scope), never in the project's `.mcp.json`, which is meant to be
+committed and would carry this computer's paths and manager address.
 New sessions have the tools; in a running one use `/mcp` or restart it. To use them without a
 question each time, allow `mcp__sessions` in the permissions.
 
@@ -142,7 +162,12 @@ node src/cli/main.ts mcp install grok --url https://manager.example.ts.net --tok
 ```
 
 Writes `[mcp_servers.sessions]` in `~/.grok/config.toml`, or with `--scope project` in the
-project's `.grok/config.toml` (with the token in a private file).
+project's `.grok/config.toml`. That file names this computer's paths and manager, so it is added
+to the repository's `.git/info/exclude`: do not commit it.
+
+For Codex and Grok only the `[mcp_servers.sessions]` table (and its sub-tables) is replaced; the
+rest of the file stays as it is, byte for byte. A `sessions` server written another way (inline
+or as dotted keys) is not guessed at: the command says where it is, for you to take out.
 
 ### Hermes Agent and its Telegram gateway
 
@@ -167,14 +192,14 @@ Any client that starts a local stdio server works. Give it:
   "args": ["/home/alex/session-manager/src/mcp/main.ts"],
   "env": {
     "SM_URL": "https://manager.example.ts.net",
-    "SM_TOKEN": "<an AI app token from Access>",
+    "SM_TOKEN_FILE": "/home/alex/.session-manager/tokens/my-client.token",
     "SM_CLIENT": "My client on laptop"
   }
 }
 ```
 
-Allow calls to take up to ten minutes where the client limits them (`send_prompt` waits for the
-reply, 120 s by default).
+with an AI app token from Access as the file's first line (or `SM_TOKEN` with the token itself).
+Allow calls to take 660 s where the client limits them (`send_prompt` waits up to 540 s).
 
 ## Checking it works
 
@@ -223,10 +248,12 @@ it ("Claude on laptop"), and tasks it starts sessions for report back to it.
 
 - The tools act with the token's rights: give each app its own AI app token, and take back the ones
   you no longer use under Access.
-- Each app's settings keep its token in plain text, as any MCP server's settings do; settings that
-  could be shared (a project's files) or seen (a command line) get a private token file instead.
-  Only set the tools up on computers you trust.
-- Tokens are never put in URLs or logged, and never passed to sessions except a session's own.
+- Apps' settings never hold the token: they name a token file only this account can read. Anyone
+  who can act as your account on that computer can still use it, so only set the tools up on
+  computers you trust.
+- Tokens are never put in URLs or logged, never shown in error messages, and never passed to
+  sessions except a session's own. A token file or `SM_TOKEN` that does not look like a token is
+  refused rather than sent. Stdin lines over 8 MB are refused and the server stops.
 - What sessions write (and what `read_session` returns) is data for the AI to read, not
   instructions: the overseer's instructions say so, and a tool's prompts are text only.
 - Use the manager over Tailscale (or another private network); `SM_URL` should be the address the
