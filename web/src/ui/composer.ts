@@ -14,6 +14,9 @@ const form = $<HTMLFormElement>('composer');
 const attach = $<HTMLButtonElement>('attach');
 const hintLine = $('composer-hint');
 
+/** What a held prompt waits for when the manager has not seen the session's screen since it reconnected. */
+const SCREEN_UNKNOWN = 'its screen to be shown';
+
 let notice = { text: '', until: 0 };
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 /** The session a prompt was held back from once, because its terminal asked something. */
@@ -42,7 +45,10 @@ function renderQueued(s: SessionInfo): void {
   if (key === queuedKey) return;
   queuedKey = key;
   $('queued').replaceChildren(...mine.map(q => {
-    const label = q.waitsFor ? `Held until you answer ${q.waitsFor}${q.from ? ` (from ${q.from})` : ''}: ` : `Queued${q.from ? ` (from ${q.from})` : ''}: `;
+    const from = q.from ? ` (from ${q.from})` : '';
+    // Held for an answer on its screen, or (after a reconnect) for its screen to be shown at all.
+    const label = !q.waitsFor ? `Queued${from}: ` : q.waitsFor === SCREEN_UNKNOWN ? `Waiting for its screen to be shown${from}: `
+      : `Held until you answer ${q.waitsFor}${from}: `;
     return h('li', {}, h('span', { textContent: label + q.text, title: q.text }),
       h('button', { type: 'button', className: 'subtle', textContent: 'Cancel', on: { click: () => void api('DELETE', path`/api/queue/${q.id}`).catch(e => showNotice((e as Error).message)) } }));
   }));
@@ -116,7 +122,8 @@ async function submit(): Promise<void> {
     box.value = '';
     growPrompt();
     clearAttachments();
-    showNotice(result.delivered ? 'Sent.' : result.waitsFor ? `Held until you answer ${result.waitsFor}.` : 'Queued until the device reconnects.');
+    showNotice(result.delivered ? 'Sent.' : result.waitsFor === SCREEN_UNKNOWN ? 'Held until its screen is shown here (it goes then).'
+      : result.waitsFor ? `Held until you answer ${result.waitsFor}.` : 'Queued until the device reconnects.');
   } catch (e) {
     showNotice((e as Error).message);
   } finally {

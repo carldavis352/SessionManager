@@ -5,7 +5,7 @@ import './styles/index.css';
 import { $, show } from './lib/dom.ts';
 import { load, save, storedSet } from './lib/storage.ts';
 import { isKeyName, keyData } from './logic/keys.ts';
-import { isTerminal, pageTitle } from './logic/sessions.ts';
+import { isTerminal, nextStatusChange, pageTitle } from './logic/sessions.ts';
 import type { SeenRecord } from './logic/unread.ts';
 import { markSeen, readRecord } from './logic/unread.ts';
 import type { Tab, View } from './app/state.ts';
@@ -23,6 +23,7 @@ import { typedInTerminal } from './ui/attachments.ts';
 import { renderSession, sessionTitle } from './ui/session.ts';
 import { initSidebar, renderList, showNeedsYou } from './ui/sidebar.ts';
 import { moreMenu, renderTopbar } from './ui/topbar.ts';
+import { renderPendingBar } from './ui/pending.ts';
 import { openNewSession } from './dialogs/newsession.ts';
 import { openOverseer } from './dialogs/overseer.ts';
 import { openSoon, showSoonView } from './dialogs/soon.ts';
@@ -180,13 +181,14 @@ onChange(changed => {
     openSession(w.id, false, w.tab);
   }
   renderTopbar();
+  renderPendingBar(openAccess);
   const parts = changed.parts;
   const listChanged = changed.all || changed.sessions.size > 0 || changed.removed.size > 0
-    || ['devices', 'groups', 'pinned', 'queued', 'selected', 'storage'].some(p => parts.has(p));
+    || ['devices', 'groups', 'pinned', 'queued', 'selected', 'storage', 'clock'].some(p => parts.has(p));
   if (listChanged) renderList();
   show($('session'), !!s);
   show($('empty'), !s);
-  if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models'].some(p => parts.has(p)))) {
+  if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models', 'clock'].some(p => parts.has(p)))) {
     noteSeen();
     renderSession();
     renderComposer();
@@ -195,7 +197,28 @@ onChange(changed => {
     if (s.external && app.tab === 'terminal') showTab('chat');
   }
   address();
+  watchClock();
 });
+
+// ---- Time passing ----
+// Nothing redraws on a timer of its own. A session turns from Working to Idle a while after its
+// output stops: the page looks again at that moment. Times ("5m ago") move on every half minute;
+// what is drawn by key changes only where its words did.
+
+let clockTimer: ReturnType<typeof setTimeout> | undefined;
+let clockAt = 0;
+function watchClock(): void {
+  const now = Date.now();
+  const next = Math.min(nextStatusChange(app.state.sessions, now) ?? Infinity, now + 30_000);
+  if (clockTimer && clockAt <= next) return;
+  clearTimeout(clockTimer);
+  clockAt = next;
+  clockTimer = setTimeout(() => {
+    clockTimer = undefined;
+    if (document.visibilityState === 'visible') pageChanged('clock');
+    else document.addEventListener('visibilitychange', () => pageChanged('clock'), { once: true });
+  }, next - now + 50);
+}
 
 // ---- The rest of the page's controls ----
 

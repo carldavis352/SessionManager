@@ -9,7 +9,8 @@ import { api, path } from '../lib/api.ts';
 import { copyButton } from '../lib/copy.ts';
 import { h } from '../lib/dom.ts';
 import { ago, sessionName } from '../logic/sessions.ts';
-import { sessionById } from '../app/state.ts';
+import { app, onChange, sessionById } from '../app/state.ts';
+import { pendingRow } from '../ui/pending.ts';
 import { field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
 
 /** What GET /api/access answers. */
@@ -51,6 +52,7 @@ const parts = lazy(() => {
   const sessions = h('ul', { className: 'ac-list' });
   const browsers = h('ul', { className: 'ac-list' });
   const computers = h('ul', { className: 'ac-list' });
+  const pending = h('ul', { className: 'ac-list' });
   const changes = h('ul', { className: 'ac-changes' });
   const changesBox = h('details', { className: 'ac-recent' }, h('summary', { textContent: 'Recent changes by AI apps and session tools' }), changes);
   const signOut = h('button', { type: 'button', textContent: 'Sign out here', hidden: true });
@@ -117,7 +119,7 @@ const parts = lazy(() => {
   // The token goes when the dialog closes.
   dialog.dialog.addEventListener('close', forget);
 
-  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, changes, changesBox, signOut };
+  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut };
 });
 
 /** Drops the token just made: from memory and from the page. */
@@ -256,7 +258,22 @@ function render(): void {
     h('code', { className: 'ac-call', textContent: `${c.method} ${c.path}` })))
     : [none('None lately.')]));
   p.signOut.hidden = !data.current;
+  renderPending();
 }
+
+/** The computers waiting to join, as the manager says now (they come and go while it is open). */
+function renderPending(): void {
+  const p = parts();
+  p.pending.replaceChildren(...(app.state.pendingDevices ?? []).map(d => pendingRow(d, error => {
+    p.dialog.error(error);
+    if (!error) void load();
+  })));
+}
+
+onChange(changed => {
+  if (!data || !parts().dialog.dialog.open || !(changed.all || changed.parts.has('pendingDevices') || changed.parts.has('devices'))) return;
+  renderPending();
+});
 
 /** Opens Access and reads what is there now. */
 export function openAccess(): void {

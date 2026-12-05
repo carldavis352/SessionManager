@@ -1,9 +1,7 @@
 // The list on the left: Needs you, Pinned, the owner's groups, each device (or all in one Recent
 // list, or what a search found). Worked out as data on each change (logic/listing.ts), then put
 // on the page by key: every section and row keeps its element, only rows whose words changed are
-// touched, and only those out of place are moved. Nothing redraws on a timer: times ("5m ago")
-// are brought up to date every half minute, and a session turns from Working to Idle when its
-// time comes.
+// touched, and only those out of place are moved.
 import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
 import { $, h, setText, show } from '../lib/dom.ts';
 import { KeyedViews, arrange } from '../lib/keyed.ts';
@@ -11,7 +9,7 @@ import { load, save, storedSet } from '../lib/storage.ts';
 import type { ListBy, Section } from '../logic/listing.ts';
 import { firstListed, listSessions } from '../logic/listing.ts';
 import type { SortBy } from '../logic/sessions.ts';
-import { ago, countText, isStopped, isTerminal, nextStatusChange } from '../logic/sessions.ts';
+import { ago, countText, isStopped, isTerminal } from '../logic/sessions.ts';
 import type { SeenRecord } from '../logic/unread.ts';
 import { app, narrow, status } from '../app/state.ts';
 import { nav } from '../app/nav.ts';
@@ -132,8 +130,6 @@ let sectionsMade = new Map<string, SectionView>();
 /** Every section, inner groups included, in the order listed. */
 const flatten = (list: readonly Section[]): Section[] => list.flatMap(s => [s, ...flatten(s.inner ?? [])]);
 
-let statusTimer: ReturnType<typeof setTimeout> | undefined;
-
 export function renderList(): void {
   const now = Date.now();
   for (const by of ['devices', 'groups', 'recent'] as const) $(`by-${by}`).setAttribute('aria-selected', String(listBy === by));
@@ -155,16 +151,10 @@ export function renderList(): void {
   // Inner groups first: a group's section takes its inner groups' elements.
   for (const s of [...all].reverse()) updateSection(sectionsMade.get(s.key)!, s, ctx);
   arrange($('device-list'), list.map(s => sectionsMade.get(s.key)!.el));
-  // A session turns from Working to Idle by itself a while after its output stops.
-  clearTimeout(statusTimer);
-  const next = nextStatusChange(app.state.sessions, now);
-  if (next !== undefined) statusTimer = setTimeout(renderList, next - now + 50);
   const kept = app.state.storage;
   setText($('storage'), kept ? `Kept on the manager: ${kept.messages.toLocaleString()} message${kept.messages === 1 ? '' : 's'}, ${kept.bytes < 1048576 ? `${Math.round(kept.bytes / 1024)} KB` : `${(kept.bytes / 1048576).toFixed(1)} MB`}.` : '');
 }
 
-/** Times move on: every half minute, only the rows' words are looked at again. */
-setInterval(() => { if (document.visibilityState === 'visible' && app.loaded) renderList(); }, 30_000);
 
 function arrangeBy(by: ListBy): void {
   listBy = by;

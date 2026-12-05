@@ -13,6 +13,9 @@ export interface SessionStream {
   steps(message: Extract<DashboardMessage, { type: 'steps' }>): void;
 }
 
+/** The close code the manager uses when the page's sign-in is taken back. */
+const SIGNED_OUT = 4001;
+
 let ws: WebSocket | undefined;
 let stream: SessionStream | undefined;
 let retry = 1_000;
@@ -36,6 +39,14 @@ function handle(message: DashboardMessage): void {
   }
 }
 
+function signedOut(): void {
+  document.body.classList.add('signed-out');
+  const summary = document.getElementById('summary');
+  if (summary) summary.textContent = 'Signed out: the sign-in of this browser was taken back.';
+  // Any page of the app shows the sign-in form to a browser that is not signed in.
+  location.assign('/sessions');
+}
+
 function connect(): void {
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ui`);
   socket.binaryType = 'arraybuffer';
@@ -57,10 +68,12 @@ function connect(): void {
     try { message = JSON.parse(String(event.data)) as DashboardMessage; } catch { return; }
     if (message && typeof message === 'object' && typeof message.type === 'string') handle(message);
   };
-  socket.onclose = async () => {
+  socket.onclose = async event => {
     if (ws !== socket) return;
     app.connected = false;
     pageChanged('connection');
+    // This browser's sign-in was taken back (Access, or a new password): the sign-in form, at once.
+    if (event.code === SIGNED_OUT) return signedOut();
     // Signed out (the sign-in ran out or was taken back): the reload shows the sign-in form.
     const res = await fetch('/api/state', { method: 'HEAD', credentials: 'same-origin' }).catch(() => undefined);
     if (res?.status === 401) return location.reload();
