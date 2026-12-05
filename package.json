@@ -15,9 +15,12 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "manager": "node src/manager/main.ts",
     "build:web": "node scripts/build-web.ts",
-    "dev:web": "node scripts/build-web.ts --watch"
+    "dev:web": "node scripts/build-web.ts --watch",
+    "test:e2e": "npm run build:web && playwright test",
+    "demo": "node scripts/demo.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
