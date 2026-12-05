@@ -238,7 +238,8 @@ export class Tasks {
     const note = f.note === undefined ? '' : words(f.note, 'The note', 10_000, false);
     if (f.linkSession !== undefined) this.ctx.session(String(f.linkSession));
     this.ctx.store.db.tx(() => {
-      this.store.updateTask(task.id, changes);
+      // Archiving, a note or a linked session alone leave when it last changed (the Done column's order) as it was.
+      if (Object.keys(changes).length || repos || skills || keepGoing !== undefined) this.store.updateTask(task.id, changes);
       if (repos) this.store.setTaskRepos(task.id, repos);
       if (skills) this.store.setTaskSkills(task.id, skills.map(s => s.id));
       if (keepGoing !== undefined) this.store.setKeepGoing(task.id, keepGoing);

@@ -90,10 +90,13 @@ export class ChatStore {
     return Number(this.db.get("SELECT COALESCE(MAX(seq), 0) AS seq FROM messages WHERE session_id = ? AND role = 'user'", sessionId)?.seq ?? 0);
   }
 
-  /** The time of each session's newest message that has one. */
+  /** The time of each session's newest message that has one, as an ISO time like the hub notes (so they compare). */
   lastMessageTimes(): Map<string, string> {
     return new Map(this.db.all('SELECT session_id, MAX(timestamp) AS ts FROM messages WHERE timestamp IS NOT NULL GROUP BY session_id')
-      .map(r => [String(r.session_id), String(r.ts)]));
+      .flatMap(r => {
+        const at = Date.parse(String(r.ts));
+        return Number.isNaN(at) ? [] : [[String(r.session_id), new Date(Math.min(at, Date.now())).toISOString()] as [string, string]];
+      }));
   }
 
   /**

@@ -173,6 +173,8 @@ export class HubContext {
   upsertSession(reported: SessionInfo): SessionInfo {
     const before = this.sessions.get(reported.id);
     const next = this.withOwn(reported, before?.lastMessageAt);
+    // Reported again as it was (workers repeat themselves): nothing to save or tell the pages.
+    if (before && JSON.stringify(before) === JSON.stringify(next)) return before;
     this.sessions.set(next.id, next);
     if (next.status !== 'running' && this.asking.delete(next.id)) this.changes.session(next.id);
     this.markUnsaved(next.id);
