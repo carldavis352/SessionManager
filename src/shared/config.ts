@@ -222,7 +222,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
     ...(artifactsFolder ? { artifactsFolder } : {}),
     ...(publicNames.length ? { publicNames } : {}),
   };
-  s.done(path, 'Run `session-manager init` to make a manager.json with fresh tokens.');
+  s.done(path, 'Run `session-manager manager init` to make a manager.json with fresh tokens.');
   return config;
 }
 
