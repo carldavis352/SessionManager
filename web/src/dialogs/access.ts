@@ -12,6 +12,7 @@ import { ago, sessionName } from '../logic/sessions.ts';
 import { app, onChange, sessionById } from '../app/state.ts';
 import { pendingRow } from '../ui/pending.ts';
 import { field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
+import { pairingPart } from './pairing.ts';
 
 /** What GET /api/access answers. */
 interface AccessData {
@@ -56,6 +57,7 @@ const parts = lazy(() => {
   const changes = h('ul', { className: 'ac-changes' });
   const changesBox = h('details', { className: 'ac-recent' }, h('summary', { textContent: 'Recent changes by AI apps and session tools' }), changes);
   const signOut = h('button', { type: 'button', textContent: 'Sign out here', hidden: true });
+  const pairing = pairingPart(message => dialog.error(message));
 
   const dialog = makeDialog({ id: 'access-dialog', title: 'Access' },
     h('section', { className: 'ac-part' },
@@ -74,8 +76,8 @@ const parts = lazy(() => {
     h('section', { className: 'ac-part' }, h('h3', { textContent: 'Browsers signed in' }), browsers),
     h('section', { className: 'ac-part' },
       h('h3', { textContent: 'Computers' }),
-      hint('Each computer\'s app connects with a token of its own, made when it first joined. Taking one back cuts that computer off at once: it must enroll again (join with the enrollment token) to connect.'),
-      computers),
+      hint('Each computer\'s app connects with a token of its own, made when it joined. Add one with a pairing code, good once for 15 minutes. Taking a token back cuts that computer off at once: it has to join again.'),
+      pairing.element, computers),
     h('section', { className: 'ac-part' }, changesBox));
   dialog.extra.append(signOut);
 
@@ -118,6 +120,7 @@ const parts = lazy(() => {
   }
   // The token goes when the dialog closes.
   dialog.dialog.addEventListener('close', forget);
+  dialog.dialog.addEventListener('close', pairing.forget);
 
   return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut };
 });
@@ -177,7 +180,7 @@ function computerRow(c: AccessData['computers'][number], now: number): HTMLLIEle
     h('div', { className: 'ac-what' },
       h('span', { className: 'ac-name', textContent: c.name }),
       h('span', { className: 'hint', textContent: `Joined ${ago(c.createdAt, now)}, ${used}` })),
-    sureButton('Take back', 'Take it back? It must enroll again', () => act(async () => {
+    sureButton('Take back', 'Take it back? It has to join again', () => act(async () => {
       await api('DELETE', path`/api/access/computers/${c.deviceId}`);
       await load();
     })));
