@@ -258,3 +258,6 @@ it ("Claude on laptop"), and tasks it starts sessions for report back to it.
   instructions: the overseer's instructions say so, and a tool's prompts are text only.
 - Use the manager over Tailscale (or another private network); `SM_URL` should be the address the
   dashboard is opened at.
+- Cloud AI apps (a Claude custom connector, a ChatGPT connector) cannot reach the tools this way:
+  they are not on your tailnet. [Remote access](remote-access.md) (experimental, off by default) adds
+  a separate, OAuth-protected listener for them; read its threat model first.
