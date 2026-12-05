@@ -5,6 +5,31 @@ import type { ChatMessage, StepLine } from '../../../src/shared/protocol/index.t
 
 export type MessagePart = { text: string } | { code: string; lang: string };
 
+/** The text without the line breaks at its start and end (no regex: one could take the square of a long run). */
+function trimNewlines(text: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && text[from] === '\n') from++;
+  while (to > from && text[to - 1] === '\n') to--;
+  return text.slice(from, to);
+}
+
+/** Whether a line closes a fence: up to three spaces, at least as many of its marks, then only spaces. */
+function closes(line: string, fence: string): boolean {
+  let i = 0;
+  while (i < 3 && line[i] === ' ') i++;
+  let n = 0;
+  while (line[i + n] === fence[0]) n++;
+  return n >= fence.length && !line.slice(i + n).trim();
+}
+
+/** A line of a fenced block, without as many leading spaces as its fence had. */
+function unindent(line: string, spaces: number): string {
+  let i = 0;
+  while (i < spaces && line[i] === ' ') i++;
+  return line.slice(i);
+}
+
 /**
  * A message cut into its words and the fenced code blocks in it, the way Markdown writes them: a
  * line of three or more ``` or ~~~ (with the language after it), the code, and the same again.
@@ -15,19 +40,19 @@ export function messageParts(text: string): MessagePart[] {
   const lines = text.split('\n');
   let words: string[] = [];
   const flush = () => {
-    const kept = words.join('\n').replace(/^\n+|\n+$/g, '');
+    const kept = trimNewlines(words.join('\n'));
     if (kept.trim()) out.push({ text: kept });
     words = [];
   };
   for (let i = 0; i < lines.length; i++) {
-    const open = lines[i]!.match(/^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/);
-    if (!open) { words.push(lines[i]!); continue; }
-    const [, indent = '', fence = '```', lang = ''] = open;
-    const close = new RegExp(`^ {0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}\\s*$`);
-    const strip = new RegExp(`^ {0,${indent.length}}`);
+    // An opening fence: its info (the language first) may not hold a backtick after backticks.
+    const open = lines[i]!.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
+    if (!open || (open[2]![0] === '`' && open[3]!.includes('`'))) { words.push(lines[i]!); continue; }
+    const [, indent = '', fence = '```'] = open;
+    const lang = open[3]!.trim().split(/\s/, 1)[0]!.slice(0, 40);
     const code: string[] = [];
     let j = i + 1;
-    for (; j < lines.length && !close.test(lines[j]!); j++) code.push(indent ? lines[j]!.replace(strip, '') : lines[j]!);
+    for (; j < lines.length && !closes(lines[j]!, fence); j++) code.push(indent ? unindent(lines[j]!, indent.length) : lines[j]!);
     flush();
     out.push({ code: code.join('\n'), lang });
     i = j;

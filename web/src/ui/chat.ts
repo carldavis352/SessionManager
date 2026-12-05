@@ -36,6 +36,21 @@ const partsOf = (m: ChatMessage) => {
   return p;
 };
 
+/** A message longer than this shows its start, with Show all: drawing megabytes of text would stall the tab. */
+const MESSAGE_SHOWN = 20_000;
+const shortParts = new WeakMap<ChatMessage, MessagePart[]>();
+/** Long messages shown whole, by key. */
+const expanded = new Set<string>();
+const cut = (m: ChatMessage, key: string) => m.text.length > MESSAGE_SHOWN && !expanded.has(key);
+function shownParts(m: ChatMessage, key: string): MessagePart[] {
+  if (!cut(m, key)) return partsOf(m);
+  let p = shortParts.get(m);
+  if (!p) shortParts.set(m, (p = messageParts(m.text.slice(0, MESSAGE_SHOWN))));
+  return p;
+}
+/** What a message's element shows, for drawing it again only when that changes. */
+const messageSig = (m: ChatMessage, key: string, more = '') => `${m.text.length}:${m.timestamp ?? ''}:${cut(m, key) ? 1 : 0}:${more}`;
+
 const host: StepsHost = {
   openFolds: new Set(), openSteps: new Set(), details: new Map<string, Detail>(),
   redraw: () => soon(),
@@ -67,8 +82,14 @@ function codeBlock(part: { code: string; lang: string }): HTMLElement {
 
 /** A message, built once. */
 export function messageItem(m: ChatMessage, only: boolean, key: string, canFork: boolean): HTMLLIElement {
-  const words = partsOf(m).filter(p => !only || isCode(p)).map(p => isCode(p) ? codeBlock(p)
+  const words: HTMLElement[] = shownParts(m, key).filter(p => !only || isCode(p)).map(p => isCode(p) ? codeBlock(p)
     : m.role === 'user' ? h('div', { className: 'words', textContent: p.text }) : h('div', { className: 'md' }, markdown(p.text)));
+  if (cut(m, key)) {
+    words.push(h('button', {
+      type: 'button', className: 'subtle show-all', textContent: `Show all (${m.text.length.toLocaleString()} characters)`,
+      on: { click: () => { expanded.add(key); soon(); } },
+    }));
+  }
   const actions = h('div', { className: 'msg-actions' },
     m.timestamp ? h('span', { className: 'msg-time', textContent: when(m.timestamp) }) : null,
     copyButton(() => m.text, 'Copy', 'Copy this message'),
@@ -121,7 +142,7 @@ function conversationItems(): HTMLElement[] {
   messages.forEach((m, i) => {
     if (!only || partsOf(m).some(isCode)) {
       const key = `${only ? 'c' : 'm'}:${m.seq ?? `i${i}`}`;
-      out.push(keep(key, `${m.text.length}:${m.timestamp ?? ''}:${canFork ? 1 : 0}`, () => messageItem(m, only, key, canFork)));
+      out.push(keep(key, messageSig(m, key, canFork ? 'f' : ''), () => messageItem(m, only, key, canFork)));
     }
     fold(i);
   });
@@ -133,7 +154,7 @@ function render(): void {
   if (pane.hidden || app.tab !== 'chat') return void (dirty = true);
   const bottom = atBottom();
   const agentItems = agents.items({
-    message: (m, key) => keep(key, `${m.text.length}`, () => messageItem(m, false, key, false)),
+    message: (m, key) => keep(key, messageSig(m, key), () => messageItem(m, false, key, false)),
     fold: (group, running) => keep(`af:${group[0]!.id}`, foldSignature(group, running, host), () => foldItem(group, running, host)),
   });
   show($('chat-bar'), messages.length > 0 || steps.size > 0 || agents.any());
@@ -197,6 +218,7 @@ export const chat = {
     host.openSteps.clear();
     host.details.clear();
     nodes.clear();
+    expanded.clear();
     tapped = '';
     list.replaceChildren();
     agents.reset();

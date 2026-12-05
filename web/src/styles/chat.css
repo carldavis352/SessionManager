@@ -91,3 +91,5 @@
 .md blockquote { padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); }
 .md a { color: var(--accent); }
 .md hr { border: none; border-top: 1px solid var(--border); }
+.md .real-host { color: var(--warn); font-size: 12px; }
+.show-all { display: block; margin-top: 6px; font-size: 13px; color: var(--accent); }

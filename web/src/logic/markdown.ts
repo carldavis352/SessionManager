@@ -20,10 +20,20 @@ export type MdNode = string | MdElement;
 export const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
 // Code spans, links, bold, strikethrough, italic and bare web addresses, in that order of precedence.
-const INLINE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|\*\*(?=\S)([\s\S]*?\S)\*\*|__(?=\S)([\s\S]*?\S)__|~~(?=\S)([\s\S]*?\S)~~|(?<![\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])|(?<![\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?![\w])|(https?:\/\/[^\s<>()"'`]*[^\s<>().,;:!?'"`])/g;
+// Every span is bounded, so text made to defeat it costs a bounded amount per character, never the
+// square of its length (a frozen tab); a line longer than MAX_INLINE is shown as plain text.
+const INLINE = /(`{1,16})([^`\n]|[^`\n][^\n]{0,2000}?[^`\n])\1(?!`)|\[([^[\]\n]{1,500})\]\(([^()\s]{1,2000})(?:[ \t]{1,20}"[^"\n]{0,500}")?\)|\*\*(?=\S)((?:[^*\n]|\*(?!\*)){0,500}?\S)\*\*|__(?=\S)((?:[^_\n]|_(?!_)){0,500}?\S)__|~~(?=\S)((?:[^~\n]|~(?!~)){0,500}?\S)~~|(?<![\w*])\*(?=[^\s*])([^*\n]{0,500}?[^\s*])\*(?![\w*])|(?<![\w])_(?=[^\s_])([^_\n]{0,500}?[^\s_])_(?![\w])|(https?:\/\/[^\s<>()"'`]{0,2000}[^\s<>().,;:!?'"`])/g;
+
+/** What any inline mark starts with: a line without one is plain text. */
+const MARKED = /[`[*_~]|https?:\/\//;
+
+/** Lines longer than this are shown as they are, without inline marks. */
+export const MAX_INLINE = 4000;
 
 /** A line of text as inline nodes. */
 export function inline(text: string): MdNode[] {
+  // Plain words (most lines) and over-long lines are what they are.
+  if (text.length > MAX_INLINE || !MARKED.test(text)) return [text];
   const out: MdNode[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
@@ -42,17 +52,42 @@ export function inline(text: string): MdNode[] {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
-const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
+/** A line of three or more -, * or _ (spaces between allowed): a rule. */
+function isRule(line: string): boolean {
+  const start = line.match(/^ {0,3}([-*_])/);
+  if (!start) return false;
+  const marks = line.replace(/\s/g, '');
+  return marks.length >= 3 && marks.length <= MAX_INLINE && [...marks].every(c => c === start[1]);
+}
 const QUOTE = /^ {0,3}>/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+/** A table's line under its head: cells of dashes (with colons for alignment) between bars. Read without a regex over the line. */
+function tableRule(line: string): boolean {
+  const text = line.trim();
+  if (!text || text.length > MAX_INLINE || !text.includes('-')) return false;
+  const cells = text.replace(/^\|/, '').replace(/\|$/, '').split('|');
+  return cells.every(c => /^:?-{2,}:?$/.test(c.trim()));
+}
+
+/** A heading's text without the closing #s some writers put after it. */
+function headingText(rest: string): string {
+  let end = rest.trimEnd();
+  let hashes = end.length;
+  while (hashes > 0 && end[hashes - 1] === '#') hashes--;
+  if (hashes < end.length && (hashes === 0 || /\s/.test(end[hashes - 1]!))) end = end.slice(0, hashes).trimEnd();
+  return end;
+}
 const indentOf = (line: string) => line.match(/^\s*/)![0].length;
+
+/** The characters a block can start with (after up to three spaces); any other line goes on a paragraph. */
+const BLOCK_START = /^\s*[-`~#*_>+|\d]/;
 
 function startsBlock(lines: string[], i: number): boolean {
   const line = lines[i]!;
-  return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || ITEM.test(line)
-    || (line.includes('|') && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!));
+  if (!BLOCK_START.test(line) && !line.includes('|')) return false;
+  return FENCE.test(line) || HEADING.test(line) || isRule(line) || QUOTE.test(line) || ITEM.test(line)
+    || (line.includes('|') && i + 1 < lines.length && tableRule(lines[i + 1]!));
 }
 
 const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
@@ -73,12 +108,12 @@ export function parse(text: string, depth = 0): MdElement[] {
       i++;
       blocks.push({ tag: 'pre', children: [{ tag: 'code', children: [body.join('\n')] }] });
     } else if ((m = line.match(HEADING))) {
-      blocks.push({ tag: `h${m[1]!.length}` as MdTag, children: inline(m[2]!) });
+      blocks.push({ tag: `h${m[1]!.length}` as MdTag, children: inline(headingText(m[2] ?? '')) });
       i++;
-    } else if (RULE.test(line)) {
+    } else if (isRule(line)) {
       blocks.push({ tag: 'hr' });
       i++;
-    } else if (line.includes('|') && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!)) {
+    } else if (line.includes('|') && i + 1 < lines.length && tableRule(lines[i + 1]!)) {
       const head = cells(line);
       const rows: string[][] = [];
       for (i += 2; i < lines.length && lines[i]!.trim() && lines[i]!.includes('|'); i++) rows.push(cells(lines[i]!));
@@ -121,9 +156,16 @@ export function parse(text: string, depth = 0): MdElement[] {
       });
     } else {
       // A paragraph keeps its line breaks, as messages are often written line by line.
-      const para: string[] = [];
-      do para.push(lines[i++]!.trim()); while (i < lines.length && lines[i]!.trim() && !startsBlock(lines, i));
-      blocks.push({ tag: 'p', children: para.flatMap((l, n) => (n ? [{ tag: 'br' } as MdElement, ...inline(l)] : inline(l))) });
+      const children: MdNode[] = [];
+      let text = line.trim();
+      for (;;) {
+        for (const n of inline(text)) children.push(n);
+        i++;
+        text = i < lines.length ? lines[i]!.trim() : '';
+        if (!text || startsBlock(lines, i)) break;
+        children.push({ tag: 'br' });
+      }
+      blocks.push({ tag: 'p', children });
     }
   }
   return blocks;
