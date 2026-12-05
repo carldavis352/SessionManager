@@ -248,8 +248,19 @@ function sessionLink(id: string): HTMLAnchorElement {
 let shownKey = '';
 const pageKey = () => JSON.stringify([app.state.devices.map(d => [d.id, d.name, d.connected, !!d.browseFiles]), app.selected, current()?.deviceId, current() && sessionName(current()!)]);
 
+/** The device to start on: the open session's, else the last one, else the first that can be looked in. */
+function firstDevice(): string | undefined {
+  const last = loadStored('explorer-device');
+  return current()?.deviceId ?? (deviceById(last ?? undefined) ? last ?? undefined : app.state.devices.find(d => d.connected && d.browseFiles)?.id);
+}
+
 onChange(() => {
   if (!visible) return;
+  // Shown before the manager said which devices there are (the page was opened at /explorer).
+  if (!deviceId) {
+    const id = firstDevice();
+    if (id) return chooseDevice(id, false);
+  }
   const key = pageKey();
   if (key === shownKey) return;
   shownKey = key;
@@ -271,8 +282,7 @@ export const explorerView = {
       return open(params.get('path') || null, false);
     }
     if (!deviceId) {
-      const last = loadStored('explorer-device');
-      const id = current()?.deviceId ?? (deviceById(last ?? undefined) ? last : app.state.devices.find(d => d.connected && d.browseFiles)?.id);
+      const id = firstDevice();
       if (id) return chooseDevice(id, false);
     }
     if (deviceId && !listing && !loading) return void load();
