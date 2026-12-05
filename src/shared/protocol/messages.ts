@@ -112,8 +112,8 @@ export type ManagerMessage =
   }
   /** The text a tmux terminal holds, scrollback included, for copying. */
   | { type: 'capture'; requestId: string; sessionId: string; lines?: number }
-  /** The git repositories in the device's approved folders. */
-  | { type: 'repos'; requestId: string }
+  /** The git repositories in the device's approved folders; fresh: look again rather than answer from the last few seconds. */
+  | { type: 'repos'; requestId: string; fresh?: boolean }
   /** Something about one of them: its changes, history, folders, or a file to read or save. */
   | { type: 'repo'; requestId: string; path: string; ask: RepoAsk }
   /** One of a session's documents (a path from its `docs`), read for the page. */

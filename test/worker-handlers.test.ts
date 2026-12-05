@@ -1,11 +1,11 @@
 // What the worker does with each manager message: requests answered by requestId, found sessions
-// read-only, repositories answered as not supported yet.
+// read-only, repositories answered plainly where git is not installed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WorkerMessage } from '../src/shared/protocol/index.ts';
 import { NOT_YET, createHandler } from '../src/worker/handlers.ts';
 
-function setup() {
+function setup(repos?: any) {
   const sent: WorkerMessage[] = [];
   const calls: unknown[][] = [];
   const sessions: any = {
@@ -21,7 +21,7 @@ function setup() {
   const tools: any = { set: async (t: Record<string, string>, known: (id: string) => boolean) => { tokens.push(Object.keys(t).filter(known)); } };
   const handle = createHandler({
     home: '/home/alex', roots: ['/home/alex/projects'], uploadFolder: '/home/alex/Downloads', sessionTools: true,
-    sessions, found, tools, clis: () => [], send: m => sent.push(m), checkNow: async () => {}, log: () => {},
+    sessions, found, tools, clis: () => [], send: m => sent.push(m), checkNow: async () => {}, log: () => {}, repos,
   });
   const replies = () => sent.filter(m => m.type === 'reply') as any[];
   return { handle, sent, calls, tokens, replies };
@@ -36,12 +36,25 @@ test('a start gets the request alone and is answered with the session', async ()
   assert.deepEqual(f.replies()[0], { type: 'reply', requestId: 'r1', ok: true, session: { id: 'new' } });
 });
 
-test('repositories are answered as not supported yet', async () => {
+test('without git, repositories are answered plainly', async () => {
   const f = setup();
   f.handle({ type: 'repos', requestId: 'r1' });
   f.handle({ type: 'repo', requestId: 'r2', path: '/home/alex/projects/example-project', ask: { what: 'status' } });
   await settle();
   assert.deepEqual(f.replies().map(r => [r.requestId, r.ok, r.error]), [['r1', false, NOT_YET], ['r2', false, NOT_YET]]);
+});
+
+test('with git, the repositories and questions about one are answered by them', async () => {
+  const asked: unknown[] = [];
+  const f = setup({
+    list: async (fresh: boolean) => { asked.push(['list', fresh]); return [{ path: '/home/alex/projects/api', name: 'api', changed: 0 }]; },
+    ask: async (path: string, ask: unknown) => { asked.push(['ask', path, ask]); return { said: 'done' }; },
+  });
+  f.handle({ type: 'repos', requestId: 'r1', fresh: true });
+  f.handle({ type: 'repo', requestId: 'r2', path: '/home/alex/projects/api', ask: { what: 'fetch' } });
+  await settle();
+  assert.deepEqual(asked, [['list', true], ['ask', '/home/alex/projects/api', { what: 'fetch' }]]);
+  assert.deepEqual(f.replies().map(r => [r.requestId, r.ok, r.repos?.length ?? r.repo?.said]), [['r1', true, 1], ['r2', true, 'done']]);
 });
 
 test('a session found running outside the app can only be read', async () => {

@@ -117,7 +117,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   endTerminal: request({ name: label }),
   file: request({ sessionId: id, name: fileName, data: text, kind: opt(oneOf(['picture', 'file'] as const)), folder: optText }),
   capture: request({ sessionId: id, lines: opt(int(1, 1_000_000)) }),
-  repos: request({}),
+  repos: request({ fresh: optBool }),
   repo: request({ path: text, ask: union('what', repoAskShapes) }),
   doc: request({ sessionId: id, path: text }),
   chat: request({ sessionId: id, provider, transcriptPath: optText, providerSessionId: opt(id) }),

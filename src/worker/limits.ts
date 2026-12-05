@@ -8,13 +8,16 @@ import type { ManagerMessage } from '../shared/protocol/index.ts';
 /** The kinds that are limited, and how many of each run at once. Keystrokes and prompts are never held. */
 export const LIMITS: Partial<Record<ManagerMessage['type'], number>> = {
   fork: 1, checkClis: 1, takeover: 1, start: 4, resume: 4, chat: 4, subagents: 4, browse: 4, folders: 4,
-  file: 4, doc: 4, terminals: 2, endTerminal: 2, capture: 2,
+  file: 4, doc: 4, terminals: 2, endTerminal: 2, capture: 2, repos: 2, repo: 4,
 };
 
 /** How long a limited request may take before it is answered with an error. */
 export const TIMEOUT_MS = 120_000;
-/** Kinds that run a CLI with its own, longer limit: a fork (5 minutes), Check now (each CLI in turn). */
-export const TIMEOUTS: Partial<Record<ManagerMessage['type'], number>> = { fork: 6 * 60_000, checkClis: 6 * 60_000 };
+/**
+ * Kinds with their own, longer limit: a fork (5 minutes), Check now (each CLI in turn), and git in a
+ * repository (a switch sets changes aside and checks out a tree; a draft runs an AI CLI).
+ */
+export const TIMEOUTS: Partial<Record<ManagerMessage['type'], number>> = { fork: 6 * 60_000, checkClis: 6 * 60_000, repo: 6 * 60_000 };
 
 /** Requests of one kind that may wait for their turn; more are refused. */
 export const MAX_WAITING = 16;

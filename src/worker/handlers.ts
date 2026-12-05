@@ -8,6 +8,7 @@ import { setAgyMap } from './cli/agy.ts';
 import type { ExternalSessions } from './discovery/index.ts';
 import { browse } from './files/browse.ts';
 import { listFolders } from './files/folders.ts';
+import type { Repos } from './git/index.ts';
 import { confinedUploads } from './files/uploads.ts';
 import { Limiter } from './limits.ts';
 import type { ReportedTranscripts } from './reported.ts';
@@ -34,10 +35,12 @@ export interface WorkerContext {
   /** The conversations this worker reported: the only ones a request may name by path. */
   reported?: ReportedTranscripts;
   limiter?: Limiter;
+  /** The git repositories in the approved folders; absent where git is not installed. */
+  repos?: Repos;
 }
 
-/** Repositories (git) come in a later version: the request is answered, plainly. */
-export const NOT_YET = 'Repositories are not supported by this worker yet.';
+/** Without git there are no repositories to show: the request is answered, plainly. */
+export const NOT_YET = 'git is not installed on this device, so it has no repositories to show.';
 const READ_ONLY = 'This session was started outside the app, so it can only be read.';
 
 type Answer = Omit<WorkerReply, 'type' | 'requestId' | 'ok' | 'error'>;
@@ -149,9 +152,14 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
         if (!tmux || session?.provider !== 'tmux' || !session.providerSessionId) throw new Error('That is not a tmux terminal on this device');
         return { text: await captureTmux(tmux, session.providerSessionId, message.lines) };
       });
-      case 'repos':
-      case 'repo':
-        return answer(message.requestId, () => { throw new Error(NOT_YET); });
+      case 'repos': return answer(message.requestId, async () => {
+        if (!ctx.repos) throw new Error(NOT_YET);
+        return { repos: await ctx.repos.list(message.fresh === true) };
+      });
+      case 'repo': return answer(message.requestId, async () => {
+        if (!ctx.repos) throw new Error(NOT_YET);
+        return { repo: await ctx.repos.ask(message.path, message.ask) };
+      });
       case 'enrolled': return ctx.enrolled?.(message.token, message.deviceId);
       case 'sessionTools':
         if (!ctx.sessionTools) return;
