@@ -106,7 +106,9 @@ export function hermesMessage(row: any): ChatMessage | undefined {
   // Notices Hermes inserts itself, and the summary that stands in for compressed turns, were not said by anyone.
   if (row.display_kind || row._compressed_summary) return undefined;
   let text = typeof row.content === 'string' ? row.content : '';
-  // A message with a picture is stored as a list of parts.
+  // Too large to read (see MAX_HERMES_ROW): said so, rather than read in part.
+  if (!text && Number(row.content_length) > 0) text = `[A message of ${Number(row.content_length).toLocaleString('en')} characters, too large to show]`;
+  // A message with a picture is stored as a list of parts: read whole, its pictures left out, then bounded.
   if (text.startsWith('[')) {
     try { text = textParts(JSON.parse(text)) || text; } catch { /* plain text that starts with a bracket */ }
   }
@@ -127,10 +129,16 @@ export interface HermesTailOptions {
 /** The columns read from Hermes's messages table, where it has them (older versions may lack some). */
 const MESSAGE_COLUMNS = ['id', 'role', 'content', 'timestamp', 'active', 'display_kind', '_compressed_summary'];
 
-/** The columns to select: only those named above, each message's content cut to MAX_MESSAGE_TEXT. */
+/**
+ * The most characters of one message read. A message with a picture holds it as base64 in a list of
+ * parts, so it is read whole (a part cut off would not parse) unless it is larger than this.
+ */
+export const MAX_HERMES_ROW = 16 * 1024 * 1024;
+
+/** The columns to select: only those named above, and each message's length; content over MAX_HERMES_ROW is not read. */
 function messageColumns(db: Database): string {
   const have = new Set((db.prepare('PRAGMA table_info(messages)').all() as { name: string }[]).map(c => c.name));
-  return MESSAGE_COLUMNS.filter(c => have.has(c)).map(c => (c === 'content' ? `substr(content, 1, ${MAX_MESSAGE_TEXT}) AS content` : c)).join(', ');
+  return MESSAGE_COLUMNS.filter(c => have.has(c)).map(c => (c === 'content' ? `CASE WHEN length(content) > ${MAX_HERMES_ROW} THEN NULL ELSE content END AS content, length(content) AS content_length` : c)).join(', ');
 }
 
 /** Follows one Hermes conversation in the database, like JsonlTail follows a file. */
