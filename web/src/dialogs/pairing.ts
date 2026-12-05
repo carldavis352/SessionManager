@@ -13,6 +13,8 @@ interface Made {
   /** Re-pairing: the one known computer it is for. */
   deviceId?: string;
   expiresAt: string;
+  /** The manager's release version (empty for a development build). */
+  version?: string;
 }
 
 export interface PairingPart {
@@ -28,7 +30,7 @@ function copyable(text: string): HTMLElement {
 }
 
 function shown(made: Made, done: () => void): HTMLElement[] {
-  const commands = joinCommands(location.origin, made.name);
+  const commands = joinCommands(location.origin, made.name, made.version);
   const until = new Date(made.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const finished = h('button', { type: 'button', textContent: 'Done' });
   finished.addEventListener('click', done);

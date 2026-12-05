@@ -7,6 +7,7 @@ import { managerAddress } from '../mcp/client.ts';
 import { safeUrl } from '../shared/address.ts';
 import { DEFAULT_PORT, initManagerConfig, managerConfigPath, readConfigFile } from '../shared/config.ts';
 import { writeJsonAtomic } from '../shared/files.ts';
+import { readAppVersion } from '../shared/version.ts';
 import { DEFAULT_PAIRING_MINUTES, cleanDeviceName, joinCommands, parseMinutes } from '../shared/pairing.ts';
 import type { Args } from './args.ts';
 import { UsageError } from './args.ts';
@@ -142,8 +143,7 @@ export async function managerPair(args: Args, ctx: CliContext): Promise<number> 
   if (!res.ok || typeof body.code !== 'string') throw new Error(`The manager did not make a code: ${body.error ?? `status ${res.status}`}`);
 
   const url = await joinUrl(ctx, args, file);
-  const version = await readFile(join(ctx.appDir, 'package.json'), 'utf8').then(t => String(JSON.parse(t).version ?? ''), () => '');
-  const commands = joinCommands(url, name, version);
+  const commands = joinCommands(url, name, readAppVersion(ctx.appDir));
   const until = body.expiresAt ? new Date(body.expiresAt).toLocaleTimeString() : `${minutes} minutes from now`;
   ctx.out([
     `Pairing code${name ? ` for ${name}` : ''}: ${body.code}`,

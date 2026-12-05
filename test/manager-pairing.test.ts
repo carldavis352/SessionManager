@@ -92,6 +92,7 @@ test('over the API and the socket: only the owner makes codes; a good one joins 
     const made = await s.api('POST', '/api/access/pairing', { name: 'pi-kitchen', minutes: 15 });
     assert.equal(made.status, 201);
     assert.match(made.json.code, CODE);
+    assert.equal(typeof made.json.version, 'string', 'the manager says which version it is, for the join commands');
     const listed = await s.api('GET', '/api/access/pairing');
     assert.deepEqual(listed.json.codes.map((c: { name: string }) => c.name), ['pi-kitchen']);
     assert.ok(!listed.text.includes(made.json.code));

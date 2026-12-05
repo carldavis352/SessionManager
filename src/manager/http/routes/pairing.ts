@@ -3,6 +3,7 @@
 // nowhere after; the list says only what each is for and when it runs out. A code with a deviceId
 // re-pairs that one known computer; any other code joins only a computer new to the manager.
 import { DEFAULT_PAIRING_MINUTES, MAX_PAIRING_MINUTES } from '../../../shared/pairing.ts';
+import { readAppVersion } from '../../../shared/version.ts';
 import { HubError } from '../../hub/errors.ts';
 import type { Router } from '../router.ts';
 
@@ -21,7 +22,9 @@ export function pairingRoutes(router: Router): void {
       throw new HubError('No computer by that id is known here', 404);
     }
     try {
-      return r.hub.pairing.create({ name, minutes: (minutes as number | undefined) ?? DEFAULT_PAIRING_MINUTES, ...(deviceId !== undefined ? { deviceId } : {}) });
+      const made = r.hub.pairing.create({ name, minutes: (minutes as number | undefined) ?? DEFAULT_PAIRING_MINUTES, ...(deviceId !== undefined ? { deviceId } : {}) });
+      // This manager's release version, so the commands the dashboard shows install that same version.
+      return { ...made, version: readAppVersion() };
     } catch (e) {
       throw new HubError((e as Error).message);
     }

@@ -1,0 +1,51 @@
+{
+  "branches": ["master"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "preset": "conventionalcommits",
+        "releaseRules": [
+          { "breaking": true, "release": "major" },
+          { "revert": true, "release": "patch" },
+          { "type": "feat", "release": "minor" },
+          { "type": "fix", "release": "patch" },
+          { "type": "perf", "release": "patch" }
+        ]
+      }
+    ],
+    [
+      "@semantic-release/release-notes-generator",
+      {
+        "preset": "conventionalcommits",
+        "presetConfig": {
+          "types": [
+            { "type": "feat", "section": "Features" },
+            { "type": "fix", "section": "Bug fixes" },
+            { "type": "perf", "section": "Performance" },
+            { "type": "revert", "section": "Reverts" },
+            { "type": "refactor", "section": "Refactoring" },
+            { "type": "docs", "section": "Documentation" },
+            { "type": "build", "section": "Build", "hidden": true },
+            { "type": "ci", "section": "CI", "hidden": true },
+            { "type": "test", "section": "Tests", "hidden": true },
+            { "type": "chore", "section": "Chores", "hidden": true },
+            { "type": "style", "section": "Style", "hidden": true }
+          ]
+        }
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          { "path": "release-assets/session-manager-setup-*.exe", "label": "Windows installer (unsigned)" },
+          { "path": "release-assets/session-manager-*.tar.gz", "label": "Source tarball" },
+          { "path": "release-assets/session-manager-docs-*.pdf", "label": "Documentation (PDF)" },
+          { "path": "release-assets/SHA256SUMS", "label": "SHA256SUMS" }
+        ]
+      }
+    ]
+  ]
+}
