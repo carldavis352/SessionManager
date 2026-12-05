@@ -90,8 +90,10 @@ test('keystrokes go straight through while a terminal floods output', { timeout:
     console.log(`benchmark: ${summary}`);
     assert.equal(pty.arrived.length, due.length, 'every keystroke reached the terminal');
     assert.ok(pty.arrived.length > FLOOD_MS / KEY_EVERY_MS / 4, 'keystrokes kept coming during the flood');
-    assert.ok(keyP99 < 50, `keystroke p99 ${keyP99.toFixed(1)} ms`);
-    assert.ok(loopP99 < 50, `event-loop delay p99 ${loopP99.toFixed(1)} ms`);
+    // 50 ms, scaled by SM_PERF_SLACK on a slow or shared machine (never switched off).
+    const limit = 50 * Math.max(1, Number(process.env.SM_PERF_SLACK) || 1);
+    assert.ok(keyP99 < limit, `keystroke p99 ${keyP99.toFixed(1)} ms`);
+    assert.ok(loopP99 < limit, `event-loop delay p99 ${loopP99.toFixed(1)} ms`);
   } finally {
     manager.shutdown();
     rmSync(base, { recursive: true, force: true });

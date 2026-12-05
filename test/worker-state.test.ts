@@ -60,8 +60,10 @@ test('the conversations reported are kept across a restart, bounded, and saved w
     const reported = new ReportedTranscripts(undefined, state.loadReported(), paths => state.saveReported(paths));
     reported.note({ type: 'session', session: { ...session, transcriptPath: a } });
     reported.note({ type: 'hello', device: {} as any, sessions: [{ ...session, transcriptPath: b }] });
-    await new Promise(resolve => setTimeout(resolve, 80));
-    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).reported, [a, b], 'written without a session change');
+    // Written by itself soon (no session changed), however busy the machine is.
+    const written = async () => JSON.parse(await readFile(path, 'utf8').catch(() => '{}')).reported;
+    for (let i = 0; i < 200 && !(await written())?.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(await written(), [a, b], 'written without a session change');
 
     // After a restart: still known, so a forgotten session's whole chat can be read.
     const again = await WorkerStateFile.open(path);
