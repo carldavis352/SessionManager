@@ -4,6 +4,7 @@ import { arch, hostname, platform } from 'node:os';
 import type { CliInfo, DeviceInfo } from '../shared/protocol/index.ts';
 import { tailscaleStatus } from '../shared/tailscale.ts';
 import type { TailscaleStatus } from '../shared/tailscale.ts';
+import { githubHealth } from './git/github.ts';
 import { cliHealth } from './health.ts';
 
 export interface DeviceSource {
@@ -13,11 +14,19 @@ export interface DeviceSource {
   uploadFolder: string;
   sessionTools: boolean;
   clis: () => CliInfo[];
+  /** Where git is (found again now and then); undefined where it is not installed: no repositories then. */
+  git?: () => string | undefined;
   /** Tailscale's view of this device (tests pass their own). */
   tailscale?: () => Promise<TailscaleStatus | undefined>;
 }
 
 const TAILSCALE_MS = 5 * 60_000;
+
+/** What a device with git can do in the Repos view. */
+const REPOS = {
+  repos: true, commits: true, sync: true, findFiles: true, createFiles: true, discardChanges: true,
+  switchBranches: true, discardLeft: true, compareBranches: true, commitEmail: true,
+} as const;
 
 /** Builds DeviceInfo; Tailscale is asked again after TAILSCALE_MS, or sooner while it has not answered. */
 export function deviceInfoBuilder(source: DeviceSource): () => Promise<DeviceInfo> {
@@ -55,7 +64,11 @@ export function deviceInfoBuilder(source: DeviceSource): () => Promise<DeviceInf
       fullChat: true,
       subagents: true,
       cliHealth: true,
-      // Repositories (repos, commits, sync, branches, GitHub health) come in a later version.
+      // The Repos view: what git here lets the page do.
+      ...(source.git?.() ? REPOS : {}),
+      // Whether git here can reach GitHub with a login, and the GitHub CLI, checked with the AI CLIs.
+      githubHealth: true,
+      ...(githubHealth() ? { github: githubHealth() } : {}),
       ...(source.sessionTools ? { sessionTools: true } : {}),
     };
   };
