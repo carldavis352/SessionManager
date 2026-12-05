@@ -206,3 +206,30 @@ test('a control character in any value is refused, never written into a unit, pl
     t.cleanup();
   }
 });
+
+// The script itself, run by PowerShell (Windows only): a dry run goes through every step of an
+// install up to registering it, so a mistake in the script (not just in the command that calls
+// it) shows here. PowerShell names ignore case: a variable must not reuse a parameter's name.
+test('Windows: service.ps1 itself gets through a dry-run install', { skip: process.platform !== 'win32' }, async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { execFileSync } = await import('node:child_process');
+  const root = mkdtempSync(join(tmpdir(), 'sm-ps1-'));
+  try {
+    const app = join(root, 'app');
+    const data = join(root, 'data');
+    mkdirSync(join(app, 'src', 'worker'), { recursive: true });
+    writeFileSync(join(app, 'src', 'worker', 'main.ts'), '');
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, 'worker.json'), '{}');
+    const report = join(root, 'report.txt');
+    execFileSync('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(import.meta.dirname, '..', 'deploy', 'windows', 'service.ps1'),
+      '-Action', 'install', '-Role', 'worker', '-Mode', 'task', '-AppDir', app, '-Node', process.execPath,
+      '-DataDir', data, '-CustomDataDir', '-DryRun', '-Report', report,
+    ], { stdio: 'pipe', timeout: 60_000 * (Number(process.env.SM_PERF_SLACK) || 1) });
+    assert.match(readFileSync(report, 'utf8'), /Would register the scheduled task/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
