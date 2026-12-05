@@ -1,7 +1,11 @@
 // Which manager to connect an AI app to and with which token: as given, else this computer's own
 // settings (manager.json on the manager's machine, worker.json on a worker's). Given the dashboard
 // token, a token of the app's own is made (Access → AI apps), so each app can be taken back alone.
+//
+// manager.json's dashboard token is only ever sent to the manager it belongs to, on this machine,
+// and no token goes over plain http outside this machine and the tailnet unless the person says so.
 import { join } from 'node:path';
+import { addressProblem, failureReason, isLoopbackUrl, safeUrl, tokenFromText } from '../shared/address.ts';
 import { dataDir, managerConfigPath, readConfigFile, workerConfigPath } from '../shared/config.ts';
 import { managerAddress } from '../mcp/client.ts';
 import type { Args } from './args.ts';
@@ -41,31 +45,34 @@ export async function connection(args: Args, ctx: CliContext, needToken = true):
   const worker = await readSettings(workerConfigPath(env));
   const isManager = typeof manager.dashboardToken === 'string';
   const fromWorker = typeof worker.managerUrl === 'string' ? httpFromWorkerUrl(worker.managerUrl) : undefined;
-  const given = args.options.get('url') ?? ctx.env.SM_URL;
-  const url = (given ?? (isManager ? managerAddress(manager) : fromWorker))?.trim().replace(/\/+$/, '');
+  const given = (args.options.get('url') ?? ctx.env.SM_URL)?.trim();
+  const url = (given || (isManager ? managerAddress(manager) : fromWorker))?.replace(/\/+$/, '');
   if (!url) throw new UsageError('Which manager? Give its address with --url (e.g. --url https://manager.example.ts.net), as the dashboard is opened.');
-  if (!/^https?:\/\/[^\s/]+/.test(url)) throw new UsageError(`--url must start with http:// or https:// (not ${JSON.stringify(url.slice(0, 80))}).`);
+  const problem = addressProblem(url, args.switches.has('allow-insecure') || ctx.env.SM_ALLOW_INSECURE === '1');
+  if (problem) throw new UsageError(problem);
 
   let token: string | undefined;
   let tokenFrom = '';
   if (args.switches.has('token-stdin')) {
-    token = (await ctx.readStdin()).trim().split(/\r?\n/)[0]?.trim();
+    token = tokenFromText(await ctx.readStdin());
     tokenFrom = 'stdin';
+    if (!token) throw new UsageError('What came in on stdin is not a token: its first line should be the token alone.');
   } else if (args.options.has('token')) {
     token = args.options.get('token')!.trim();
     tokenFrom = '--token';
   } else if (ctx.env.SM_TOKEN?.trim()) {
     token = ctx.env.SM_TOKEN.trim();
     tokenFrom = 'SM_TOKEN';
-  } else if (isManager) {
+  } else if (isManager && (!given || isLoopbackUrl(url))) {
+    // The owner's master key, only for the manager it belongs to: this machine's.
     token = manager.dashboardToken as string;
     tokenFrom = managerConfigPath(env);
   }
-  if (!token && !needToken) return { url, token: '<token>', tokenFrom: 'nowhere (dry run)', urlFrom: '' };
+  if (!token && !needToken) return { url, token: '', tokenFrom: '', urlFrom: '' };
   if (!token) {
     throw new UsageError('No token: give the dashboard token or an AI app token (Access → AI apps in the dashboard) with --token-stdin (piped in, so it is not kept in your shell history), or --token.');
   }
-  if (/\s/.test(token) || token.length > 4096) throw new UsageError('That token has spaces in it or is far too long: copy it again.');
+  if (!tokenFromText(token)) throw new UsageError('That is not a token (it has spaces or other characters a token never has): copy it again.');
   return {
     url, token, tokenFrom,
     urlFrom: args.options.has('url') ? '--url' : ctx.env.SM_URL ? 'SM_URL' : isManager ? managerConfigPath(env) : workerConfigPath(env),
@@ -74,28 +81,28 @@ export async function connection(args: Args, ctx: CliContext, needToken = true):
 
 export interface Answer { status: number; json: any }
 
-/** One call to the manager, with the reason in words when it cannot be reached. */
+/** One call to the manager, with the reason in words when it cannot be reached (never the request itself). */
 export async function ask(ctx: CliContext, c: { url: string; token: string }, method: string, path: string, body?: unknown, client = 'session-manager setup'): Promise<Answer> {
   let res: Response;
   try {
     res = await ctx.fetch(c.url + path, {
       method,
+      redirect: 'error',
       headers: { authorization: `Bearer ${c.token}`, 'x-sm-client': client, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(30_000),
     });
   } catch (e) {
-    const err = e as Error & { cause?: { code?: string; message?: string } };
-    throw new Error(`The manager at ${c.url} did not answer (${err.cause?.code ?? err.cause?.message ?? err.message}). Is it running, and can this computer reach it (is Tailscale up)?`);
+    throw new Error(`The manager at ${safeUrl(c.url)} did not answer (${failureReason(e)}). Is it running, and can this computer reach it (is Tailscale up)?`);
   }
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
 
-/** What a 401 or 421 means for the person setting things up. */
+/** What a refusal means for the person setting things up. */
 export function refusal(a: Answer, url: string): string {
   if (a.status === 401) return 'The manager did not take this token: it was taken back, mistyped, or is from another manager.';
-  if (a.status === 421) return `The manager does not answer to the name in ${url}: use the address the dashboard is opened at, or add the name to "publicNames" in its manager.json.`;
-  return a.json?.error ?? `The manager answered HTTP ${a.status}.`;
+  if (a.status === 421) return `The manager does not answer to the name in ${safeUrl(url)}: use the address the dashboard is opened at, or add the name to "publicNames" in its manager.json.`;
+  return typeof a.json?.error === 'string' ? a.json.error.slice(0, 500) : `The manager answered HTTP ${a.status}.`;
 }
 
 export type TokenKind = 'owner' | 'app';
@@ -108,26 +115,6 @@ export async function tokenKind(ctx: CliContext, c: { url: string; token: string
   throw new Error(refusal(a, c.url));
 }
 
-/**
- * The token the app should get: given the owner's, a new AI app token named after it (unless
- * `keep`); an AI app's is used as it is. Says what it did.
- */
-export async function appToken(ctx: CliContext, c: Connection, name: string, keep: boolean): Promise<string> {
-  const kind = await tokenKind(ctx, c);
-  if (kind === 'app') {
-    ctx.out(`Using the AI app token given (${c.tokenFrom}).`);
-    return c.token;
-  }
-  if (keep) {
-    ctx.out('Using the dashboard token itself (--keep-token): it can do everything the owner can. An AI app token of its own is safer.');
-    return c.token;
-  }
-  const made = await ask(ctx, c, 'POST', '/api/access/tokens', { name });
-  if (made.status !== 201 || typeof made.json?.token !== 'string') throw new Error(`The manager did not make a token: ${refusal(made, c.url)}`);
-  ctx.out(`Made an AI app token "${name}" for it; take it back any time under Access → AI apps in the dashboard.`);
-  return made.json.token;
-}
-
 /** Checks a token works: the devices and sessions the manager has, in a line. */
 export async function check(ctx: CliContext, c: { url: string; token: string }): Promise<string> {
   const a = await ask(ctx, c, 'GET', '/api/state');
@@ -137,5 +124,29 @@ export async function check(ctx: CliContext, c: { url: string; token: string }):
   return `${devices.length} device(s) (${devices.filter(d => d.connected).length} connected), ${sessions} session(s)`;
 }
 
-/** Where tokens for apps whose settings must not hold one (a project's files, a command line) are kept. */
+/** Makes an AI app token named `name` with the owner's token. */
+export async function makeAppToken(ctx: CliContext, owner: Connection, name: string): Promise<{ token: string; id: string }> {
+  const made = await ask(ctx, owner, 'POST', '/api/access/tokens', { name });
+  if (made.status !== 201 || typeof made.json?.token !== 'string' || typeof made.json?.info?.id !== 'string') {
+    throw new Error(`The manager did not make a token: ${refusal(made, owner.url)}`);
+  }
+  return { token: made.json.token, id: made.json.info.id };
+}
+
+/** Takes back the AI app tokens called `name`, but `keep`; how many. */
+export async function revokeAppTokens(ctx: CliContext, owner: Connection, name: string, keep?: string): Promise<number> {
+  const listed = await ask(ctx, owner, 'GET', '/api/access');
+  if (listed.status !== 200) throw new Error(refusal(listed, owner.url));
+  const tokens: { id?: unknown; kind?: unknown; name?: unknown }[] = Array.isArray(listed.json?.tokens) ? listed.json.tokens : [];
+  let n = 0;
+  for (const t of tokens) {
+    if (t.kind !== 'ai' || t.name !== name || typeof t.id !== 'string' || t.id === keep) continue;
+    if ((await ask(ctx, owner, 'DELETE', `/api/access/tokens/${encodeURIComponent(t.id)}`)).status === 200) n++;
+  }
+  return n;
+}
+
+/** Where apps' tokens are kept (this account only): their settings name the file, never the token. */
 export const tokenFolder = (ctx: CliContext): string => join(dataDir(dataEnv(ctx)), 'tokens');
+/** Where settings files are kept as they were before Session Manager first changed them. */
+export const backupFolder = (ctx: CliContext): string => join(dataDir(dataEnv(ctx)), 'backups');

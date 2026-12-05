@@ -2,7 +2,7 @@
 // `session-manager mcp doctor` (whether the tools can work here), in temporary home folders.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadManagerConfig } from '../src/shared/config.ts';
 import { DASHBOARD_TOKEN, socketWorker, startServer } from './manager-server-helpers.ts';
@@ -60,6 +60,26 @@ test('overseer setup: its folder inside the approved ones, its instructions and 
     // A folder outside the approved ones is warned about.
     assert.equal(await t.run('overseer', 'setup', '--folder', join(t.base, 'elsewhere')), 0);
     assert.match(t.said(), /is not inside this machine's approved folders/);
+  } finally { t.cleanup(); }
+});
+
+test('overseer setup keeps every setting of a manager.json saved with a byte-order mark, and keeps it as it was first', async () => {
+  const t = tempHome('linux');
+  try {
+    const { data } = managerMachine(t);
+    const path = join(data, 'manager.json');
+    const before = `﻿${JSON.stringify({ port: 7410, dashboardToken: DASHBOARD_TOKEN, workerToken: WORKER_TOKEN }, null, 2)}\r\n`;
+    writeFileSync(path, before);
+    assert.equal(await t.run('overseer', 'setup'), 0, t.said());
+    const after = JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''));
+    assert.deepEqual([after.port, after.dashboardToken, after.workerToken], [7410, DASHBOARD_TOKEN, WORKER_TOKEN]);
+    assert.equal(after.overseer.deviceId, 'dev-host');
+    const backups = join(data, 'backups');
+    assert.equal(readFileSync(join(backups, readdirSync(backups).find(f => f.startsWith('manager.json.'))!), 'utf8'), before);
+    // One that is not a JSON object is left alone.
+    writeFileSync(path, '[1, 2]');
+    assert.equal(await t.run('overseer', 'setup', '--folder', join(t.home, 'projects', 'other')), 2);
+    assert.equal(readFileSync(path, 'utf8'), '[1, 2]');
   } finally { t.cleanup(); }
 });
 

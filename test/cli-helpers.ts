@@ -15,6 +15,7 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
   mkdirSync(cwd, { recursive: true });
   const lines: string[] = [];
   const ran: [string, string[]][] = [];
+  const restricted: string[] = [];
   const programs: Record<string, string> = {};
   const input = { stdin: '' };
   const ctx: CliContext = {
@@ -28,13 +29,14 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
     readStdin: async () => input.stdin,
     which: async name => programs[name],
     run: async (file, args) => { ran.push([file, args]); return 0; },
+    restrict: async folder => { restricted.push(folder); },
     node: process.execPath,
     tools: MAIN,
     ...over,
   };
   const run = (...argv: string[]) => main(argv, ctx);
   return {
-    base, home, cwd, ctx, lines, ran, programs, input, run,
+    base, home, cwd, ctx, lines, ran, restricted, programs, input, run,
     said: () => lines.join('\n'),
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };

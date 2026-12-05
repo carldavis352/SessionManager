@@ -8,14 +8,14 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { dataDir, expandHome, managerConfigPath, readConfigFile, workerConfigPath } from '../shared/config.ts';
-import { readJson, writeJsonAtomic } from '../shared/files.ts';
+import { readJson } from '../shared/files.ts';
 import type { Args } from './args.ts';
 import { UsageError } from './args.ts';
 import { SERVER, TOOL_TIMEOUT_SEC } from './clients.ts';
 import { editJson, editToml } from './configfiles.ts';
 import type { CliContext } from './context.ts';
 import { OVERSEER_TEMPLATES } from './context.ts';
-import { dataEnv } from './connect.ts';
+import { backupFolder, dataEnv } from './connect.ts';
 
 export const OVERSEER_USAGE = `session-manager overseer setup [--folder <path>] [--dry-run]
   Run on the manager's machine, as the account that runs the manager (and a worker).
@@ -53,6 +53,7 @@ export async function overseerSetup(args: Args, ctx: CliContext): Promise<number
     ctx.out(`Warning: ${folder} is not inside this machine's approved folders (${roots.join(', ')}), so the dashboard cannot start a session there. Add it to "roots" in worker.json, or choose a folder inside one.`);
   }
   const say = (line: string) => ctx.out(dryRun ? `Would: ${line}` : line);
+  const options = { dryRun, backupDir: backupFolder(ctx) };
 
   if (!dryRun) await mkdir(join(folder, '.claude'), { recursive: true });
   for (const file of TEMPLATES) {
@@ -69,10 +70,10 @@ export async function overseerSetup(args: Args, ctx: CliContext): Promise<number
   const claude = await editJson(join(folder, '.mcp.json'), value => {
     value.mcpServers = value.mcpServers && typeof value.mcpServers === 'object' ? value.mcpServers : {};
     value.mcpServers[SERVER] = { type: 'stdio', ...server(CLIENT.claude) };
-  }, dryRun);
+  }, options);
   say(`Claude: the session tools in ${claude.path}`);
   for (const [cli, file] of [['grok', join(folder, '.grok', 'config.toml')], ['codex', join(folder, '.codex', 'config.toml')]] as const) {
-    await editToml(file, SERVER, { ...server(CLIENT[cli]), toolTimeoutSec: TOOL_TIMEOUT_SEC }, dryRun);
+    await editToml(file, SERVER, { ...server(CLIENT[cli]), toolTimeoutSec: TOOL_TIMEOUT_SEC }, options);
     say(`${cli === 'grok' ? 'Grok' : 'Codex'}: the session tools in ${file}`);
   }
 
@@ -80,10 +81,11 @@ export async function overseerSetup(args: Args, ctx: CliContext): Promise<number
   if (before?.deviceId === state.deviceId && before?.folder === folder) {
     ctx.out(`${managerPath} already names this folder as the overseer's.`);
   } else {
-    // Read again as it is (not as checked), so nothing else in it changes.
-    const raw = (await readJson(managerPath)) as Record<string, unknown>;
-    if (!dryRun) await writeJsonAtomic(managerPath, { ...raw, overseer: { deviceId: state.deviceId, folder } });
+    // Read again as it is (its byte-order mark aside), so nothing else in it changes; one that is not
+    // a JSON object is left alone. The file as it was is kept first (it holds the tokens).
+    const edited = await editJson(managerPath, value => { value.overseer = { deviceId: state.deviceId, folder }; }, options);
     say(`set "overseer" in ${managerPath} to this machine's worker and ${folder}`);
+    if (edited.backup) ctx.out(`  (the file as it was is kept at ${edited.backup})`);
   }
   ctx.out([
     '',

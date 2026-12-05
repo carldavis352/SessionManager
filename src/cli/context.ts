@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { hostname as osHostname, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { childEnv, findExecutable, resolveLaunch } from '../shared/executables.ts';
+import { restrictToUser } from '../worker/sessiontools.ts';
 
 export interface CliContext {
   env: Record<string, string | undefined>;
@@ -22,6 +23,8 @@ export interface CliContext {
   which(name: string): Promise<string | undefined>;
   /** Runs a program with these arguments, its input and output the user's (it may ask questions). */
   run(file: string, args: string[]): Promise<number>;
+  /** Makes a folder this account's only (Windows: its ACL, as for the worker's token files; elsewhere its mode already does). */
+  restrict(folder: string): Promise<void>;
   /** Node, by its full path (Claude Desktop does not search PATH), and the session tools' script. */
   node: string;
   tools: string;
@@ -59,6 +62,7 @@ export function defaultContext(): CliContext {
     readStdin,
     which: name => findExecutable(name),
     run,
+    restrict: folder => (process.platform === 'win32' ? restrictToUser(folder) : Promise.resolve()),
     node: process.execPath,
     tools: TOOLS_SCRIPT,
   };

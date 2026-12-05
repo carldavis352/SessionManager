@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { childEnv } from '../shared/executables.ts';
 import type { Args } from './args.ts';
 import { UsageError } from './args.ts';
-import { CLIENT_LABELS, CLIENTS, PROJECT_SCOPED, SERVER, configFiles, hasServer } from './clients.ts';
+import { CLIENT_LABELS, CLIENTS, PROJECT_SCOPED, SERVER, claudeProjectKey, configFiles, hasServer } from './clients.ts';
 import type { CliContext } from './context.ts';
 import type { Connection } from './connect.ts';
 import { check, connection, dataEnv, tokenKind } from './connect.ts';
@@ -50,13 +50,20 @@ const hermesHome = (ctx: CliContext) => ctx.env.HERMES_HOME
 export async function configuredApps(ctx: CliContext): Promise<string[]> {
   const lines: string[] = [];
   for (const client of CLIENTS) {
-    const files = client === 'hermes' ? [join(hermesHome(ctx), 'config.yaml')]
-      : [...await configFiles(ctx, client, 'user', false), ...(PROJECT_SCOPED.includes(client) ? await configFiles(ctx, client, 'project', false) : [])];
-    for (const file of files) {
-      const has = client === 'hermes'
-        ? await readFile(file, 'utf8').then(t => new RegExp(`^mcp_servers:[\\s\\S]*?^\\s+${SERVER}:`, 'm').test(t), () => false)
-        : await hasServer(file);
+    if (client === 'hermes') {
+      const file = join(hermesHome(ctx), 'config.yaml');
+      const has = await readFile(file, 'utf8').then(t => new RegExp(`^mcp_servers:[\\s\\S]*?^\\s+${SERVER}:`, 'm').test(t), () => false);
       if (has) lines.push(`${CLIENT_LABELS[client]}: ${file}`);
+      continue;
+    }
+    for (const file of await configFiles(ctx, client, 'user', false)) {
+      if (await hasServer(file)) lines.push(`${CLIENT_LABELS[client]}: ${file}`);
+    }
+    if (!PROJECT_SCOPED.includes(client)) continue;
+    // For this folder only: Claude Code's under its projects in ~/.claude.json, Grok's in the folder.
+    for (const file of await configFiles(ctx, client, 'project', false)) {
+      const has = client === 'claude-code' ? await hasServer(file, claudeProjectKey(ctx)) : await hasServer(file);
+      if (has) lines.push(`${CLIENT_LABELS[client]} (this folder): ${file}`);
     }
   }
   return lines;

@@ -12,7 +12,7 @@ export const USAGE = `Usage: session-manager <command>
 
 ${INSTALL_USAGE}
 
-session-manager mcp doctor [--url <address>] [--token-stdin | --token <token>]
+session-manager mcp doctor [--url <address>] [--token-stdin | --token <token>] [--allow-insecure]
   checks Node, the manager, the token and the tools, and lists the apps on this account that have them
 
 ${OVERSEER_USAGE}
@@ -28,9 +28,9 @@ export async function main(argv: string[], ctx: CliContext): Promise<number> {
       return group ? 0 : 2;
     }
     if (group === 'mcp' && action === 'install') {
-      return await install(parseArgs(rest, ['url', 'token', 'name', 'scope'], ['token-stdin', 'dry-run', 'remove', 'keep-token']), ctx);
+      return await install(parseArgs(rest, ['url', 'token', 'name', 'scope'], ['token-stdin', 'dry-run', 'remove', 'keep-token', 'allow-insecure']), ctx);
     }
-    if (group === 'mcp' && action === 'doctor') return await doctor(parseArgs(rest, ['url', 'token'], ['token-stdin']), ctx);
+    if (group === 'mcp' && action === 'doctor') return await doctor(parseArgs(rest, ['url', 'token'], ['token-stdin', 'allow-insecure']), ctx);
     if (group === 'overseer' && action === 'setup') return await overseerSetup(parseArgs(rest, ['folder'], ['dry-run']), ctx);
     throw new UsageError(`Unknown command: ${argv.slice(0, 2).join(' ')}`);
   } catch (e) {
