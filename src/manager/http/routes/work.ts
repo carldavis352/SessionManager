@@ -1,5 +1,5 @@
-// The owner's work and settings: companies, projects, tasks and their notes, skills, the task
-// instructions, and the model each CLI starts with.
+// The owner's work and settings: companies, projects, tasks and their notes, sessions asked for more
+// on a task, tasks given to the overseer, skills, the task instructions, and the model each CLI starts with.
 import type { Router } from '../router.ts';
 
 const ok = { ok: true };
@@ -22,6 +22,10 @@ export function workRoutes(router: Router): void {
 
   router.post('/api/tasks', async r => r.hub.tasks.addTask(await r.body(), r.caller.by), { status: 201 });
   router.post('/api/tasks/archive', async r => r.hub.tasks.archive((await r.body()).taskIds));
+  // Tasks given to the overseer to run or have reviewed; a task's session asked for its report, or for more on it.
+  router.post('/api/tasks/overseer', async r => r.hub.taskRuns.giveToOverseer(await r.body(256 * 1024), r.caller));
+  router.post('/api/tasks/:id/ask-report', async r => r.hub.taskRuns.askReport(r.params[0]!, await r.body(), r.caller));
+  router.post('/api/tasks/:id/continue', async r => r.hub.taskRuns.continueTask(r.params[0]!, await r.body(64 * 1024), r.caller));
   router.patch('/api/tasks/:id', async r => r.hub.tasks.updateTask(r.params[0]!, await r.body(), r.caller.by));
   router.delete('/api/tasks/:id', r => { r.hub.tasks.deleteTask(r.params[0]!); return ok; }, { scope: 'owner' });
   router.get('/api/tasks/:id/notes', r => r.hub.tasks.notes(r.params[0]!));

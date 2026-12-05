@@ -66,7 +66,7 @@ export class TaskWatch {
           if (to && now !== 'done' && now !== to) this.ctx.store.work.updateTask(task.id, { status: to });
           if (session && task.overseer && task.overseer !== sessionId) {
             this.tellOverseer(task, `Its ${this.label(session)} wrote a ${report.kind === 'review' ? 'review' : 'report'}` +
-              `${report.kind === 'task' ? ` (status ${report.status ?? 'not given'})` : ''}:\n\n${report.text}\n\n` +
+              `${report.kind === 'task' ? ` (status ${report.status ?? 'not given'}; the task is now ${to && now !== 'done' ? to : now})` : ''}:\n\n${report.text}\n\n` +
               (report.kind === 'task' && report.status === 'blocked'
                 ? 'It is waiting for an answer: give it with send_prompt when what the owner told you answers it; otherwise tell the owner what it asks.'
                 : 'Tell the owner what came of it, and stop the session if its work is done.'));
