@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { isFullPath } from './executables.ts';
-import { writeJsonAtomic } from './files.ts';
+import { ensurePrivateDir, writeJsonAtomic } from './files.ts';
 import type { OverseerInfo } from './protocol/index.ts';
 
 type Env = Record<string, string | undefined>;
@@ -24,13 +24,18 @@ export class ConfigError extends Error {
   override name = 'ConfigError';
 }
 
-/** Where JSON.parse stopped, as " (line 3, column 7)", from its message; never any of the text. */
+/**
+ * Where JSON.parse stopped, as " (line 3, column 7)": from the position its message gives (or the
+ * line and column, where it gives those instead). Never any of the text, which may hold a token.
+ */
 function jsonErrorPlace(text: string, message: string): string {
   const at = /\bposition (\d+)/.exec(message);
-  if (!at) return '';
-  const before = text.slice(0, Number(at[1]));
-  const line = before.split('\n').length;
-  return ` (line ${line}, column ${before.length - before.lastIndexOf('\n')})`;
+  if (at) {
+    const before = text.slice(0, Number(at[1]));
+    return ` (line ${before.split('\n').length}, column ${before.length - before.lastIndexOf('\n')})`;
+  }
+  const lc = /\bline (\d+),? column (\d+)/.exec(message);
+  return lc ? ` (line ${lc[1]}, column ${lc[2]})` : '';
 }
 
 /** A config file's settings: {} when there is no file; an error when it is not a JSON object. */
@@ -44,7 +49,8 @@ export async function readConfigFile(path: string): Promise<Record<string, unkno
   }
   let value: unknown;
   try {
-    value = JSON.parse(text.replace(/^﻿/, ''));
+    text = text.replace(/^﻿/, '');
+    value = JSON.parse(text);
   } catch (e) {
     // Only where: the parser's own message can quote the file's text, and a token with it.
     throw new ConfigError(`${path} is not valid JSON${jsonErrorPlace(text, (e as Error).message)}`);
@@ -223,6 +229,7 @@ export async function initManagerConfig(path = managerConfigPath(), env: Env = p
     dbPath: join(dataDir(env), 'manager.db'),
     assistant: {},
   };
+  await ensurePrivateDir(dataDir(env));
   await writeJsonAtomic(path, config);
   return config;
 }

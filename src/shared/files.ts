@@ -1,7 +1,7 @@
 // Small file helpers: JSON read, atomic writes, restart requests. All asynchronous, so they never
 // hold up terminal output.
 import { randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 /** A JSON file's contents, or undefined when it is missing or not JSON. */
@@ -14,6 +14,17 @@ export async function readJson(path: string): Promise<unknown> {
 }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Makes a folder for this account only: created 0700, and on POSIX an existing one is tightened
+ * to 0700 too (a data folder made by hand, or by an older version, may be readable by others).
+ */
+export async function ensurePrivateDir(dir: string, platform = process.platform): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  if (platform === 'win32') return;
+  const st = await stat(dir);
+  if ((st.mode & 0o777) !== 0o700) await chmod(dir, 0o700);
+}
 
 /**
  * Writes a file so that readers see the old contents or the new, never half: into a temporary file

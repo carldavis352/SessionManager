@@ -3,7 +3,7 @@
 // the rest of a poll, get a worker's frame refused, or grow memory without bound.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFile, mkdtemp, open, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, open, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkWorkerMessage } from '../src/shared/protocol/index.ts';
@@ -120,6 +120,15 @@ test('the file read is the file validated: one swapped in while it is checked is
     assert.deepEqual((await tail.poll()).messages.map(m => m.text), ['mine']);
     swap = true;
     await assert.rejects(tail.poll(), /changed while it was being opened/);
+  });
+});
+
+test('a transcript path that is a link is refused, even to a file the check allows', async () => {
+  await withFile(async file => {
+    await writeFile(`${file}.real`, lines(user('u1', 'behind a link')));
+    const linked = await symlink(`${file}.real`, file).then(() => true, () => false); // Windows may not allow links
+    if (!linked) return;
+    await assert.rejects(new JsonlTail(file, parseClaude).poll(), /is a link/);
   });
 });
 

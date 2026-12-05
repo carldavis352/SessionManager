@@ -7,7 +7,7 @@
 // - each poll reads and parses at most maxBytesPerPoll and says `more` when there is more to do;
 // - reads use fs/promises, so other work runs between chunks.
 import { createHash } from 'node:crypto';
-import { open, stat } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { ChatMessage, RanWith, ToolStep } from '../protocol/index.ts';
@@ -99,12 +99,14 @@ export class JsonlTail implements Tail {
     let more = false;
     const fh = await open(this.file, 'r');
     try {
-      // The open file is what is checked and read: validated by path, then made sure to be the file
-      // at that path still (a link or file swapped in after the check is refused).
+      // The open file is what is checked and read: validated by path, then made sure to be the very
+      // file at that path, not a link (a link, or a file swapped in after the check, is refused).
       const st = await fh.stat();
+      const opened = await fh.stat({ bigint: true });
       await this.validate();
-      const atPath = await stat(this.file);
-      if (atPath.dev !== st.dev || atPath.ino !== st.ino) throw new Error('The transcript changed while it was being opened');
+      const atPath = await lstat(this.file, { bigint: true });
+      if (atPath.isSymbolicLink()) throw new Error('The transcript is a link; only a file itself is read');
+      if (atPath.dev !== opened.dev || atPath.ino !== opened.ino) throw new Error('The transcript changed while it was being opened');
       const identity = `${st.dev}:${st.ino}:${st.birthtimeMs}`;
       reset = !!this.identity && (identity !== this.identity || st.size < this.offset || !(await this.sameBefore(fh)));
       if (reset) this.restart();

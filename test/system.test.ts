@@ -1,13 +1,13 @@
 // Config files, atomic writes, restart requests, finding programs, Tailscale and model names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ConfigError, dataDir, expandHome, initManagerConfig, loadManagerConfig, loadWorkerConfig, readConfigFile } from '../src/shared/config.ts';
 import { childEnv, extraDirs, findExecutable, isFullPath, parseCmdShim, resolveLaunch } from '../src/shared/executables.ts';
-import { onRestartRequest, readJson, writeJsonAtomic } from '../src/shared/files.ts';
+import { ensurePrivateDir, onRestartRequest, readJson, writeJsonAtomic } from '../src/shared/files.ts';
 import { modelText } from '../src/shared/modeltext.ts';
 import { findTailnetIp, parseTailscaleStatus } from '../src/shared/tailscale.ts';
 
@@ -70,6 +70,9 @@ test('a config file that is not JSON is reported by place, never with any of its
       assert.ok(!error.message.includes('invented') && !error.message.includes('workerToken'), error.message);
     }
     assert.match((await readConfigFile(path).catch((e: Error) => e) as Error).message, /not valid JSON \(line 3, column 1\)/);
+    // A byte-order mark does not shift the place.
+    await writeFile(path, '﻿{\n  "port": 7410,\n}');
+    assert.match((await readConfigFile(path).catch((e: Error) => e) as Error).message, /not valid JSON \(line 3, column 1\)/);
   });
 });
 
@@ -95,6 +98,15 @@ test('the folders made for a data file are this account\'s only', { skip: proces
   await withDir(async dir => {
     await writeJsonAtomic(join(dir, 'data', 'state.json'), { a: 1 });
     assert.equal((await stat(join(dir, 'data'))).mode & 0o777, 0o700);
+    // An existing data folder that others can read is tightened, as init does it.
+    const existing = join(dir, 'existing');
+    await mkdir(existing, { mode: 0o755 });
+    await chmod(existing, 0o755);
+    await initManagerConfig(join(existing, 'manager.json'), { SM_DATA_DIR: existing });
+    assert.equal((await stat(existing)).mode & 0o777, 0o700);
+    await chmod(existing, 0o750);
+    await ensurePrivateDir(existing);
+    assert.equal((await stat(existing)).mode & 0o777, 0o700);
   });
 });
 
