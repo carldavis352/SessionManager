@@ -15,6 +15,8 @@ export const nav = {
   addressChanged: (_step = false): void => {},
   /** Puts a path in the open session's input line or prompt box; says which, or undefined with no session open. */
   putInPrompt: async (_path: string): Promise<string | undefined> => undefined,
+  /** Goes to an address of this app, as a link to it would. */
+  go: (_href: string): void => {},
   /** A short message under the prompt box (or the list), gone after a few seconds. */
   notice: (_text: string): void => {},
 };

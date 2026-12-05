@@ -24,6 +24,7 @@ import { forgetLive, renderLive, watchLive } from './ui/live.ts';
 import { addToPrompt, renderComposer, resetComposer, showNotice } from './ui/composer.ts';
 import { typedInTerminal } from './ui/attachments.ts';
 import { renderSession, sessionTitle } from './ui/session.ts';
+import { renderSessionExtras, resetSessionExtras } from './ui/runs.ts';
 import { initSidebar, renderList, showNeedsYou } from './ui/sidebar.ts';
 import { moreMenu, renderTopbar } from './ui/topbar.ts';
 import { renderPendingBar } from './ui/pending.ts';
@@ -97,6 +98,7 @@ function openSession(id: string, step = true, tab?: Tab): void {
     chat.reset();
     summaryPane.reset();
     docsPane.reset();
+    resetSessionExtras();
     resetComposer();
     forgetLive();
     subscribe(id);
@@ -208,7 +210,7 @@ onChange(changed => {
   if (changed.all || parts.has('selected') || (s && changed.sessions.has(s.id))) sessionFilesChanged();
   show($('session'), !!s);
   show($('empty'), !s);
-  if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models', 'clock'].some(p => parts.has(p)))) {
+  if (s && (changed.all || changed.sessions.has(s.id) || ['devices', 'groups', 'pinned', 'queued', 'selected', 'models', 'clock', 'origins', 'artifacts', 'overseer'].some(p => parts.has(p)))) {
     noteSeen();
     renderSession();
     renderComposer();
@@ -217,6 +219,7 @@ onChange(changed => {
     if (s.external && app.tab === 'terminal') showTab('chat');
     if (app.tab === 'docs' && !hasDocs(s)) showTab(tabFor(s.id));
     renderDocs();
+    renderSessionExtras(s);
   }
   address();
   watchClock();
@@ -295,6 +298,7 @@ Object.assign(nav, {
   openRepos: (params: URLSearchParams) => showView('repos', true, params),
   openExplorer: (deviceId: string, at?: string) => showView('explorer', true, new URLSearchParams({ device: deviceId, ...(at ? { path: at } : {}) })),
   addressChanged: (step = false) => address(step),
+  go: (href: string) => { history.pushState(null, '', href); goTo(); },
   notice: (text: string) => showNotice(text),
   putInPrompt: async (file: string) => {
     const s = current();

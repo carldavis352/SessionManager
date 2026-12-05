@@ -82,3 +82,19 @@ html, body { overscroll-behavior-y: none; }
   .docs-view { flex-direction: column; padding: .6rem; }
   .docs-side { flex: none; width: 100%; }
 }
+
+/* Under the header: where it was started from, what it runs, and the artifacts it mentioned. */
+.s-runs { display: flex; flex-direction: column; gap: 4px; margin: -2px 0 6px; font-size: 13px; }
+.s-from { margin: 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--muted); }
+.s-from .guessed { color: var(--muted); }
+.runs summary { cursor: pointer; color: var(--muted); }
+.runs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.runs-label { color: var(--muted); font-size: 12px; min-width: 4.5em; }
+.run-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 22em; padding: 1px 7px 1px 2px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); text-decoration: none; font-size: 12px; }
+.run-chip:hover { background: var(--surface-2); }
+.run-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-chip .pill { font-size: 11px; padding: 0 6px; }
+.run-chip.task { padding-left: 7px; }
+.run-chip .task-id, .run-chip .task-status { color: var(--muted); }
+.run-chip.task.done .name { text-decoration: line-through; color: var(--muted); }
+.s-artifacts { margin: -2px 0 6px; }

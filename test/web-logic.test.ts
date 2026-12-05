@@ -11,6 +11,7 @@ import type { ListNode } from '../web/src/lib/keyed.ts';
 import { arrange } from '../web/src/lib/keyed.ts';
 import { foldSummary, messageParts, placeSteps } from '../web/src/logic/chatparts.ts';
 import { tmuxNotOpen } from '../web/src/logic/sessions.ts';
+import { isOverseerSession, runBy, runsText } from '../web/src/logic/runs.ts';
 import { nextStatusChange, statusOf } from '../web/src/logic/sessions.ts';
 
 const session = (id: string, more: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -162,4 +163,17 @@ test('a device\'s tmux sessions are listed under it until they are open in the a
     { deviceId: 'pi-kitchen', provider: 'claude' as const, providerSessionId: 'build' },
   ];
   assert.deepEqual(tmuxNotOpen(list, sessions, 'pi-kitchen').map(t => t.name), ['build']);
+});
+
+test('what a session runs: the sessions it started or runs tasks through, and its tasks, open ones first', () => {
+  const s = (id: string) => ({ id, deviceId: 'd', provider: 'claude', cwd: '/w', status: 'running', createdAt: '', startedBy: 'x' }) as SessionInfo;
+  const t = (id: number, over: Record<string, unknown>) => ({ id, sessionIds: [] as string[], status: 'todo', updatedAt: '2026-12-01T00:00:00Z', ...over }) as never;
+  const runs = runBy('ov', { a: { from: 'ov' }, b: { from: 'other' } }, [s('ov'), s('a'), s('b'), s('c')],
+    [t(1, { status: 'done', overseer: 'ov', updatedAt: '2026-12-03T00:00:00Z' }), t(2, { sessionIds: ['c'], overseer: 'ov' }), t(3, { sessionIds: ['b'] })]);
+  assert.deepEqual(runs.sessions.map(x => x.id), ['a', 'c']);
+  assert.deepEqual(runs.tasks.map(x => (x as { id: number }).id), [2, 1]);
+  assert.equal(runsText(2, 1), '2 tasks and 1 session');
+  assert.equal(runsText(0, 3), '3 sessions');
+  assert.equal(isOverseerSession({ deviceId: 'd', cwd: '/w' }, { deviceId: 'd', folder: '/w' } as never), true);
+  assert.equal(isOverseerSession({ deviceId: 'd', cwd: '/w' }, undefined), false);
 });
