@@ -1,11 +1,14 @@
 // A manager with a made-up device, for working on the web app and for its end-to-end test: a real
 // manager (port 7410 unless given, never 7400) serving web/dist, and a real worker's session code
 // in the same process with a pretend CLI in place of a real one. The pretend CLI echoes what is
-// typed, asks for an approval when a prompt says "ask", and writes a conversation (with a step)
-// as Claude Code would, so Chat has something to show. Nothing outside a temporary folder is touched.
+// typed, asks for an approval when a prompt says "ask", writes a document for the Docs tab when one
+// says "doc", and writes a conversation (with a step) as Claude Code would, so Chat has something to
+// show. With git installed, example-project is a repository with a change, for Repos and Files; the
+// device has two made-up tmux terminals. Nothing outside a temporary folder is touched.
 //
 //   npm run build:web && node scripts/demo.ts [--port 7410]
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +22,7 @@ import { createHandler } from '../src/worker/handlers.ts';
 import { SessionManager } from '../src/worker/sessions/manager.ts';
 import type { PtyOptions, PtyProcess, SpawnPty } from '../src/worker/sessions/pty.ts';
 import { SessionToolsFiles } from '../src/worker/sessiontools.ts';
+import { Repos } from '../src/worker/git/index.ts';
 
 const portArg = process.argv.indexOf('--port');
 const port = Number(portArg > 0 ? process.argv[portArg + 1] : process.env.SM_PORT ?? 7410);
@@ -42,9 +46,11 @@ class DemoCli implements PtyProcess {
   private turn = 0;
   private sessionId: string;
   private cwd: string;
+  private docs: string | undefined;
 
   constructor(args: string[], options: PtyOptions) {
     this.cwd = options.cwd;
+    this.docs = options.env.SM_DOCS;
     this.sessionId = args[args.indexOf('--session-id') + 1] ?? args[args.indexOf('--resume') + 1] ?? 'demo';
     setTimeout(() => this.out('\x1b[1mDemo CLI\x1b[0m: a pretend AI for trying the dashboard.\r\nType a prompt; one with "ask" in it asks for an approval.\r\n\r\n> '), 50);
   }
@@ -88,6 +94,10 @@ class DemoCli implements PtyProcess {
           this.asking = true;
           this.out(`\r\nIt wants to run: rm -rf build\r\nDo you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell it what to do differently (esc)\r\n`);
         } else if (prompt) {
+          if (/\bdoc\b/i.test(prompt) && this.docs) {
+            mkdirSync(this.docs, { recursive: true });
+            writeFileSync(join(this.docs, `notes-${this.turn + 1}.md`), `# Notes\n\nWritten for: ${prompt}\n\n- One finding\n- Another\n`);
+          }
           this.answer(prompt);
         } else {
           this.out('\r\n> ');
@@ -109,6 +119,22 @@ class DemoCli implements PtyProcess {
 
 const spawn: SpawnPty = (_file, args, options) => new DemoCli(typeof args === 'string' ? [args] : args, options);
 
+// A repository with a commit and a change, where git is installed.
+let repos: Repos | undefined;
+try {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: join(root, 'example-project'), stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  writeFileSync(join(root, 'example-project', 'README.md'), '# Example project\n');
+  git('add', '.');
+  git('-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', 'commit', '-q', '-m', 'Start');
+  writeFileSync(join(root, 'example-project', 'README.md'), '# Example project\n\nA change not committed yet.\n');
+  repos = new Repos([root], () => 'git');
+} catch {
+  // No git here: no repositories to show.
+}
+/** Made-up tmux sessions on the device, for the list of terminals. */
+let tmux = [{ name: 'build', windows: 2, attached: false }, { name: 'logs', windows: 1, attached: true }];
+
 const store = new Store(join(base, 'manager.db'));
 const hub = new Hub(store);
 // A pretend AI behind summaries and questions: it answers from the size of what it was sent, and calls no model.
@@ -120,30 +146,40 @@ const { server, close } = createManagerServer(hub, { workerToken, dashboardToken
 await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
 const actualPort = (server.address() as AddressInfo).port;
 
-const clis = [{ provider: 'claude' as const, path: join(base, 'bin', 'claude') }];
+const clis = [{ provider: 'claude' as const, path: join(base, 'bin', 'claude') }, { provider: 'tmux' as const, path: join(base, 'bin', 'tmux') }];
 let connection: ManagerConnection | undefined;
 const send = (m: WorkerMessage) => { connection?.send(m); };
 // Enrolled already, as if the owner had approved it under Access: it connects with its own token.
 const saved: { sessions: SessionInfo[]; token?: string } = { sessions: [], token: hub.ctx.deviceTokens.issue('demo-workstation') };
 const sessions = new SessionManager({
-  deviceId: 'demo-workstation', roots: [root], clis, home, spawn, emit: send,
+  deviceId: 'demo-workstation', roots: [root], clis, home, spawn, emit: send, docsRoot: join(base, 'docs'), docsPollMs: 1_000,
   store: { load: async () => saved.sessions, save: s => { saved.sessions = s; } },
   transcriptPollMs: 200, transcriptFindMs: 200, transcriptFindMaxMs: 2_000, outputFlushMs: 16, readyQuietMs: 200, readyMaxMs: 1_000, activityMs: 1_000,
 });
 const device: DeviceInfo = {
   id: 'demo-workstation', name: 'workstation', hostname: 'workstation', platform: 'linux', arch: 'x64', clis, roots: [root],
-  browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true,
+  browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true, docs: true,
+  ...(repos ? { repos: true, commits: true, sync: true, findFiles: true, createFiles: true, discardChanges: true, switchBranches: true, discardLeft: true, compareBranches: true, commitEmail: true } : {}),
 };
 const url = `ws://127.0.0.1:${actualPort}/worker`;
 const handle = createHandler({
-  home, roots: [root], uploadFolder: join(home, 'Downloads'), sessionTools: false, sessions,
+  home, roots: [root], uploadFolder: join(home, 'Downloads'), sessionTools: false, sessions, repos,
   tools: new SessionToolsFiles(join(base, 'data'), url), clis: () => clis, send, log: () => {}, checkNow: async () => {},
   enrolled: t => { saved.token = t; },
 });
 connection = new ManagerConnection({
   url, token: () => saved.token ?? workerToken, log: () => {}, minBackoffMs: 200, maxBackoffMs: 2_000,
   hello: async () => ({ type: 'hello', device, sessions: sessions.list(), heads: sessions.heads() }),
-  onMessage: handle, snapshot: id => sessions.snapshot(id),
+  onMessage: m => {
+    // The made-up tmux sessions: listed, and ended.
+    if (m.type === 'terminals') return send({ type: 'reply', requestId: m.requestId, ok: true, terminals: tmux });
+    if (m.type === 'endTerminal') {
+      tmux = tmux.filter(t => t.name !== m.name);
+      return send({ type: 'reply', requestId: m.requestId, ok: true });
+    }
+    return handle(m);
+  },
+  snapshot: id => sessions.snapshot(id),
 });
 connection.start();
 
