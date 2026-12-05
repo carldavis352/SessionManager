@@ -24,6 +24,21 @@ Requires Node.js 24 or later and git.
    `fix: …`, `docs: …`. The commit type decides the next version number.
 4. Open a pull request. CI runs the type check, tests, a secrets scan and a dependency audit.
 
+## Documentation
+
+The user guide, install guides and the PDF live in `docs/` and the README. Pictures are made, not
+drawn by hand, from the demo manager's invented world (`scripts/demo.ts --world`):
+
+```sh
+npm run docs:screenshots   # retakes docs/images/*.png (dark mode, desktop and phone); needs a browser
+npm run docs:check         # every relative link, image and #anchor must lead somewhere
+npm run docs:pdf           # docs/dist/session-manager-guide.pdf, which a release attaches
+```
+
+If Playwright's own browser is not installed, set `SM_E2E_CHANNEL=msedge` (or `chrome`). Add what a
+screen needs to `scripts/demo-world/`, with invented names only: the screenshot script refuses to take
+a picture of a page that shows anything on your private list or your own account's name.
+
 ## Keep it free of personal details
 
 This repository is public. Use invented names in tests, examples and screenshots

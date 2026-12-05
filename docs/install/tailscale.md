@@ -1,5 +1,7 @@
 # Tailscale
 
+This is the first step of the [installation](README.md): do it before you install anything else.
+
 Session Manager is meant to be reached only on your private network. [Tailscale](https://tailscale.com)
 makes one out of your computers (a "tailnet") with no ports opened to the internet, and encrypts
 everything between them. The manager and every worker should be on the same tailnet.

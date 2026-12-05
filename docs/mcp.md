@@ -6,11 +6,15 @@ the manager's machine, Claude Desktop or Claude Code on your laptop, Codex, Grok
 (`src/mcp/main.ts`) that the AI app starts over stdio; it calls the manager's API with a token, so
 everything it does shows in the dashboard, named after the app.
 
+To set one up, run `session-manager mcp install <app>` on the computer where the app runs
+([Installing](#installing), a five-minute job). Editing the app's settings by hand is the fallback,
+and is described under each app.
+
 - [What the tools can and cannot do](#what-the-tools-can-and-cannot-do)
 - [Tokens](#tokens)
-- [Installing](#installing): [Claude Code](#claude-code) · [Claude Desktop](#claude-desktop) ·
-  [Codex](#codex) · [Grok](#grok) · [Hermes and Telegram](#hermes-agent-and-its-telegram-gateway) ·
-  [any other MCP client](#any-other-mcp-client)
+- [Installing](#installing): [quick start](#quick-start) · [Claude Code](#claude-code) ·
+  [Claude Desktop](#claude-desktop) · [Codex](#codex) · [Grok](#grok) ·
+  [Hermes and Telegram](#hermes-agent-and-its-telegram-gateway) · [any other MCP client](#any-other-mcp-client)
 - [Checking it works](#checking-it-works)
 - [The overseer](#the-overseer)
 - [Session tools for one session](#session-tools-for-one-session)
@@ -86,15 +90,48 @@ machine's manager, never to an address given in `SM_URL` elsewhere. No token is 
 
 ## Installing
 
-Every app runs the tools from a copy of Session Manager on the same computer, with Node.js 24 or
-later. `session-manager mcp install <app>` writes the app's settings for you:
+### Quick start
+
+Do this on the computer where the AI app runs (your laptop for Claude Desktop, the computer with
+Hermes for Telegram). It needs Node.js 24 or later and a copy of Session Manager; a computer that
+already has a [worker](install/README.md) has both, and the `session-manager` command.
+
+1. **Get a token.** In the dashboard open **Access**, type a name for the app under **AI apps**
+   (for example `Claude Desktop on laptop`) and click **Make token**. Copy it now: it is shown once.
+   (Or skip this step and give the installer the dashboard token instead; it then makes the app's
+   token for you. Prefer a token of its own: you can take it back without touching anything else.)
+
+   ![Access, AI apps: a token for one app, shown once](images/access-ai-apps.png)
+
+2. **Run the installer for your app**, with the manager's address as the dashboard is opened. The
+   token goes in on standard input, so it is never on a command line or in your shell history:
+
+   ```sh
+   read -rs TOKEN          # paste the token (it is not shown), press Enter
+   echo "$TOKEN" | session-manager mcp install claude-desktop --url https://manager.example.ts.net:7443 --token-stdin
+   unset TOKEN
+   ```
+
+   Replace `claude-desktop` with `claude-code`, `codex`, `grok` or `hermes`. (From a Session Manager
+   folder where the `session-manager` command is not installed, write `node src/cli/main.ts mcp
+   install ...` instead. On Windows, put the token in a file only you can read and use `...
+   --token-stdin < token.txt`, or run `deploy\install-session-tools.ps1 -Url https://manager.example.ts.net:7443`,
+   which asks for the token without showing it and does Claude Code and Claude Desktop.)
+3. **Restart the app** (the sections below say how).
+4. **Check it**: `session-manager mcp doctor --url https://manager.example.ts.net:7443 --token-stdin`,
+   then ask the app "list my computers".
+
+If you would rather edit the app's settings yourself, each app below has a **Manual configuration**
+section. Use the installer first: it also keeps the token out of the settings file, backs the file up,
+and keeps everything else in it.
+
+### What `session-manager mcp install` does
 
 ```sh
-# from the Session Manager folder; the token is read from stdin so it stays out of shell history
-node src/cli/main.ts mcp install claude-desktop --url https://manager.example.ts.net --token-stdin < token.txt
+session-manager mcp install <claude-code|claude-desktop|codex|grok|hermes> --url <manager> --token-stdin
 ```
 
-(or `session-manager mcp install …` where the package is installed). It:
+It:
 
 1. checks the app's settings can be edited (nothing is made or changed if not), and that the
    manager answers at `--url` (default: this computer's `worker.json`, or `manager.json` on the
@@ -111,14 +148,12 @@ node src/cli/main.ts mcp install claude-desktop --url https://manager.example.ts
 
 `--dry-run` shows what it would write without changing anything or making a token. `--remove`
 takes the tools out again, deletes the token file and, given the dashboard token (or on the
-manager's machine), takes the app's token back; otherwise take it back under Access. On Windows,
-`deploy\install-session-tools.ps1 -Url https://manager.example.ts.net` asks for the token without
-showing it and runs the command for Claude Code and Claude Desktop (`-Apps` for others).
+manager's machine), takes the app's token back; otherwise take it back under Access.
 
 ### Claude Code
 
 ```sh
-node src/cli/main.ts mcp install claude-code --url https://manager.example.ts.net --token-stdin
+session-manager mcp install claude-code --url https://manager.example.ts.net:7443 --token-stdin
 ```
 
 Writes `mcpServers.sessions` in `~/.claude.json` (every folder; `CLAUDE_CONFIG_DIR` is respected).
@@ -128,10 +163,26 @@ committed and would carry this computer's paths and manager address.
 New sessions have the tools; in a running one use `/mcp` or restart it. To use them without a
 question each time, allow `mcp__sessions` in the permissions.
 
+**Manual configuration.** Add this under `mcpServers` in `~/.claude.json` (or run `claude mcp add`
+with the same command, arguments and environment). The file named by `SM_TOKEN_FILE` holds the token
+on its first line.
+
+```json
+"sessions": {
+  "command": "/usr/local/bin/node",
+  "args": ["/home/alex/session-manager/src/mcp/main.ts"],
+  "env": {
+    "SM_URL": "https://manager.example.ts.net:7443",
+    "SM_TOKEN_FILE": "/home/alex/.session-manager/tokens/claude-code.token",
+    "SM_CLIENT": "Claude Code on laptop"
+  }
+}
+```
+
 ### Claude Desktop
 
 ```sh
-node src/cli/main.ts mcp install claude-desktop --url https://manager.example.ts.net --token-stdin
+session-manager mcp install claude-desktop --url https://manager.example.ts.net:7443 --token-stdin
 ```
 
 Writes `mcpServers.sessions` in every `claude_desktop_config.json` it finds:
@@ -145,25 +196,42 @@ Writes `mcpServers.sessions` in every `claude_desktop_config.json` it finds:
 With none there it makes the usual one. Quit Claude Desktop completely (on Windows from its tray
 icon) and open it again.
 
+**Manual configuration.** In Claude Desktop, **Settings → Developer → Edit Config**, then add the same
+`"sessions"` entry as for Claude Code under `"mcpServers"` in `claude_desktop_config.json`, with
+`node` and the script as full paths (Claude Desktop does not search PATH), and quit and reopen it.
+
 ### Codex
 
 ```sh
-node src/cli/main.ts mcp install codex --url https://manager.example.ts.net --token-stdin
+session-manager mcp install codex --url https://manager.example.ts.net:7443 --token-stdin
 ```
 
 Writes `[mcp_servers.sessions]` in `~/.codex/config.toml` (`CODEX_HOME` is respected), with
 `tool_timeout_sec = 660` so `send_prompt` can wait for a reply. Codex keeps MCP servers per
 account: every Codex session of this account gets them.
 
+**Manual configuration.** Add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.sessions]
+command = "/usr/local/bin/node"
+args = ["/home/alex/session-manager/src/mcp/main.ts"]
+tool_timeout_sec = 660
+env = { SM_URL = "https://manager.example.ts.net:7443", SM_TOKEN_FILE = "/home/alex/.session-manager/tokens/codex.token", SM_CLIENT = "Codex on laptop" }
+```
+
 ### Grok
 
 ```sh
-node src/cli/main.ts mcp install grok --url https://manager.example.ts.net --token-stdin
+session-manager mcp install grok --url https://manager.example.ts.net:7443 --token-stdin
 ```
 
 Writes `[mcp_servers.sessions]` in `~/.grok/config.toml`, or with `--scope project` in the
 project's `.grok/config.toml`. That file names this computer's paths and manager, so it is added
 to the repository's `.git/info/exclude`: do not commit it.
+
+**Manual configuration.** The same table as for Codex, in `~/.grok/config.toml` (with `SM_TOKEN_FILE`
+pointing at `.../tokens/grok.token` and `SM_CLIENT` naming Grok).
 
 For Codex and Grok only the `[mcp_servers.sessions]` table (and its sub-tables) is replaced; the
 rest of the file stays as it is, byte for byte. A `sessions` server written another way (inline
@@ -172,15 +240,32 @@ or as dotted keys) is not guessed at: the command says where it is, for you to t
 ### Hermes Agent and its Telegram gateway
 
 ```sh
-node src/cli/main.ts mcp install hermes --url https://manager.example.ts.net --token-stdin --name "Hermes on Telegram"
+session-manager mcp install hermes --url https://manager.example.ts.net:7443 --token-stdin --name "Hermes on Telegram"
 ```
 
 Runs `hermes mcp add sessions --command <node> --env SM_URL=… SM_CLIENT=… SM_TOKEN_FILE=… --args
 <main.ts>`, which may ask you to confirm. The token is kept in a private file so it is never on a
-command line. Without `hermes` on PATH it prints the command, and the `config.yaml` entry to add
-by hand under `mcp_servers:` (add `timeout: 660` there for `send_prompt`). Restart Hermes and its
-gateway; the gateway's chats (Telegram) then have the tools too. Messages reaching the gateway
-can ask it to start and prompt sessions on your computers, so allow only your own Telegram account.
+command line. Restart Hermes and its gateway; the gateway's chats (Telegram) then have the tools
+too. Messages reaching the gateway can ask it to start and prompt sessions on your computers, so
+allow only your own Telegram account. The full walk-through, with example conversations and
+safety advice, is in [Hermes and Telegram](hermes-telegram.md).
+
+**Manual configuration.** Without `hermes` on PATH the command prints what to run. By hand, add this
+to Hermes's `config.yaml`:
+
+```yaml
+mcp_servers:
+  sessions:
+    command: /usr/local/bin/node
+    args: ["/home/alex/session-manager/src/mcp/main.ts"]
+    env:
+      SM_URL: https://manager.example.ts.net:7443
+      SM_TOKEN_FILE: /home/alex/.session-manager/tokens/hermes.token
+      SM_CLIENT: Hermes on Telegram
+    timeout: 660
+```
+
+(`timeout: 660` lets `send_prompt` wait for a reply.)
 
 ### Any other MCP client
 
@@ -204,7 +289,7 @@ Allow calls to take 660 s where the client limits them (`send_prompt` waits up t
 ## Checking it works
 
 ```sh
-node src/cli/main.ts mcp doctor --url https://manager.example.ts.net --token-stdin
+session-manager mcp doctor --url https://manager.example.ts.net:7443 --token-stdin
 ```
 
 checks Node, the tools' script, that the manager answers and takes the token (and whether it is
@@ -216,13 +301,21 @@ manager does not answer to (add it to `publicNames` in `manager.json`).
 ## The overseer
 
 The overseer is an AI session in a folder on the manager's machine, set up with the tools and with
-instructions to run work across computers (`deploy/overseer/AGENTS.md`). On the manager's machine,
-as the account that runs the manager and a worker:
+instructions to run work across computers (`deploy/overseer/AGENTS.md`).
 
-```sh
-node src/cli/main.ts overseer setup            # default: session-overseer in the worker's first approved folder
-node src/cli/main.ts overseer setup --folder ~/projects/session-overseer
-```
+1. On the manager's machine, as the account that runs the manager and a worker, run:
+
+   ```sh
+   session-manager overseer setup            # default: session-overseer in the worker's first approved folder
+   session-manager overseer setup --folder ~/projects/session-overseer
+   ```
+
+2. Restart the manager.
+3. In the dashboard click **Overseer**, choose Claude, Codex or Grok, and **Start**. From then on
+   the button opens it. You can also hand it a task: see
+   [Give to overseer](user-guide.md#give-a-task-to-the-overseer).
+
+![The Overseer dialog: where it runs and what it starts with](images/overseer.png)
 
 It copies `AGENTS.md`, `CLAUDE.md` (which imports it) and `.claude/settings.json` (allowing
 `mcp__sessions`) into the folder unless they are there, gives Claude (`.mcp.json`), Grok
@@ -234,6 +327,12 @@ session. An older Codex that ignores a project's `.codex/config.toml` can be giv
 `mcp install codex --name "ChatGPT overseer"` instead.
 
 ## Session tools for one session
+
+To give one session the tools: open it, click **Session tools** in its header, and choose whether to
+restart it now (the CLI starts again on the same conversation) or give them from its next start.
+To take them back, click it again. Access lists every session that has them.
+
+![Access: the sessions given the session tools](images/access-session-tools.png)
 
 On a session's page you can give that one session the tools (Claude Code and Codex sessions the
 app runs). The manager makes it a token of its own and sends it to its worker, which keeps it in a
