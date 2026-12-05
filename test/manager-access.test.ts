@@ -173,3 +173,25 @@ test('tokens and the password outlast a restart of the manager', async () => {
     assert.equal((await again.signIn('banana split')).status, 303);
   } finally { await again.close(); }
 });
+
+test('the sign-in form has an address of its own, and a browser signed in already goes on from it', async () => {
+  const s = await start();
+  try {
+    const form = await fetch(`${s.base}/login?next=${encodeURIComponent('/repos?device=laptop')}`);
+    assert.equal(form.status, 200);
+    assert.equal(form.headers.get('cache-control'), 'no-store');
+    const html = await form.text();
+    assert.match(html, /<form method="post" action="\/login"/);
+    assert.match(html, /name="next" value="\/repos\?device=laptop"/, 'it returns to where the page was');
+    // Somewhere outside the app is never where it returns to.
+    assert.doesNotMatch(await (await fetch(`${s.base}/login?next=${encodeURIComponent('//evil.example/x')}`)).text(), /name="next"/);
+
+    const cookie = cookieOf(await s.signIn(DASHBOARD_TOKEN));
+    const again = await fetch(`${s.base}/login?next=%2Fcompanies`, { headers: { cookie }, redirect: 'manual' });
+    assert.equal(again.status, 303);
+    assert.equal(again.headers.get('location'), '/companies');
+    // Signing out lands on it.
+    const out = await fetch(`${s.base}/logout`, { method: 'POST', headers: { cookie, origin: s.base }, redirect: 'manual' });
+    assert.equal(out.headers.get('location'), '/login');
+  } finally { await s.close(); }
+});
