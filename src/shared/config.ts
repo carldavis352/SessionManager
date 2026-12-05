@@ -8,6 +8,8 @@ import { delimiter, join } from 'node:path';
 import { isFullPath } from './executables.ts';
 import { ensurePrivateDir, writeJsonAtomic } from './files.ts';
 import type { OverseerInfo } from './protocol/index.ts';
+import type { RemoteConfig } from './remoteconfig.ts';
+import { remoteSettings } from './remoteconfig.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -195,6 +197,8 @@ export interface ManagerConfig {
    * waiting computer). Only for a proxy that sets it itself; `tailscale serve --tcp` does not.
    */
   trustProxy: boolean;
+  /** Remote access for cloud AI apps (experimental, off by default): see remoteconfig.ts. Its problems keep it off, not the manager. */
+  remote?: RemoteConfig;
 }
 
 /** The shortest token accepted: a guessable one would let anyone on the tailnet in. */
@@ -227,6 +231,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
     ...(artifactsFolder ? { artifactsFolder } : {}),
     ...(publicNames.length ? { publicNames } : {}),
     trustProxy: s.bool('trustProxy', 'SM_TRUST_PROXY', false),
+    remote: remoteSettings(file.remote),
   };
   s.done(path, 'Run `session-manager manager init` to make a manager.json with fresh tokens.');
   return config;
