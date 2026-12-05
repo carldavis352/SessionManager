@@ -7,11 +7,11 @@
 // the policy does not cover. Its `sheet` is that constructed sheet, so rules inserted one by one
 // land there too. Removing the element takes its sheet away again. Only the editor's own <style>
 // elements are taken (logic/editorscope.ts); every other one goes the browser's way, checked by the
-// policy as before. Style attributes: cspattrs.ts.
+// policy as before. Style attributes and markup (cspattrs.ts) are rewritten only once the editor
+// or the terminal's DOM drawing needs it, not from the page's first load.
 
 import { EDITOR_SELECTOR, takesStyleElement } from '../../logic/editorscope.ts';
 import type { StyleTarget } from '../../logic/editorscope.ts';
-import { installAttrShim } from './cspattrs.ts';
 
 interface Mirror { sheet: CSSStyleSheet; root: Document | ShadowRoot; fromText: boolean }
 
@@ -20,10 +20,14 @@ let installed = false;
 
 const supported = () => typeof CSSStyleSheet !== 'undefined' && 'replaceSync' in CSSStyleSheet.prototype && 'adoptedStyleSheets' in Document.prototype;
 
-/** The document or shadow root an element added to `parent` would belong to. */
+/**
+ * The document or shadow root an element added to `parent` would belong to. One the editor or the
+ * terminal is still building (not in the page yet) goes into this document when it is put there.
+ */
 function rootOf(parent: Node): Document | ShadowRoot | undefined {
   const root = parent.getRootNode();
-  return root instanceof Document || root instanceof ShadowRoot ? root : undefined;
+  if (root instanceof Document || root instanceof ShadowRoot) return root;
+  return parent instanceof Element && parent.closest(EDITOR_SELECTOR) ? document : undefined;
 }
 
 function adopt(root: Document | ShadowRoot, sheet: CSSStyleSheet): void {
@@ -80,7 +84,6 @@ function hold(style: HTMLStyleElement, parent: Node, holder: HTMLElement, observ
 export function installStyleShim(): void {
   if (installed || !supported()) return;
   installed = true;
-  installAttrShim();
   // Not in the document: nothing in it is applied, or checked against the policy.
   const holder = document.createElement('div');
   const observer = new MutationObserver(records => {

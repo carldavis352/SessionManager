@@ -17,6 +17,9 @@ import { groupHooks, openGroupEditor } from '../dialogs/groups.ts';
 import { openNewSession } from '../dialogs/newsession.ts';
 import type { RowContext } from './sessionrow.ts';
 import { SessionRow } from './sessionrow.ts';
+import { initTmuxList, tmuxRows, waitingTmux, watchTmux } from './tmuxlist.ts';
+import { endDrag, initArrange, picking, renderSelectBar, startDrag, tickAll, zone } from './arrange.ts';
+import { sectionIds, tickState } from '../logic/dragdrop.ts';
 
 const folded = storedSet('folded');
 const stored = load('list-by');
@@ -35,9 +38,14 @@ interface SectionView {
   count: HTMLSpanElement;
   sub: HTMLSpanElement;
   tool: HTMLButtonElement;
+  /** While selecting: ticks all listed under it. */
+  tick: HTMLInputElement;
   body: HTMLElement;
   inner: HTMLElement;
   rows: HTMLUListElement;
+  /** A device's tmux sessions not open in the app. */
+  tmux: HTMLUListElement;
+  tmuxKey: string;
   empty: HTMLLIElement;
   section: Section;
 }
@@ -57,13 +65,29 @@ function makeSection(section: Section): SectionView {
   const count = h('span', { className: 'device-count', hidden: true });
   const sub = h('span', { className: 'device-sub' });
   const tool = h('button', { type: 'button', className: 'add-terminal', hidden: true });
-  const head = h('div', { className: 'device-head', tabIndex: 0, attrs: { role: 'button' } }, fold, dot, name, count, sub, tool);
+  const tick = h('input', { type: 'checkbox', className: 'pick-box', hidden: true });
+  const head = h('div', { className: 'device-head', tabIndex: 0, attrs: { role: 'button' } }, tick, fold, dot, name, count, sub, tool);
   const view: SectionView = {
-    el: h('section'), head, fold, dot, name, count, sub, tool, body: h('div', { className: 'group-body' }),
-    inner: h('div', { className: 'group-inner' }), rows: h('ul', { className: 'sessions' }),
+    el: h('section'), head, fold, dot, name, count, sub, tool, tick, body: h('div', { className: 'group-body' }),
+    inner: h('div', { className: 'group-inner' }), rows: h('ul', { className: 'sessions' }), tmux: h('ul', { className: 'sessions tmux-list' }), tmuxKey: '',
     empty: h('li', { className: 'no-sessions' }), section,
   };
   head.addEventListener('click', () => toggleFold(view.section.key));
+  // Its tick is not a click on the head, which would fold it.
+  tick.addEventListener('click', event => event.stopPropagation());
+  tick.addEventListener('keydown', event => event.stopPropagation());
+  tick.addEventListener('change', () => tickAll(sectionIds(view.section), tick.checked));
+  // A group is dragged by its head, onto another group or the top.
+  head.addEventListener('dragstart', event => {
+    const g = view.section.group;
+    if (!g || !head.draggable) return event.preventDefault();
+    startDrag(event, { kind: 'group', id: g.id, parentId: g.parentId ?? null });
+  });
+  head.addEventListener('dragend', endDrag);
+  zone(view.el, () => {
+    const s = view.section;
+    return s.kind === 'pinned' ? { kind: 'pinned' } : s.group ? { kind: 'group', id: s.group.id } : s.kind === 'device' && s.device ? { kind: 'device', id: s.device.id } : null;
+  });
   head.addEventListener('keydown', event => {
     if (event.target === head && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); toggleFold(view.section.key); }
   });
@@ -75,13 +99,22 @@ function makeSection(section: Section): SectionView {
     if (s.device && terminal) openNewSession(s.device.id, terminal.provider);
   });
   tool.addEventListener('keydown', event => event.stopPropagation());
-  view.body.append(view.inner, view.rows);
+  view.body.append(view.inner, view.rows, view.tmux);
   view.el.append(head, view.body);
   return view;
 }
 
 function updateSection(view: SectionView, s: Section, ctx: RowContext): void {
   view.section = s;
+  const ids = ctx.picked ? sectionIds(s) : [];
+  const state = ctx.picked ? tickState(ids, ctx.picked) : 'none';
+  view.tick.hidden = !ctx.picked || s.kind === 'heading';
+  view.tick.checked = state === 'all';
+  view.tick.indeterminate = state === 'some';
+  view.tick.disabled = !ids.length;
+  view.tick.title = ids.length ? `Tick all ${countText(ids.length)} in ${s.title || 'this list'}` : `None to tick in ${s.title || 'this list'}`;
+  view.tick.setAttribute('aria-label', view.tick.title);
+  view.head.draggable = !!s.group && !ctx.picked && listBy === 'groups';
   const kindClass = s.kind === 'device' ? '' : ` ${s.kind === 'asking' ? 'asking-list' : s.kind}`;
   view.el.className = `device${kindClass}${s.kind === 'pinned' && !s.rows.length ? ' empty' : ''}`;
   const headed = s.kind !== 'recent' && s.kind !== 'heading';
@@ -111,12 +144,18 @@ function updateSection(view: SectionView, s: Section, ctx: RowContext): void {
     if (s.empty) view.rows.append(h('p', { className: 'list-note', textContent: s.empty }));
     return;
   }
+  const tmux = s.kind === 'device' && device ? waitingTmux(device, app.state.sessions) : [];
+  const tmuxKey = JSON.stringify([device?.name, tmux]);
+  if (tmuxKey !== view.tmuxKey) {
+    view.tmuxKey = tmuxKey;
+    view.tmux.replaceChildren(...(device ? tmuxRows(device, tmux) : []));
+  }
   const items: Node[] = [];
   for (const r of s.rows) {
     const row = rowsMade.get(r.key);
     if (row) items.push(row.li);
   }
-  if (!items.length && s.empty && !(s.inner?.length)) {
+  if (!items.length && s.empty && !(s.inner?.length) && !tmux.length) {
     setText(view.empty, s.empty);
     items.push(view.empty);
   }
@@ -132,6 +171,7 @@ const flatten = (list: readonly Section[]): Section[] => list.flatMap(s => [s, .
 
 export function renderList(): void {
   const now = Date.now();
+  watchTmux();
   for (const by of ['devices', 'groups', 'recent'] as const) $(`by-${by}`).setAttribute('aria-selected', String(listBy === by));
   $('sidebar').dataset.listBy = listBy;
   show($('sort-label'), listBy !== 'recent');
@@ -142,10 +182,12 @@ export function renderList(): void {
   });
   if (!app.state.devices.length && !search) list.push({ key: 'none', kind: 'heading', title: '', sub: '', rows: [], folded: false, empty: 'No workers have connected yet.' });
   const all = flatten(list);
-  const ctx: RowContext = { now, seen: seen(), search };
+  const ctx: RowContext = { now, seen: seen(), search, picked: picking() };
+  renderSelectBar();
+  $('sidebar').classList.toggle('selecting', !!ctx.picked);
   const rowViews = rows.sync(all.flatMap(s => s.rows), r => r.key);
   rowsMade = new Map(all.flatMap(s => s.rows).map((r, i) => [r.key, rowViews[i]!]));
-  for (const s of all) for (const r of s.rows) rowsMade.get(r.key)?.update(r.session, ctx);
+  for (const s of all) for (const r of s.rows) rowsMade.get(r.key)?.update(r.session, ctx, s.key);
   const views = sections.sync(all, s => s.key);
   sectionsMade = new Map(all.map((s, i) => [s.key, views[i]!]));
   // Inner groups first: a group's section takes its inner groups' elements.
@@ -164,6 +206,8 @@ function arrangeBy(by: ListBy): void {
 
 export function initSidebar(seenRecord: () => SeenRecord): void {
   seen = seenRecord;
+  initTmuxList(renderList);
+  initArrange({ changed: renderList, listBy: () => listBy, showGroup: id => groupHooks.shown(id) });
   $('by-devices').addEventListener('click', () => arrangeBy('devices'));
   $('by-groups').addEventListener('click', () => arrangeBy('groups'));
   $('by-recent').addEventListener('click', () => arrangeBy('recent'));

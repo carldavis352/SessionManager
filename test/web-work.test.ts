@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BoardTask, RepoBoard, Skill } from '../src/shared/protocol/index.ts';
 import {
+  commitsAs, looseRepos, suggestionGroups,
   bestDevice, boardColumns, cardMarks, dropChange, foldersOn, noteKind, openCount, readWorkPlace, repoGroups, reposFor, runPrompt, taskChanges, tasksIn, toDo, workAddress,
 } from '../web/src/logic/work.ts';
 import { formOf, skillChanged, skillFor, skillHeader, skillReach, textsOf, versionShown, versionsIn } from '../web/src/logic/skills.ts';
@@ -143,4 +144,31 @@ test('Save sends only what the owner changed in a task\'s dialog, so a report th
   assert.deepEqual(taskChanges(opened, { ...same, title: 'Add a dark mode', projectId: null, skills: ['style'], keepGoing: true }),
     { title: 'Add a dark mode', projectId: null, skills: ['style'], keepGoing: true });
   assert.deepEqual(taskChanges({}, { ...same, projectId: null, repos: [] }), { title: 'Add dark mode', status: 'review' }, 'a new task: from empty');
+});
+
+test('a company\'s line says how many copies do not commit with its email yet, and which devices need an update', () => {
+  const name = (id: string) => ({ a: 'workstation', b: 'laptop' } as Record<string, string>)[id] ?? id;
+  assert.equal(commitsAs(undefined, [], () => true, name), '');
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }], () => true, name), 'commits as dev@acme.example');
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }, { deviceId: 'b' }, { deviceId: 'b', email: 'x@y.example' }], id => id === 'a', name),
+    'commits as dev@acme.example (not yet in 2 of 3 copies; the app on laptop needs an update to set it)');
+});
+
+test('what the AI suggests is grouped by where it would go, new ones marked; repositories in no company are counted', () => {
+  const groups = suggestionGroups([
+    { repo: 'a', name: 'api', company: 'Acme Co', companyId: 'c1', project: 'Website' },
+    { repo: 'b', name: 'web', company: 'Acme Co', companyId: 'c1', project: 'Website' },
+    { repo: 'c', name: 'notes', company: 'Home' },
+  ]);
+  assert.deepEqual(groups.map(([head, items]) => [head, items.map(i => i.name)]), [['Acme Co › Website (new)', ['api', 'web']], ['Home (new)', ['notes']]]);
+  assert.equal(looseRepos({ companies: [{ id: 'c1', repos: [1, 2] }, { repos: [1, 2, 3] }] }), 3);
+  assert.equal(looseRepos(null), 0);
+});
+
+test('a copy the owner gave its own email is said to use it, and not counted as behind', () => {
+  const name = (id: string) => id;
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a', email: 'dev@acme.example' }, { deviceId: 'b', email: 'me@laptop.example', ownEmail: true }], () => true, name),
+    'commits as dev@acme.example (1 copy uses its own email)');
+  assert.equal(commitsAs('dev@acme.example', [{ deviceId: 'a' }, { deviceId: 'b', email: 'x@y.example', ownEmail: true }], () => true, name),
+    'commits as dev@acme.example (not yet in 1 of 2 copies; 1 copy uses its own email)');
 });

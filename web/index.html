@@ -52,6 +52,7 @@
           <button type="button" role="tab" id="by-recent" aria-selected="false" title="All sessions in one list, the latest active first">Recent</button>
         </div>
         <button type="button" id="group-new" title="Make a group of sessions, from any devices">New group</button>
+        <button type="button" id="select-mode" aria-pressed="false" title="Tick sessions to move them into a group or remove them, several at once">Select</button>
       </div>
       <input id="session-search" class="list-search" type="search" placeholder="Search by ID, name or folder" autocomplete="off" spellcheck="false"
         aria-label="Search the sessions by ID, name or folder" title="Any part of its ID, its name or its folder. Enter opens the first; Esc clears it.">
@@ -64,7 +65,15 @@
           </select>
         </label>
       </div>
+      <!-- While selecting: what to do with the sessions ticked. -->
+      <div class="select-bar" id="select-bar" hidden>
+        <span id="sel-count">Tick sessions</span>
+        <select id="sel-move" aria-label="Move the ticked sessions into a group"></select>
+        <button type="button" id="sel-remove">Remove…</button>
+      </div>
       <p class="error" id="list-error" role="alert" hidden></p>
+      <!-- While a group inside another is dragged: where to drop it to take it out to the top. -->
+      <p class="group-top" id="group-top">Drop a group here to take it out to the top.</p>
       <div id="device-list"></div>
       <p class="hint storage" id="storage"></p>
     </aside>
@@ -85,15 +94,19 @@
           <div class="actions" id="s-actions"></div>
         </div>
 
+        <div class="s-runs" id="s-runs" hidden></div>
+        <p class="s-artifacts hint" id="s-artifacts" hidden></p>
+
         <div class="tabs" role="tablist">
           <button type="button" role="tab" id="tab-terminal" aria-selected="true" aria-controls="pane-terminal">Terminal</button>
           <button type="button" role="tab" id="tab-chat" aria-selected="false" aria-controls="pane-chat">Chat</button>
           <button type="button" role="tab" id="tab-summary" aria-selected="false" aria-controls="pane-summary">Summary</button>
+          <button type="button" role="tab" id="tab-docs" aria-selected="false" aria-controls="pane-docs" title="Documents it wrote for you: reports, notes, plans">Docs</button>
           <button type="button" class="tool" id="copy-open" title="Show this tab's text in a box, so it can be selected and copied">Copy text</button>
         </div>
 
         <div class="panes">
-          <div class="pane terminal-pane" id="pane-terminal" role="tabpanel"><div id="terminal"></div></div>
+          <div class="pane terminal-pane" id="pane-terminal" role="tabpanel"><div id="terminal" data-terminal-host></div></div>
           <div class="pane chat-pane" id="pane-chat" role="tabpanel" hidden>
             <div class="chat-bar" id="chat-bar" hidden>
               <span class="chat-bar-note" id="chat-copy-note" role="status"></span>
@@ -109,6 +122,7 @@
             <button type="button" class="chat-latest" id="chat-latest" hidden>↓ Latest</button>
           </div>
           <div class="pane summary-pane" id="pane-summary" role="tabpanel" hidden></div>
+          <div class="pane docs-pane" id="pane-docs" role="tabpanel" hidden></div>
         </div>
 
         <div class="keys" id="keys" role="group" aria-label="Keys for the terminal">

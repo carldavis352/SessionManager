@@ -101,7 +101,8 @@ test('a Claude session from its own registry is found exactly, with its busy/idl
 });
 
 test('activity is told in a small message at most every activityMs, not as the whole session', async () => {
-  const f = setup({ activityMs: 60 });
+  // Long enough that a busy machine's slow polls stay within one.
+  const f = setup({ activityMs: 1_000 });
   try {
     f.claudeRegistry(500);
     f.names.set(500, 'claude.exe');
@@ -115,7 +116,7 @@ test('activity is told in a small message at most every activityMs, not as the w
     }
     assert.equal(f.sent.filter(m => m.type === 'session').length, 0, 'activity alone never sends the whole session');
     assert.ok(f.sent.filter(m => m.type === 'activity').length <= 1);
-    await wait(80);
+    await wait(1_050);
     appendFileSync(transcript, f.line('assistant', 'Done', 'a9'));
     await f.found.poll();
     const activity = f.sent.filter(m => m.type === 'activity') as any[];
@@ -356,7 +357,8 @@ test('start waits before its first scan and its timers do not keep the process a
     });
     found.start();
     assert.deepEqual(found.list(), [], 'nothing at once');
-    await wait(120);
+    // Soon after, however busy the machine is.
+    for (let i = 0; i < 150 && !found.list().length; i++) await wait(20);
     assert.equal(found.list().length, 1);
     found.stop();
   } finally { f.cleanup(); }

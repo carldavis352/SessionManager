@@ -41,6 +41,9 @@ export class Dashboards {
   /** A session's running summary, for the page that opens it (the AI part sets this). */
   summaryFor: (sessionId: string) => SessionSummary | null = () => null;
 
+  /** Told after keys typed on a page went to a session. */
+  readonly onTyped: ((sessionId: string) => void)[] = [];
+
   constructor(ctx: HubContext, parts: StateParts) {
     this.ctx = ctx;
     this.parts = parts;
@@ -226,7 +229,10 @@ export class Dashboards {
       case 'input': {
         // Keystrokes go straight to the worker, ahead of anything else.
         const s = this.ctx.sessions.get(message.sessionId);
-        if (s && s.status === 'running' && !s.external) this.ctx.send(s.deviceId, { type: 'input', sessionId: s.id, data: message.data });
+        if (s && s.status === 'running' && !s.external) {
+          this.ctx.send(s.deviceId, { type: 'input', sessionId: s.id, data: message.data });
+          for (const listener of this.onTyped) listener(s.id);
+        }
         return;
       }
       case 'resize': {

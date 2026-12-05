@@ -32,8 +32,10 @@
   .model-row { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* On a touch screen the page is as tall as what a phone's keyboard leaves, and where that is. */
+/* On a touch screen the page is as tall as what a phone's keyboard leaves, and where that is. Text
+   boxes are 16 px: Safari on an iPhone zooms into smaller ones when they are tapped. */
 @media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
   html, body { height: var(--app-height, 100%); overflow: hidden; }
   body { position: fixed; left: 0; right: 0; top: var(--app-top, 0); }
 }

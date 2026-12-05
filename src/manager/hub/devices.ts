@@ -1,7 +1,7 @@
 // Questions for a device: its folders (the picker), its files (the Explorer), its tmux sessions,
 // its repositories, and its CLIs' health. Each is asked of its worker, which keeps to its approved
 // folders; the manager checks the device can answer before asking.
-import type { BrowseListing, FolderListing, PublishedVersions, RepoInfo, TailnetDevice, TmuxSession } from '../../shared/protocol/index.ts';
+import type { BrowseListing, CliCheckAnswer, FolderListing, PublishedVersions, RepoInfo, TailnetDevice, TmuxSession } from '../../shared/protocol/index.ts';
 import { isTerminal, isTmuxName } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -13,6 +13,8 @@ export class Devices {
   private parts: StateParts;
   private uploads: Uploads;
   private repoLists = new Map<string, { at: number; list: Promise<RepoInfo[]> }>();
+  /** Told each time a device lists its repositories (the commit emails are set from it). */
+  readonly onListed: ((deviceId: string, repos: RepoInfo[]) => void)[] = [];
 
   constructor(ctx: HubContext, parts: StateParts, uploads: Uploads) {
     this.ctx = ctx;
@@ -86,7 +88,7 @@ export class Devices {
   }
 
   /** Check now: each device (or the one named) asks its AI CLIs about themselves again. */
-  async checkClis(deviceId?: string): Promise<{ checked: string[]; notChecked: { device: string; why: string }[] }> {
+  async checkClis(deviceId?: string): Promise<CliCheckAnswer> {
     const devices = [...this.ctx.devices.values()].map(d => d.info).filter(d => !deviceId || d.id === deviceId);
     if (deviceId && !devices.length) throw new HubError('Unknown device', 404);
     const checked: string[] = [];
@@ -112,7 +114,8 @@ export class Devices {
     if (cached && !fresh && Date.now() - cached.at < 5_000) return cached.list;
     const list = this.ctx.ask(deviceId, { type: 'repos', ...(fresh ? { fresh: true } : {}) }).then(reply => reply.repos ?? []);
     this.repoLists.set(deviceId, { at: Date.now(), list });
-    list.catch(() => { if (this.repoLists.get(deviceId)?.list === list) this.repoLists.delete(deviceId); });
+    list.then(repos => { for (const listener of this.onListed) listener(deviceId, repos); },
+      () => { if (this.repoLists.get(deviceId)?.list === list) this.repoLists.delete(deviceId); });
     return list;
   }
 

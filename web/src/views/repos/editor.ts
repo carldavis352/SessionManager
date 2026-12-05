@@ -12,6 +12,7 @@ import type { FileSpec, MonacoCodeEditor, MonacoEditor, MonacoModel, OpenCopy, S
 import { choose } from './choose.ts';
 import { fullPathOf } from './rows.ts';
 import { installStyleShim } from './cspstyles.ts';
+import { installAttrShim } from './cspattrs.ts';
 import { forgetDiffKey, renderDiff } from './diffview.ts';
 import { discardable } from './changes.ts';
 
@@ -37,6 +38,7 @@ function loadMonaco(): Promise<Monaco> {
   monacoLoading ??= (async () => {
     // Its stylesheets go where the page's strict rules let them (see cspstyles.ts).
     installStyleShim();
+    installAttrShim();
     if (!document.querySelector(`link[href="${MONACO_CSS}"]`)) {
       document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: MONACO_CSS }));
     }

@@ -4,7 +4,7 @@
 // signed in, and each computer's own worker token. A token is shown once, when it is made, with what
 // to paste into each app, and is forgotten when the dialog closes; after that only its name is
 // listed, and taking it back shuts that app out at once.
-import type { AccessToken } from '../../../src/shared/protocol/index.ts';
+import type { AccessAnswer, AccessToken } from '../../../src/shared/protocol/index.ts';
 import { api, path } from '../lib/api.ts';
 import { copyButton } from '../lib/copy.ts';
 import { h } from '../lib/dom.ts';
@@ -16,18 +16,7 @@ import type { PairingPart } from './pairing.ts';
 import { pairingPart } from './pairing.ts';
 import { remotePart } from './remote.ts';
 
-/** What GET /api/access answers. */
-interface AccessData {
-  password: boolean;
-  passwordMin: number;
-  tokens: AccessToken[];
-  /** This browser's sign-in. */
-  current?: string;
-  /** Each computer's worker token: when it was made and last used, never the token. */
-  computers: { deviceId: string; name: string; createdAt: string; lastUsedAt?: string }[];
-  /** What AI apps and sessions' tools changed lately, newest first. */
-  changes: { at: string; actor: string; method: string; path: string }[];
-}
+type AccessData = AccessAnswer;
 
 const DEFAULT_REPO = '~/session-manager';
 /** How many of the recent changes are listed. */

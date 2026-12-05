@@ -8,7 +8,7 @@ import { load, save } from '../../lib/storage.ts';
 import type { LinePick } from '../../logic/repodiff.ts';
 import { chosenFiles, finding, leftOut } from '../../logic/repodiff.ts';
 import { plural } from '../../logic/repoboard.ts';
-import { act, branchesChanged, can, deviceName, deviceOf, redraw, rs } from './state.ts';
+import { act, branchesChanged, can, copyOf, deviceName, deviceOf, redraw, rs } from './state.ts';
 import { forgetDiffs, loadDiff } from './diffview.ts';
 
 const WRITERS: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
@@ -86,7 +86,7 @@ export function renderCommit(): void {
   said.textContent = !online ? `${deviceName(rs.open!.deviceId)} is offline.`
     : waiting.length ? `Finding the lines you left out of ${waiting.join(', ')}…`
       : rs.commitSaid?.text ?? (rs.shown?.dirty ? `Your edits to ${rs.shown.path} are not saved, so they are not in it.`
-        : rs.status?.info?.email ? `As ${rs.status.info.email}` : '');
+        : rs.status?.info?.email ? `As ${rs.status.info.email}${copyOf()?.ownEmail ? ' (it uses its own email, not its company’s)' : ''}` : '');
   said.classList.toggle('error', online && !!rs.commitSaid?.error);
 }
 

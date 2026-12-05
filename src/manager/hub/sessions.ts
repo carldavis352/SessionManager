@@ -5,6 +5,8 @@ import { normPath } from '../../shared/transcripts/paths.ts';
 import { forkPrompt } from '../text/handoff.ts';
 import { promptText, toolPromptText } from '../text/prompttext.ts';
 import { skillsWithout, withSkills } from '../text/skilltext.ts';
+import type { FolderEmail } from '../text/commitemails.ts';
+import { withCommitEmail } from '../text/commitemails.ts';
 import { KEEP_GOING_INSTRUCTION, taskBrief, withContext } from '../text/taskreports.ts';
 import type { ContextNote } from '../text/taskreports.ts';
 import type { HubContext } from './context.ts';
@@ -54,6 +56,8 @@ export function sessionName(name: unknown): string | undefined {
 export class Sessions {
   private ctx: HubContext;
   private prompts: Prompts;
+  /** The commit emails for folders on a device (set by the hub, which knows the devices' repositories). */
+  emailsAt: (deviceId: string, folders: string[]) => Promise<FolderEmail[]> = async () => [];
   private models: Models;
   private skills: Skills;
   private tasks: Tasks;
@@ -109,6 +113,11 @@ export class Sessions {
     skills = skills.filter(s => !without.includes(s));
     if (tasks.length) request = { ...request, prompt: withContext(request.prompt, this.contextFor(ids)) };
     if (skills.length) request = { ...request, prompt: withSkills(request.prompt, skills, request.provider) };
+    // The email to commit with where it works, when the company of a repository there has one.
+    if (!isTerminal(request.provider) && request.prompt?.trim() && typeof request.cwd === 'string' && request.cwd.trim()) {
+      const others = Array.isArray(request.dirs) ? request.dirs.filter((d): d is string => typeof d === 'string') : [];
+      request = { ...request, prompt: withCommitEmail(request.prompt, await this.emailsAt(deviceId, [request.cwd, ...others])) };
+    }
     if (tasks.length) {
       const instructions = this.tasks.instructions().text + (keepGoing ? `\n${KEEP_GOING_INSTRUCTION}` : '');
       request = { ...request, prompt: taskBrief(request.prompt, instructions, ids, !!options.review) };

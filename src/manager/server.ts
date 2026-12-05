@@ -99,6 +99,16 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
     }
   }
 
+  /** The sign-in form at an address of its own (where a page that was signed out goes); signed in already, on to where it was going. */
+  function signInPage(req: IncomingMessage, res: ServerResponse, url: URL): void {
+    const next = pageToReturnTo(url.searchParams.get('next'));
+    if (grantOf(req, options.dashboardToken, hub.tokens)?.kind === 'browser') {
+      res.writeHead(303, { ...SECURITY_HEADERS, location: next, 'cache-control': 'no-store' });
+      return void res.end();
+    }
+    sendLoginPage(res, 200, loginPage('', next, hub.password.isSet()));
+  }
+
   const server = createServer(async (req, res) => {
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://x'); } catch { return void json(req, res, 400, { error: 'Bad address' }).catch(() => res.destroy()); }
@@ -108,6 +118,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
     try {
       if (path === '/login' && req.method === 'POST') return await login(hub, options.dashboardToken, req, res);
       if (path === '/logout' && req.method === 'POST') return await logout(hub, options.dashboardToken, req, res);
+      if (path === '/login' && (req.method === 'GET' || req.method === 'HEAD')) return signInPage(req, res, url);
       if (path.startsWith('/api/')) return await api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return await json(req, res, 405, { error: 'Method not allowed' });
       if (isPage(path)) return await page(req, res, url);

@@ -5,7 +5,7 @@
 // of its own; this puts them behind the one question the manager asks (`repo`).
 import { basename } from 'node:path';
 import type { ProviderName, RepoAnswer, RepoAsk, RepoCommit, RepoInfo } from '../../shared/protocol/index.ts';
-import { COMMIT_EMAIL } from '../../shared/protocol/index.ts';
+import { COMMIT_EMAIL, GIT_EMAIL } from '../../shared/protocol/index.ts';
 import { branches, compare } from './branches.ts';
 import { headOf, newCommit, ownIndex, picksOf, stage } from './commit.ts';
 import { discard } from './discard.ts';
@@ -184,11 +184,13 @@ export class Repos {
       if (!valid(email)) throw new Error('That is not an email address');
       if (await read() === email) return { email };
       const before = await read('--local');
+      // An own email that could not be given back later is not written over.
+      if (before && !GIT_EMAIL.test(before)) throw new Error('Its own user.email is not one that could be put back later, so it is left as it is.');
       await config(['--local', 'user.email', email]);
       return { email: await read(), emailSet: true, ...(before ? { emailBefore: before } : {}) };
     }
     if (typeof was === 'string' && was && await read('--local') === was) {
-      await config(valid(back) ? ['--local', 'user.email', back] : ['--local', '--unset', 'user.email']);
+      await config(typeof back === 'string' && GIT_EMAIL.test(back) ? ['--local', 'user.email', back] : ['--local', '--unset', 'user.email']);
     }
     return { email: await read() };
   }

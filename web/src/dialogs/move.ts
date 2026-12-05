@@ -5,11 +5,15 @@ import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
 import { aiNames } from '../logic/models.ts';
 import { folderName, isTerminal, sessionName } from '../logic/sessions.ts';
-import { adoptSession, app, current, deviceById, deviceOf } from '../app/state.ts';
+import { adoptSession, app, deviceById, deviceOf, sessionById } from '../app/state.ts';
 import { nav } from '../app/nav.ts';
 import { check, field, hint, lazy, makeDialog } from '../ui/dialog.ts';
 import { proposedSize } from '../ui/terminal.ts';
 import { allowBrowse, browseButton } from './folders.ts';
+
+/** The session being moved: the one open, or one from a task's list. */
+let moving: string | null = null;
+const moved = () => sessionById(moving);
 
 const parts = lazy(() => {
   const what = hint();
@@ -24,7 +28,7 @@ const parts = lazy(() => {
   const dialog = makeDialog({
     id: 'move-dialog', title: 'Move to another device', submit: 'Move',
     onSubmit: async () => {
-      const s = current();
+      const s = moved();
       if (!s) return;
       const { session } = await api<{ session: SessionInfo }>('POST', path`/api/sessions/${s.id}/move`, {
         deviceId: device.value, provider: cli.value, cwd: cwd.value.trim() || undefined, note: note.value.trim() || undefined,
@@ -41,7 +45,7 @@ const parts = lazy(() => {
 
 function fillDevice(): void {
   const p = parts();
-  const s = current();
+  const s = moved();
   const device = deviceById(p.device.value);
   allowBrowse(p.browse, p.device.value);
   p.cli.replaceChildren(...(device?.clis ?? []).filter(c => !isTerminal(c.provider))
@@ -51,8 +55,10 @@ function fillDevice(): void {
   p.rootsHint.textContent = device ? `Approved folders: ${device.roots.join(', ')}` : '';
 }
 
-export function openMove(): void {
-  const s = current();
+/** Moves the session open, or the one given (from a task). */
+export function openMove(id: string | null = app.selected): void {
+  moving = id;
+  const s = moved();
   if (!s) return;
   const p = parts();
   const from = deviceOf(s)?.name ?? 'its device';

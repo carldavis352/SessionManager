@@ -87,3 +87,9 @@ export const needsText = (n: number): string => `${n} need${n === 1 ? 's' : ''} 
 export function pageTitle(asking: number, what: string): string {
   return `${asking ? `(${asking}) ` : ''}${what ? `${what} · Session Manager` : 'Session Manager'}`;
 }
+
+/** The tmux sessions on a device that are not open as terminals in the app. */
+export function tmuxNotOpen<T extends { name: string }>(list: readonly T[], sessions: readonly Pick<SessionInfo, 'deviceId' | 'provider' | 'providerSessionId'>[], deviceId: string): T[] {
+  const mine = new Set(sessions.filter(s => s.deviceId === deviceId && s.provider === 'tmux').map(s => s.providerSessionId));
+  return list.filter(t => !mine.has(t.name));
+}
