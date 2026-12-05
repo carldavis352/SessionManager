@@ -1,6 +1,7 @@
 // A session in the list: its CLI, its name, its status, its device and folder and when it was last
 // active, and (where a mouse is over it) its pin and groups. Made once per place in the list and
-// updated in place: only what changed is touched.
+// updated in place: only what changed is touched. While selecting, a click ticks it instead of
+// opening it; otherwise it can be dragged onto Pinned, a group or its device (ui/arrange.ts).
 import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
 import { h, pinIcon, setClass, setText } from '../lib/dom.ts';
 import { idsFound } from '../logic/search.ts';
@@ -11,11 +12,14 @@ import { app, deviceOf, status } from '../app/state.ts';
 import { nav } from '../app/nav.ts';
 import { groupsOf, openGroups } from '../dialogs/groups.ts';
 import { placeSession } from './session.ts';
+import { endDrag, startDrag, toggle } from './arrange.ts';
 
 export interface RowContext {
   now: number;
   seen: SeenRecord;
   search: string;
+  /** The sessions ticked, while selecting. */
+  picked: ReadonlySet<string> | null;
 }
 
 export class SessionRow {
@@ -31,6 +35,10 @@ export class SessionRow {
   private pin: HTMLButtonElement;
   private groups: HTMLButtonElement;
   private session!: SessionInfo;
+  private box: HTMLInputElement;
+  /** The key of the section it is listed in (where a drag starts from), and whether it can be dragged from there. */
+  private from = '';
+  private picking = false;
   private named: boolean;
   private last = '';
 
@@ -47,17 +55,34 @@ export class SessionRow {
     this.link.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();
-      nav.openSession(this.session.id);
+      if (this.picking) toggle(this.session.id);
+      else nav.openSession(this.session.id);
     });
+    this.link.addEventListener('dragstart', event => {
+      if (!this.link.draggable) return event.preventDefault();
+      startDrag(event, { kind: 'session', id: this.session.id, deviceId: this.session.deviceId, from: this.from });
+    });
+    this.link.addEventListener('dragend', endDrag);
+    this.box = h('input', { type: 'checkbox', className: 'pick-box', hidden: true, on: { change: () => toggle(this.session.id) } });
     this.pin = h('button', { type: 'button', className: 'row-tool' }, pinIcon());
     this.pin.addEventListener('click', () => void placeSession(this.session.id, { pinned: !(app.state.pinned ?? []).includes(this.session.id) }));
     this.groups = h('button', { type: 'button', className: 'row-tool', title: 'Put it in groups of your own', on: { click: () => openGroups(this.session.id) } });
-    this.li = h('li', { className: 'session-row' }, this.link, h('span', { className: 'row-tools' }, this.pin, this.groups));
+    this.li = h('li', { className: 'session-row' }, this.box, this.link, h('span', { className: 'row-tools' }, this.pin, this.groups));
   }
 
   /** Brings it up to date; touches the page only where something it shows changed. */
-  update(s: SessionInfo, ctx: RowContext): void {
+  update(s: SessionInfo, ctx: RowContext, from = ''): void {
     this.session = s;
+    this.from = from;
+    this.picking = !!ctx.picked;
+    // Nowhere to drop it from a search's or the Recent list, nor while ticking.
+    this.link.draggable = !ctx.picked && !!from && from !== 'found' && from !== 'recent' && from !== 'asking';
+    const ticked = !!ctx.picked?.has(s.id);
+    this.box.hidden = !ctx.picked;
+    this.box.checked = ticked;
+    this.box.setAttribute('aria-label', `Select ${sessionName(s)}`);
+    this.li.classList.toggle('picking', !!ctx.picked);
+    this.li.classList.toggle('picked', ticked);
     const [cls, label] = status(s, ctx.now);
     const queued = app.state.queued.filter(q => q.sessionId === s.id).length;
     const where = [this.named ? deviceOf(s)?.name ?? 'unknown device' : '', folderName(s.cwd), ago(activeAt(s), ctx.now), queued ? `${queued} queued` : '']

@@ -52,6 +52,7 @@
           <button type="button" role="tab" id="by-recent" aria-selected="false" title="All sessions in one list, the latest active first">Recent</button>
         </div>
         <button type="button" id="group-new" title="Make a group of sessions, from any devices">New group</button>
+        <button type="button" id="select-mode" aria-pressed="false" title="Tick sessions to move them into a group or remove them, several at once">Select</button>
       </div>
       <input id="session-search" class="list-search" type="search" placeholder="Search by ID, name or folder" autocomplete="off" spellcheck="false"
         aria-label="Search the sessions by ID, name or folder" title="Any part of its ID, its name or its folder. Enter opens the first; Esc clears it.">
@@ -64,7 +65,15 @@
           </select>
         </label>
       </div>
+      <!-- While selecting: what to do with the sessions ticked. -->
+      <div class="select-bar" id="select-bar" hidden>
+        <span id="sel-count">Tick sessions</span>
+        <select id="sel-move" aria-label="Move the ticked sessions into a group"></select>
+        <button type="button" id="sel-remove">Remove…</button>
+      </div>
       <p class="error" id="list-error" role="alert" hidden></p>
+      <!-- While a group inside another is dragged: where to drop it to take it out to the top. -->
+      <p class="group-top" id="group-top">Drop a group here to take it out to the top.</p>
       <div id="device-list"></div>
       <p class="hint storage" id="storage"></p>
     </aside>
