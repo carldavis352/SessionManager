@@ -1,11 +1,10 @@
 // Parts of the app that come in later versions: their place in the top bar is kept, and they say
-// what they will do. Repos, the Companies board, Skills and Ask.
+// what they will do. Repos, the Companies board and Skills.
 import { $, h } from '../lib/dom.ts';
 import { hint, lazy, makeDialog } from '../ui/dialog.ts';
 
 const ABOUT = {
   skills: ['Skills', 'Your instructions for kinds of work, kept here and given to sessions in their prompt: written by you or drafted with AI, with a version per CLI.'],
-  ask: ['Ask about your sessions', 'Questions about your sessions, answered by the manager\'s AI from each session\'s summary and latest messages.'],
   repos: ['Repos', 'Every git repository on every computer: its changes, history and files, an editor, commits line by line, branches and compare.'],
   work: ['Companies', 'Companies, projects and a task board whose tasks can be handed to AI sessions, with their reports landing back on the task.'],
 } as const;

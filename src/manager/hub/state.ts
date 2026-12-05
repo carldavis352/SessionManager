@@ -12,7 +12,7 @@ const STORAGE_MS = 30_000;
 export class StateParts {
   private ctx: HubContext;
   tailnet: TailnetDevice[] = [];
-  assistant: AssistantInfo = { available: false, reason: 'Summaries and questions come in a later version.' };
+  assistant: AssistantInfo = { available: false, reason: 'The manager\'s AI is not set up.' };
   published?: PublishedVersions;
   artifactsListing = false;
   /** Computers waiting to be approved (enrollment.ts). */

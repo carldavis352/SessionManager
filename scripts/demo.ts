@@ -111,6 +111,11 @@ const spawn: SpawnPty = (_file, args, options) => new DemoCli(typeof args === 's
 
 const store = new Store(join(base, 'manager.db'));
 const hub = new Hub(store);
+// A pretend AI behind summaries and questions: it answers from the size of what it was sent, and calls no model.
+hub.ai.use({
+  available: true,
+  backend: { name: 'claude-cli', model: 'demo-model', complete: async r => `Demo AI: this pretend answer was written from ${r.prompt.length} characters of data.` },
+}, { minGapMs: 0 });
 const { server, close } = createManagerServer(hub, { workerToken, dashboardToken });
 await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
 const actualPort = (server.address() as AddressInfo).port;

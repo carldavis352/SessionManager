@@ -20,8 +20,8 @@ export class Workers {
   private prompts: Prompts;
   private enrollment: Enrollment;
   private offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** After new messages were kept: (session, the seq before them). Tasks and artifacts read them. */
-  readonly onMessages: ((sessionId: string, afterSeq: number) => void)[] = [];
+  /** After new messages were kept: (session, the seq before them, how many were new). Tasks, artifacts and summaries read them. */
+  readonly onMessages: ((sessionId: string, afterSeq: number, added: number) => void)[] = [];
   /** A device connected (after its sessions were taken in). */
   readonly onHello: ((deviceId: string, link: WorkerLink) => void)[] = [];
   /** A device stayed away for a while. */
@@ -108,7 +108,7 @@ export class Workers {
     if (m.upTo !== undefined) this.ctx.terminal(m.sessionId).head.messages = m.upTo;
     if (added) {
       this.noteSaid(m.sessionId, m.messages);
-      for (const hook of this.onMessages) hook(m.sessionId, before);
+      for (const hook of this.onMessages) hook(m.sessionId, before, added);
     }
     // Pages are sent what the manager keeps, numbered, so steps can say which message they came after.
     if (m.replace) {

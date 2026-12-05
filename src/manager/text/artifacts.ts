@@ -4,7 +4,7 @@
 // private to the owner's login there: the dashboard links to them, it does not copy them.
 
 /** An artifact's link as a session wrote it: claude.ai/code/artifact/…, claude.ai/artifact/…, claude.ai/public/artifacts/…. */
-const LINK = /https:\/\/claude\.ai\/(?:code\/|public\/)?artifacts?\/[\w-]{6,}/g;
+export const LINK = /https:\/\/claude\.ai\/(?:code\/|public\/)?artifacts?\/[\w-]{6,}/g;
 
 export interface FoundArtifact {
   url: string;

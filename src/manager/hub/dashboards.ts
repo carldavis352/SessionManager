@@ -1,7 +1,7 @@
 // The dashboard pages: what each shows, the state as patches, and terminal output only to the pages
 // showing that session. A page whose socket backs up stops getting output for its session and
 // gets a bounded snapshot once it has caught up; a page out of sight gets nothing until it is back.
-import type { BoardWork, BrowserMessage, DashboardMessage, DashboardState, SessionInfo } from '../../shared/protocol/index.ts';
+import type { BoardWork, BrowserMessage, DashboardMessage, DashboardState, SessionInfo, SessionSummary } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import type { StateParts } from './state.ts';
 import { replayTail } from './terminal.ts';
@@ -37,6 +37,9 @@ export class Dashboards {
   private broadcastMs: number;
   /** The companies, projects and tasks as pages get them. */
   work: () => BoardWork = () => ({ companies: [], projects: [], tasks: [], skills: [], overseerSkills: [] });
+
+  /** A session's running summary, for the page that opens it (the AI part sets this). */
+  summaryFor: (sessionId: string) => SessionSummary | null = () => null;
 
   constructor(ctx: HubContext, parts: StateParts) {
     this.ctx = ctx;
@@ -186,7 +189,7 @@ export class Dashboards {
       const messages = this.ctx.store.chat.messagesAfter(s.id, 0, REPLAY_MESSAGES);
       link.send({ type: 'messages', sessionId: s.id, messages, replace: true });
       link.send({ type: 'steps', sessionId: s.id, steps: this.ctx.store.chat.stepLines(s.id, messages[0]?.seq ?? 0), replace: true });
-      link.send({ type: 'summary', sessionId: s.id, summary: null });
+      link.send({ type: 'summary', sessionId: s.id, summary: this.summaryFor(s.id) });
       view.seq = messages.at(-1)?.seq ?? 0;
     }
     view.missed = false;

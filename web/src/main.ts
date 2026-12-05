@@ -16,6 +16,7 @@ import { arrived, parsePlace, sessionsAddress, updateAddress } from './app/route
 import { fitKeyboard } from './app/keyboard.ts';
 import { applicationCursor, fitSoon, onTyped, onWindows, resetTerminal, scrollPage, scrollToBottom, typeKeys, writeOutput, writeSnapshot } from './ui/terminal.ts';
 import { chat } from './ui/chat.ts';
+import { summaryPane } from './ui/summary.ts';
 import './ui/chatbar.ts';
 import { forgetLive, renderLive, watchLive } from './ui/live.ts';
 import { addToPrompt, renderComposer, resetComposer, showNotice } from './ui/composer.ts';
@@ -28,6 +29,7 @@ import { openNewSession } from './dialogs/newsession.ts';
 import { openOverseer } from './dialogs/overseer.ts';
 import { openSoon, showSoonView } from './dialogs/soon.ts';
 import { openAccess } from './dialogs/access.ts';
+import { openAsk } from './dialogs/ask.ts';
 import { openModels } from './dialogs/models.ts';
 import { openClis } from './dialogs/clis.ts';
 import { artifactsView } from './views/artifacts.ts';
@@ -59,13 +61,15 @@ function tabFor(id: string | null): Tab {
 
 function showTab(tab: Tab): void {
   app.tab = tab;
-  for (const t of ['terminal', 'chat'] as const) {
+  for (const t of ['terminal', 'chat', 'summary'] as const) {
     $(`tab-${t}`).setAttribute('aria-selected', String(t === tab));
     show($(`pane-${t}`), t === tab);
   }
   show($('keys'), tab === 'terminal' && !current()?.external);
+  show($('copy-open'), tab !== 'summary');
   if (tab === 'terminal') fitSoon();
-  else chat.shown();
+  else if (tab === 'chat') chat.shown();
+  else summaryPane.shown();
   renderLive(toTerminal);
 }
 
@@ -84,6 +88,7 @@ function openSession(id: string, step = true, tab?: Tab): void {
     app.selected = id;
     resetTerminal(onWindows());
     chat.reset();
+    summaryPane.reset();
     resetComposer();
     forgetLive();
     subscribe(id);
@@ -193,7 +198,7 @@ onChange(changed => {
     renderSession();
     renderComposer();
     renderLive(toTerminal);
-    if (isTerminal(s.provider) && app.tab === 'chat') showTab('terminal');
+    if (isTerminal(s.provider) && app.tab !== 'terminal') showTab('terminal');
     if (s.external && app.tab === 'terminal') showTab('chat');
   }
   address();
@@ -222,12 +227,12 @@ function watchClock(): void {
 
 // ---- The rest of the page's controls ----
 
-for (const tab of ['terminal', 'chat'] as const) {
+for (const tab of ['terminal', 'chat', 'summary'] as const) {
   $(`tab-${tab}`).addEventListener('click', () => {
     showTab(tab);
     address(true);
     const s = current();
-    if (narrow.matches && s && !isTerminal(s.provider) && !s.external) save('phone-tab', tab);
+    if (narrow.matches && s && !isTerminal(s.provider) && !s.external && tab !== 'summary') save('phone-tab', tab);
   });
 }
 
@@ -262,7 +267,7 @@ $('more-open').addEventListener('click', () => moreMenu(view => showView(view as
 $('new-session').addEventListener('click', () => openNewSession());
 $('overseer-open').addEventListener('click', openOverseer);
 $('skills-open').addEventListener('click', () => openSoon('skills'));
-$('ask-open').addEventListener('click', () => openSoon('ask'));
+$('ask-open').addEventListener('click', openAsk);
 $('models-open').addEventListener('click', openModels);
 $('clis-open').addEventListener('click', openClis);
 $('access-open').addEventListener('click', openAccess);
@@ -293,6 +298,7 @@ startSocket({
   snapshot: m => writeSnapshot(m.data, m.cols, m.rows),
   messages: m => chat.take(m.messages, m.replace),
   steps: m => chat.takeSteps(m.steps, m.replace),
+  summary: m => summaryPane.message(m),
 });
 goTo(true);
 renderTopbar();

@@ -46,6 +46,8 @@ export class HubContext {
   readonly onDrop: ((sessionId: string, session: SessionInfo) => void)[] = [];
   /** Run when a session the app runs stops running by itself or is stopped (not when it was found). */
   readonly onEnded: ((session: SessionInfo) => void)[] = [];
+  /** Ids of the manager's own Claude Code runs (listing artifacts): the worker on this machine may see one running, and it is not shown. */
+  readonly ownRuns = new Set<string>();
   /** Sessions stopped from the dashboard or a tool: their stopping is not news to anyone. */
   readonly stoppedOnPurpose = new Set<string>();
 
@@ -174,6 +176,7 @@ export class HubContext {
 
   /** Takes a worker's report of a session (or the manager's own change to one), saves it soon and tells the pages. */
   upsertSession(reported: SessionInfo): SessionInfo {
+    if (reported.external && this.ownRuns.has(reported.providerSessionId ?? reported.id)) return reported;
     const before = this.sessions.get(reported.id);
     const next = this.withOwn(reported, before?.lastMessageAt);
     // Reported again as it was (workers repeat themselves): nothing to save or tell the pages.

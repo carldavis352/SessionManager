@@ -8,6 +8,10 @@ export interface AssistantInfo {
   backend?: string;
   model?: string;
   reason?: string;
+  /** The owner has turned on summaries made on their own (until then they are made only when asked for). */
+  autoSummaries?: boolean;
+  /** The owner has turned on replacing the messages a summary covers by the summary. */
+  pruneSummarized?: boolean;
 }
 
 export interface ReaderStatus {

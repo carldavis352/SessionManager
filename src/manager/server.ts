@@ -17,6 +17,7 @@ import { isPage, login, loginPage, logout, pageToReturnTo, sendLoginPage } from 
 import { SECURITY_HEADERS, json } from './http/respond.ts';
 import { ANSWERED, Router } from './http/router.ts';
 import { accessRoutes } from './http/routes/access.ts';
+import { aiRoutes } from './http/routes/ai.ts';
 import { readingRoutes } from './http/routes/reading.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
 import { workRoutes } from './http/routes/work.ts';
@@ -55,6 +56,7 @@ function callerOf(hub: Hub, grant: Grant, req: IncomingMessage): Caller {
 export function createManagerServer(hub: Hub, options: ServerOptions): { server: Server; close: () => Promise<void> } {
   const router = new Router();
   readingRoutes(router);
+  aiRoutes(router);
   sessionRoutes(router);
   workRoutes(router);
   accessRoutes(router, options.dashboardToken);

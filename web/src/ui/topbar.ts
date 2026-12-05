@@ -66,7 +66,7 @@ export function renderTopbar(): void {
   $('clis-open').title = clisButtonTitle(clis);
   show($('more-count'), clis > 0);
   setText($('more-count'), String(clis));
-  $<HTMLButtonElement>('ask-open').title = 'Questions about your sessions: coming in a later version';
+  $<HTMLButtonElement>('ask-open').title = app.state.assistant?.available ? 'Ask a question about your sessions or one of them' : 'Questions about your sessions: the manager has no AI set up';
   const key = [narrow.matches, $('overseer-open').hidden, clis, asking > 0].join('|');
   if (key !== foldKey) {
     foldKey = key;
@@ -89,7 +89,7 @@ export function moreMenu(goView: (view: string) => void): void {
   const clis = $('clis-count');
   const items: (MenuItem | null)[] = folded.map(b => asItem(b, b.id === 'clis-open'
     ? { label: 'CLIs', hint: clis.hidden ? 'Versions and sign-ins on each computer' : `${clis.textContent} need${clis.textContent === '1' ? 's' : ''} attention` }
-    : b.id === 'ask-open' ? { label: 'Ask about the sessions', hint: 'Coming soon' } : b.id === 'skills-open' ? { hint: 'Coming soon' } : {}));
+    : b.id === 'ask-open' ? { label: 'Ask about the sessions' } : b.id === 'skills-open' ? { hint: 'Coming soon' } : {}));
   if (narrow.matches) {
     for (const [view, label] of [['repos', 'Repos'], ['work', 'Companies'], ['artifacts', 'Artifacts'], ['explorer', 'Explorer']] as const) {
       if (app.view !== view) items.push({ label, act: () => goView(view) });

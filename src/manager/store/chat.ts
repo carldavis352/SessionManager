@@ -206,6 +206,28 @@ export class ChatStore {
       updated_at = excluded.updated_at, model = excluded.model`, sessionId, s.text, s.throughSeq, s.covered, s.updatedAt, s.model ?? null);
   }
 
+  /** How many messages came after `seq`. */
+  countAfter(sessionId: string, seq: number): number {
+    return Number(this.db.get('SELECT COUNT(*) AS n FROM messages WHERE session_id = ? AND seq > ?', sessionId, seq)?.n ?? 0);
+  }
+
+  /** Deletes the messages a summary covers, keeping the newest `keepRecent` verbatim. Returns how many went. */
+  pruneSummarized(sessionId: string, keepRecent: number): number {
+    return this.db.tx(() => {
+      const summary = this.summary(sessionId);
+      if (!summary) return 0;
+      const upTo = Math.min(summary.throughSeq, this.lastSeq(sessionId) - keepRecent);
+      if (upTo <= 0) return 0;
+      const newest = textOf(this.db.get('SELECT MAX(timestamp) AS ts FROM messages WHERE session_id = ? AND seq <= ?', sessionId, upTo)?.ts);
+      const deleted = this.db.run('DELETE FROM messages WHERE session_id = ? AND seq <= ?', sessionId, upTo).changes;
+      if (deleted) this.dropStepsBefore(sessionId);
+      if (deleted && newest && (!summary.prunedThrough || Date.parse(newest) > Date.parse(summary.prunedThrough))) {
+        this.db.run('UPDATE summaries SET pruned_through = ? WHERE session_id = ?', newest, sessionId);
+      }
+      return deleted;
+    });
+  }
+
   /** How much conversation is kept, for the dashboard. */
   usage(): { bytes: number; messages: number; summaries: number } {
     return {

@@ -1,10 +1,14 @@
 // The manager: serves the dashboard and its API, and takes the workers' connections.
 // `node src/manager/main.ts init` writes a manager.json with fresh tokens.
 import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { dataDir } from '../shared/config.ts';
 import { onRestartRequest } from '../shared/files.ts';
 import { tailscaleStatus } from '../shared/tailscale.ts';
-import { assistantInfo, createAssistant } from './ai/index.ts';
+import { listAccountArtifacts, ptySpawner } from './ai/accountartifacts.ts';
+import { createAssistant, findClaudeCli } from './ai/assistant.ts';
+import { assistantSettings } from './ai/settings.ts';
 import { Hosts, tailnetAddresses } from './auth/hosts.ts';
 import { ConfigError, initManagerConfig, loadManagerConfig, managerConfigPath } from './config.ts';
 import { Hub } from './hub/index.ts';
@@ -34,7 +38,31 @@ await mkdir(dataDir(), { recursive: true, mode: 0o700 });
 const store = new Store(config.dbPath);
 const hub = new Hub(store);
 hub.useOverseer(config.overseer);
-hub.parts.assistant = assistantInfo(createAssistant(config.assistant));
+// The model behind summaries, questions and drafts (the Claude CLI signed in here, or the API).
+let settings: ReturnType<typeof assistantSettings>;
+try {
+  settings = assistantSettings(config.assistant);
+} catch (e) {
+  console.error(e instanceof ConfigError ? e.message : `The manager could not start: ${(e as Error).message}`);
+  process.exit(1);
+}
+const assistant = await createAssistant(settings.assistant, dataDir());
+hub.ai.use(assistant, settings.summaries, settings.limits);
+console.log(assistant.available ? `The manager's AI: ${assistant.backend.name} (${assistant.backend.model})` : `The manager's AI is off: ${assistant.reason}`);
+
+// The owner's whole list of claude.ai artifacts, read through Claude Code here in a folder it
+// trusts: soon after starting, every six hours, and when the Artifacts view asks.
+// It runs in a folder of its own, empty, in the data folder (or the one the owner names): never in a
+// folder with a project's files in it.
+const claude = await findClaudeCli();
+const artifactsFolder = config.artifactsFolder ?? join(dataDir(), 'artifacts-run');
+if (claude) {
+  await mkdir(artifactsFolder, { recursive: true, mode: 0o700 });
+  hub.artifacts.useLister(async onStart => listAccountArtifacts({ claude, cwd: artifactsFolder, home: homedir(), spawn: await ptySpawner(), onStart }));
+  const refreshArtifacts = () => hub.artifacts.refresh().then(list => { if (list.listError) console.log(`Artifact list: ${list.listError}`); }, () => {});
+  setTimeout(refreshArtifacts, 2 * 60_000).unref();
+  setInterval(refreshArtifacts, 6 * 60 * 60_000).unref();
+}
 
 // The names it answers to: its own, localhost, what manager.json lists, and its tailnet name and addresses.
 const hosts = new Hosts([...(config.publicNames ?? []), config.host]);
