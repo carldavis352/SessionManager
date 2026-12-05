@@ -18,7 +18,7 @@ works.
 ```
 
 > **Status: under construction.** The app is being built in stages; this README grows with it.
-> Installation guides, the user guide (with screenshots) and the first release will follow.
+> The user guide (with screenshots) and the first release will follow.
 
 ## What it will do
 
@@ -35,6 +35,33 @@ works.
   Hermes on Telegram) see and run your sessions.
 - **Secure by default**: reachable only on your private network; password sign-in; a separate
   token per app, per computer and per session, each revocable.
+
+## Quick start
+
+1. **Tailscale** on every computer, signed in to one account ([guide](docs/install/tailscale.md)).
+2. **The manager**, on a computer that is always on ([guide](docs/install/manager.md)). On Linux,
+   a Raspberry Pi or macOS, download the install script, read it, and run it:
+
+   ```sh
+   curl -fsSLo install-session-manager.sh https://raw.githubusercontent.com/carldavis352/SessionManager/master/deploy/install.sh
+   bash install-session-manager.sh manager
+   ```
+
+   On Windows, run the installer from Releases and choose **Manager**. Then make it reachable on
+   the tailnet with the two `tailscale serve` lines it prints, open
+   `http://manager.example.ts.net:7400`, and sign in with the dashboard token it showed.
+3. **Each computer**: in the dashboard, **Access → Computers → Add a computer** gives a one-time
+   pairing code and the command that joins with it:
+
+   ```sh
+   bash install-session-manager.sh worker http://manager.example.ts.net:7400 ABCD-EFGH-JKMN-PQRS
+   ```
+
+   On Windows, run the installer, choose **Worker**, and enter the address and the code. Guides:
+   [Windows](docs/install/worker-windows.md), [Linux and Raspberry Pi](docs/install/worker-linux.md),
+   [macOS](docs/install/worker-macos.md).
+
+`session-manager doctor` checks a computer; `session-manager help` lists every command.
 
 ## Contributing
 
