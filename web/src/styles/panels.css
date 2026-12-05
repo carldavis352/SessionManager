@@ -1,0 +1,100 @@
+/* Access, Models and CLIs dialogs, and the Artifacts and Explorer views. */
+
+/* Access: the password, AI apps, sessions given the tools, browsers, computers, recent changes. */
+#access-dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+#access-dialog .dialog-body { display: flex; flex-direction: column; gap: 18px; }
+.ac-part { display: flex; flex-direction: column; gap: 8px; }
+.ac-part h3 { margin: 0; font-size: 15px; }
+.ac-part .hint { margin: 0; }
+.ac-actions { display: flex; gap: 8px; justify-content: flex-start; }
+.ac-make { display: flex; gap: 8px; }
+.ac-make input { flex: 1; min-width: 0; }
+.ac-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ac-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.ac-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ac-name { overflow-wrap: anywhere; }
+.ac-made { display: flex; flex-direction: column; gap: 10px; padding: 10px; border: 1px solid var(--warn); border-radius: 8px; }
+.ac-made[hidden] { display: none; }
+.ac-made .hint.attention { color: var(--warn); }
+.ac-setups { display: flex; flex-direction: column; gap: 6px; }
+.ac-setups summary { cursor: pointer; font-weight: 500; }
+.ac-setups details > * + * { margin-top: 6px; }
+.ac-copyable { display: flex; gap: 8px; align-items: flex-start; }
+.ac-code { flex: 1; min-width: 0; margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 "Cascadia Mono", Consolas, Menlo, monospace; user-select: all; }
+.ac-recent summary { cursor: pointer; font-weight: 500; }
+.ac-changes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.ac-changes li { overflow-wrap: anywhere; }
+.ac-when { color: var(--muted); white-space: nowrap; }
+.ac-actor { font-weight: 500; }
+.ac-call { font: 12px "Cascadia Mono", Consolas, Menlo, monospace; color: var(--muted); }
+
+/* Models: a model and an effort list per AI CLI. */
+#models-dialog { width: min(560px, calc(100vw - 32px)); }
+.model-list { display: flex; flex-direction: column; gap: 14px; }
+.model-cli { display: flex; flex-direction: column; gap: 4px; }
+.model-cli .field-name { font-weight: 500; }
+.model-cli .hint { margin: 0; }
+.model-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+.model-row select { width: 100%; }
+
+/* CLIs: a card per computer, a line per CLI. */
+#clis-dialog { width: min(640px, calc(100vw - 32px)); }
+.cli-list { display: flex; flex-direction: column; gap: 14px; max-height: min(60vh, 640px); overflow-y: auto; }
+.cli-device h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin: 0 0 6px; font-size: 15px; }
+.cli-device h3 .hint { font-weight: 400; font-size: 12px; }
+.cli-device ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cli-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: start; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.cli-row.needs { border-color: var(--warn); }
+.cli-row .badge { justify-self: start; }
+.cli-row .badge.git, .cli-row .badge.gh { background: var(--github, #57606a); color: #fff; text-transform: none; }
+.cli-facts { display: flex; flex-direction: column; gap: 2px; font-size: 13px; overflow-wrap: anywhere; }
+.cli-ok { color: var(--ok); }
+.cli-warn { color: var(--warn); }
+
+/* Artifacts: the owner's claude.ai artifacts, each with the sessions that mentioned it. */
+.artifacts-view { padding: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 960px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.artifacts-view > .hint { margin: 0; }
+.artifacts-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.artifacts-head h1 { margin: 0; font-size: 20px; flex: 1; }
+.artifacts-head input { width: min(320px, 100%); }
+.artifacts-listed.error { color: var(--warn); }
+.artifact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.artifact { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.artifact .hint { margin: 0; }
+.artifact-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.artifact-top .mark { font-size: 11px; border-radius: 4px; padding: 0 5px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.artifact-name { font-weight: 600; color: var(--accent); text-decoration: none; }
+.artifact-name:hover, .artifact-session:hover { text-decoration: underline; }
+.artifact-meta { margin: 0; font-size: 12px; color: var(--muted); }
+.artifact-session { color: inherit; text-decoration: none; cursor: pointer; }
+
+/* Explorer: a device's folders and files, each with Copy path and Put in prompt. */
+.explorer-view { padding: 16px; display: flex; flex-direction: column; gap: 8px; max-width: 1100px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.explorer-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.explorer-head h1 { margin: 0; font-size: 20px; }
+.explorer-head select { width: auto; max-width: 260px; }
+.explorer-head input[type="search"] { flex: 1 1 220px; min-width: 0; }
+.explorer-head .check { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--muted); }
+.x-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 14px; }
+.x-crumb { color: var(--accent); text-decoration: none; cursor: pointer; overflow-wrap: anywhere; }
+.x-crumb:hover { text-decoration: underline; }
+.x-crumbs .x-crumb:last-child { color: var(--text); font-weight: 600; }
+.x-sep { color: var(--muted); }
+.explorer-view .hint { margin: 0; }
+.x-said:not(.error) { color: var(--ok); }
+.x-said a { color: var(--accent); cursor: pointer; }
+.x-list { border: 1px solid var(--border); border-radius: 8px; padding: 4px; background: var(--surface); }
+.x-row { display: flex; align-items: center; gap: 6px; }
+.x-row > .row { flex: 1; min-width: 0; }
+.x-entry { color: inherit; text-decoration: none; }
+.x-entry .x-icon { flex: none; width: 12px; color: var(--muted); }
+.x-entry.folder .path { font-weight: 500; }
+.x-entry .x-about { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.x-tools { flex: none; display: flex; gap: 4px; }
+.x-tools button { padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+@media (hover: hover) {
+  .x-row .x-tools { visibility: hidden; }
+  .x-row:hover .x-tools, .x-row:focus-within .x-tools { visibility: visible; }
+}
+.explorer-view.narrow .x-row { flex-wrap: wrap; }
+.explorer-view.narrow .x-tools { width: 100%; justify-content: flex-end; padding: 0 6px 4px; visibility: visible; }

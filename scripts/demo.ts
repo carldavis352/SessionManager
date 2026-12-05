@@ -1,0 +1,157 @@
+// A manager with a made-up device, for working on the web app and for its end-to-end test: a real
+// manager (port 7410 unless given, never 7400) serving web/dist, and a real worker's session code
+// in the same process with a pretend CLI in place of a real one. The pretend CLI echoes what is
+// typed, asks for an approval when a prompt says "ask", and writes a conversation (with a step)
+// as Claude Code would, so Chat has something to show. Nothing outside a temporary folder is touched.
+//
+//   npm run build:web && node scripts/demo.ts [--port 7410]
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import type { DeviceInfo, SessionInfo, WorkerMessage } from '../src/shared/protocol/index.ts';
+import { Hub } from '../src/manager/hub/index.ts';
+import { createManagerServer } from '../src/manager/server.ts';
+import { Store } from '../src/manager/store/index.ts';
+import { ManagerConnection } from '../src/worker/connection.ts';
+import { createHandler } from '../src/worker/handlers.ts';
+import { SessionManager } from '../src/worker/sessions/manager.ts';
+import type { PtyOptions, PtyProcess, SpawnPty } from '../src/worker/sessions/pty.ts';
+import { SessionToolsFiles } from '../src/worker/sessiontools.ts';
+
+const portArg = process.argv.indexOf('--port');
+const port = Number(portArg > 0 ? process.argv[portArg + 1] : process.env.SM_PORT ?? 7410);
+if (port === 7400) throw new Error('Port 7400 is the product default and may be in use by a live install: use another.');
+
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-demo-')));
+const home = join(base, 'home');
+const root = join(base, 'projects');
+for (const dir of ['example-project', 'docs-site', join('example-project', 'web')]) mkdirSync(join(root, dir), { recursive: true });
+const token = () => randomBytes(24).toString('base64url');
+const dashboardToken = process.env.SM_DEMO_TOKEN && process.env.SM_DEMO_TOKEN.length >= 24 ? process.env.SM_DEMO_TOKEN : token();
+const workerToken = token();
+
+/** The pretend CLI: what is typed comes back, and a prompt with "ask" in it waits for an approval. */
+class DemoCli implements PtyProcess {
+  pid = 4000 + Math.floor(Math.random() * 1000);
+  private data: ((d: string) => void)[] = [];
+  private exits: ((e: { exitCode: number }) => void)[] = [];
+  private line = '';
+  private asking = false;
+  private turn = 0;
+  private sessionId: string;
+  private cwd: string;
+
+  constructor(args: string[], options: PtyOptions) {
+    this.cwd = options.cwd;
+    this.sessionId = args[args.indexOf('--session-id') + 1] ?? args[args.indexOf('--resume') + 1] ?? 'demo';
+    setTimeout(() => this.out('\x1b[1mDemo CLI\x1b[0m: a pretend AI for trying the dashboard.\r\nType a prompt; one with "ask" in it asks for an approval.\r\n\r\n> '), 50);
+  }
+
+  private out(text: string): void { for (const l of this.data) l(text); }
+
+  private record(role: 'user' | 'assistant', content: unknown[]): void {
+    const dir = join(home, '.claude', 'projects', 'demo');
+    mkdirSync(dir, { recursive: true });
+    const uuid = randomBytes(8).toString('hex');
+    appendFileSync(join(dir, `${this.sessionId}.jsonl`), `${JSON.stringify({ type: role, uuid, cwd: this.cwd, sessionId: this.sessionId, message: { role, content }, timestamp: new Date().toISOString() })}\n`);
+  }
+
+  private answer(prompt: string): void {
+    this.turn++;
+    const id = `toolu_demo_${this.turn}`;
+    this.record('user', [{ type: 'text', text: prompt }]);
+    this.record('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }]);
+    this.record('user', [{ type: 'tool_result', tool_use_id: id, content: 'All 42 tests passed.' }]);
+    this.record('assistant', [{ type: 'text', text: `Done with **${prompt.slice(0, 40)}**.\n\n- The tests pass\n- Nothing else changed\n\n\`\`\`ts\nexport const answer = ${this.turn};\n\`\`\`` }]);
+    this.out(`\r\nWorking on: ${prompt}\r\nDone.\r\n\r\n> `);
+  }
+
+  write(data: string): void {
+    if (this.asking) {
+      if (/[1\r]/.test(data)) {
+        this.asking = false;
+        // A CLI draws its screen again once a question is answered.
+        this.out('\x1b[2J\x1b[HApproved: it ran.\r\n\r\n> ');
+      } else if (/[2\x1b]/.test(data)) {
+        this.asking = false;
+        this.out('\x1b[2J\x1b[HDeclined: tell it what to do instead.\r\n\r\n> ');
+      }
+      return;
+    }
+    for (const ch of data) {
+      if (ch === '\r') {
+        const prompt = this.line.trim();
+        this.line = '';
+        if (/\bask\b/i.test(prompt)) {
+          this.asking = true;
+          this.out(`\r\nIt wants to run: rm -rf build\r\nDo you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell it what to do differently (esc)\r\n`);
+        } else if (prompt) {
+          this.answer(prompt);
+        } else {
+          this.out('\r\n> ');
+        }
+      } else if (ch === '\x7f') {
+        if (this.line) { this.line = this.line.slice(0, -1); this.out('\b \b'); }
+      } else if (ch >= ' ') {
+        this.line += ch;
+        this.out(ch);
+      }
+    }
+  }
+
+  resize(): void {}
+  kill(): void { for (const l of this.exits) l({ exitCode: 0 }); }
+  onData(listener: (d: string) => void): void { this.data.push(listener); }
+  onExit(listener: (e: { exitCode: number }) => void): void { this.exits.push(listener); }
+}
+
+const spawn: SpawnPty = (_file, args, options) => new DemoCli(typeof args === 'string' ? [args] : args, options);
+
+const store = new Store(join(base, 'manager.db'));
+const hub = new Hub(store);
+const { server, close } = createManagerServer(hub, { workerToken, dashboardToken });
+await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
+const actualPort = (server.address() as AddressInfo).port;
+
+const clis = [{ provider: 'claude' as const, path: join(base, 'bin', 'claude') }];
+let connection: ManagerConnection | undefined;
+const send = (m: WorkerMessage) => { connection?.send(m); };
+// Enrolled already, as if the owner had approved it under Access: it connects with its own token.
+const saved: { sessions: SessionInfo[]; token?: string } = { sessions: [], token: hub.ctx.deviceTokens.issue('demo-workstation') };
+const sessions = new SessionManager({
+  deviceId: 'demo-workstation', roots: [root], clis, home, spawn, emit: send,
+  store: { load: async () => saved.sessions, save: s => { saved.sessions = s; } },
+  transcriptPollMs: 200, transcriptFindMs: 200, transcriptFindMaxMs: 2_000, outputFlushMs: 16, readyQuietMs: 200, readyMaxMs: 1_000, activityMs: 1_000,
+});
+const device: DeviceInfo = {
+  id: 'demo-workstation', name: 'workstation', hostname: 'workstation', platform: 'linux', arch: 'x64', clis, roots: [root],
+  browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true,
+};
+const url = `ws://127.0.0.1:${actualPort}/worker`;
+const handle = createHandler({
+  home, roots: [root], uploadFolder: join(home, 'Downloads'), sessionTools: false, sessions,
+  tools: new SessionToolsFiles(join(base, 'data'), url), clis: () => clis, send, log: () => {}, checkNow: async () => {},
+  enrolled: t => { saved.token = t; },
+});
+connection = new ManagerConnection({
+  url, token: () => saved.token ?? workerToken, log: () => {}, minBackoffMs: 200, maxBackoffMs: 2_000,
+  hello: async () => ({ type: 'hello', device, sessions: sessions.list(), heads: sessions.heads() }),
+  onMessage: handle, snapshot: id => sessions.snapshot(id),
+});
+connection.start();
+
+console.log(`Demo manager on http://127.0.0.1:${actualPort}  (sign in with: ${dashboardToken})`);
+console.log(`Ready: ${JSON.stringify({ port: actualPort })}`);
+
+const stop = async () => {
+  connection?.stop();
+  sessions.shutdown();
+  await close();
+  hub.close();
+  rmSync(base, { recursive: true, force: true });
+  process.exit(0);
+};
+process.on('SIGINT', () => void stop());
+process.on('SIGTERM', () => void stop());

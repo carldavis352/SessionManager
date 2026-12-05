@@ -1,0 +1,43 @@
+/* Dialogs: a heading, fields one under another, and the buttons at the bottom right. */
+dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); padding: 20px; width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+dialog h2 { margin: 0 0 12px; font-size: 18px; }
+dialog form, dialog .dialog-body { display: flex; flex-direction: column; gap: 12px; }
+dialog label { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+dialog label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+dialog p { margin: 0; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog-extra { margin-right: auto; display: flex; gap: 8px; }
+.dialog-extra:empty { display: none; }
+.pick-dialog { width: min(620px, calc(100vw - 32px)); }
+.model-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+.model-row select { width: 100%; }
+
+.pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; overflow-y: auto; }
+.pick-list.short { max-height: min(300px, 40vh); }
+dialog .pick-item { flex-direction: row; align-items: baseline; gap: 8px; padding: 4px 10px; font-weight: 400; cursor: pointer; }
+.pick-item:hover { background: var(--surface-2); }
+.pick-item input { align-self: center; }
+.pick-name { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-more { min-width: 0; color: var(--muted); font-size: 12px; }
+dialog .pick-item.depth-1 { padding-left: 28px; }
+dialog .pick-item.depth-2 { padding-left: 46px; }
+dialog .pick-item.depth-3 { padding-left: 64px; }
+dialog .pick-item.depth-4, dialog .pick-item.depth-5, dialog .pick-item.depth-6, dialog .pick-item.depth-7, dialog .pick-item.depth-8 { padding-left: 82px; }
+
+#folder-dialog, #new-dialog, #move-dialog { width: min(560px, calc(100vw - 32px)); }
+.folder-path { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-height: 30px; }
+.folder-path span { overflow-wrap: anywhere; }
+.folders { list-style: none; margin: 0; padding: 0; height: min(320px, 45vh); overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+.folders li { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-bottom: 1px solid var(--border); }
+.folders li:last-child { border-bottom: 0; }
+.folders .open { flex: 1; min-width: 0; text-align: left; border-color: transparent; background: transparent; overflow-wrap: anywhere; }
+.folders .open:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
+.extra-dirs-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.extra-dirs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.overseers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.overseers:empty { display: none; }
+.overseers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fork-quote { margin: 0; max-height: 8em; overflow: hidden; padding: 6px 10px; border-left: 3px solid var(--border); color: var(--muted); font-size: 13px; white-space: pre-wrap; }
+#copy-dialog { width: min(900px, calc(100vw - 32px)); }
+#copy-dialog textarea { width: 100%; height: min(60vh, 520px); font: 12px/1.35 var(--mono); white-space: pre; }

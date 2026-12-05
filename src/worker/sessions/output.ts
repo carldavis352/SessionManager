@@ -1,5 +1,6 @@
 // A session's terminal output: kept (bounded) for snapshots and screen checks, and handed on in
 // batches. Typing never waits for any of this: input goes straight to the terminal.
+import { withoutQueries } from '../../shared/termqueries.ts';
 
 /** How much of a terminal's output is kept: enough for screen checks and a redraw. */
 export const MAX_BUFFER = 256 * 1024;
@@ -34,6 +35,9 @@ export function screenTail(buffer: string, max = MAX_SNAPSHOT): string {
     if (next > 0) tail = tail.slice(next);
   }
   const alt = buffer.lastIndexOf(ALT_ON) > buffer.lastIndexOf(ALT_OFF);
+  // Queries the CLI asked its terminal are for the terminal that was there then: a page drawing
+  // this again would answer them, into the session (termqueries.ts). The live stream keeps them.
+  tail = withoutQueries(tail);
   return alt && !tail.startsWith(ALT_ON) && !tail.includes(ALT_ON) ? ALT_ON + tail : tail;
 }
 

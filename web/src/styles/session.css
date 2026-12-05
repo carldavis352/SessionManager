@@ -1,0 +1,52 @@
+/* A session: its header, its tabs, the terminal, the keys a phone lacks, and the prompt box. */
+.session { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 12px 16px; gap: 10px; }
+.session-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.session-meta { flex: 1; min-width: 200px; }
+.session-meta h1 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
+.session-meta p { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.back { display: none; }
+#session .session-head > .more-button { display: none; }
+.pin-toggle { display: inline-flex; align-items: center; padding: 5px 7px; color: var(--muted); border-color: transparent; }
+.pin-toggle[aria-pressed="true"] { color: var(--accent); }
+.pin-toggle .pin-icon { width: 16px; height: 16px; }
+#s-tools[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs button { border: none; background: none; border-radius: 0; padding: 6px 12px; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tabs .tool { margin-left: auto; color: var(--accent); }
+
+.panes { flex: 1; min-height: 0; display: flex; }
+.pane { flex: 1; min-width: 0; min-height: 0; }
+.terminal-pane { background: var(--term-bg); border-radius: 8px; padding: 6px; overflow: hidden; touch-action: none; }
+#terminal { width: 100%; height: 100%; }
+/* The terminal's scroll bar, as its own (blocked) inline style would have drawn it. */
+.xterm .xterm-scrollable-element > .scrollbar > .slider { background: rgb(121 121 121 / .4); }
+.xterm .xterm-scrollable-element > .scrollbar > .slider:hover { background: rgb(100 100 100 / .7); }
+.xterm .xterm-scrollable-element > .scrollbar > .slider.active { background: rgb(191 191 191 / .4); }
+
+.keys { display: none; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.keys::-webkit-scrollbar { display: none; }
+.keys button { flex: none; min-width: 44px; min-height: 40px; padding: 6px 10px; }
+.keys button[data-scroll] { color: var(--accent); }
+@media (pointer: coarse), (max-width: 760px) { .keys { display: flex; } }
+html, body { overscroll-behavior-y: none; }
+
+.queued { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.queued:empty { display: none; }
+.queued li { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); background: var(--surface-2); border-radius: 6px; padding: 4px 8px; }
+.queued li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer { display: flex; gap: 8px; align-items: flex-end; }
+.composer button { flex: none; white-space: nowrap; }
+.composer textarea { resize: vertical; min-height: 44px; max-height: 40vh; }
+.composer.dropping textarea { outline: 2px dashed var(--accent); }
+#attach { display: inline-flex; align-items: center; gap: 6px; }
+.clip-icon { flex: none; }
+.attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.attachments li { display: flex; align-items: center; gap: 6px; font-size: 12px; background: var(--surface-2); border-radius: 6px; padding: 2px 4px 2px 8px; }
+.attachments li.failed { color: var(--warn); }
+.attachments li button { padding: 0 6px; border: none; background: none; }
+.attachments li.placed { padding-right: 8px; box-shadow: inset 0 0 0 1px var(--ok); }
+.attachments li.attach-said { flex-basis: 100%; background: none; padding: 0; color: var(--muted); }
+.inline-button { padding: 0 6px; font-size: 12px; color: var(--accent); }
