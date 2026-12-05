@@ -13,6 +13,7 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CliInfo, ProviderName } from '../../shared/protocol/index.ts';
+import { CLAUDE_LOCKDOWN } from '../../shared/clilockdown.ts';
 import { childEnv } from '../../shared/executables.ts';
 import { resolveCommand } from '../sessions/shim.ts';
 
@@ -45,8 +46,7 @@ export function invocation(cli: ProviderName, instructions: string, text: string
   switch (cli) {
     case 'claude':
       return {
-        args: ['-p', '--tools', '', '--safe-mode', '--strict-mcp-config', '--permission-mode', 'dontAsk', '--disable-slash-commands',
-          '--no-session-persistence', '--effort', 'low', '--output-format', 'text', '--system-prompt', instructions],
+        args: ['-p', '--tools', '', ...CLAUDE_LOCKDOWN, '--no-session-persistence', '--effort', 'low', '--output-format', 'text', '--system-prompt', instructions],
         input: text,
       };
     case 'codex': {

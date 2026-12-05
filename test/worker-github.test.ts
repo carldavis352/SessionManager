@@ -104,7 +104,8 @@ test('git is asked for its GitHub login without any prompt: a saved one is given
     const none = await fillCredential(git!);
     assert.equal(none.password, undefined);
     assert.match(none.said, /terminal prompts disabled|could not read|unable to get password/i);
-    assert.ok(Date.now() - started < 15_000, 'not left waiting for a prompt');
+    // git's helper gives up after 20 s: anything under that did not wait for a prompt (SM_PERF_SLACK allows for a slow machine).
+    assert.ok(Date.now() - started < Math.min(15_000 * Math.max(1, Number(process.env.SM_PERF_SLACK) || 1), 19_500), 'not left waiting for a prompt');
   } finally {
     for (const [k, v] of Object.entries(before)) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;

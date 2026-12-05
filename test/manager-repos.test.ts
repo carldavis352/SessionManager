@@ -55,6 +55,8 @@ test('the board lists every device\'s repositories by company, kept a moment, an
     await s.api('GET', '/api/repos?fresh=1', undefined, false, owner);
     const lists = asked.filter((m): m is Extract<ManagerMessage, { type: 'repos' }> => m.type === 'repos');
     assert.deepEqual(lists.map(m => m.fresh), [undefined, true]);
+    // Filing with the AI's help works from the same board.
+    assert.deepEqual(await s.hub.filing.board?.(), board.json);
   } finally {
     w.close();
     await s.close();

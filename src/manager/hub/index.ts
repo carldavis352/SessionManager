@@ -85,6 +85,7 @@ export class Hub {
     this.devices = new Devices(ctx, this.parts, this.uploads);
     this.move = new Move(ctx, this.sessions, this.groups, this.devices);
     this.repos = new Repos(ctx, this.devices, this.dashboards);
+    this.filing.board = fresh => this.repos.board(fresh);
     this.tools = new SessionTools(ctx, this.sessions);
     this.chat = new Chat(ctx);
     this.artifacts = new Artifacts(ctx, this.parts);

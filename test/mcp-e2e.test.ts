@@ -62,8 +62,8 @@ test('an AI app with its own token lists, starts and prompts sessions; the manag
     await until(() => prompts().length === 2);
     assert.deepEqual(prompts(), ['Carry on', 'Prompt:\n!rm -rf build']);
 
-    // What this manager cannot do yet, as the manager says it.
-    assert.deepEqual(await mcp.tool('list_repos'), { text: 'Not available yet: repositories come in a later version.', isError: true });
+    // The repositories, through the Repos API (the devices here report none).
+    assert.deepEqual(await mcp.tool('list_repos'), { text: 'No repositories found.', isError: false });
     // A new skill it may add (written down under its name); changing it stays the owner's.
     assert.deepEqual(await mcp.tool('save_skill', { name: 'style', instructions: 'Two spaces.' }), { text: 'Added the skill style.', isError: false });
     const rewrite = await mcp.tool('save_skill', { name: 'style', instructions: 'Tabs.' });
