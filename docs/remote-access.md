@@ -200,7 +200,12 @@ asks for no scopes, the dashboard offers all three with only `sessions:read` tic
 
 ## Seeing and taking back connections
 
-Access → Remote AI connections lists:
+Access → Remote AI connections lists the items below. This is what it looks like with one app
+connected and another asking, waiting for you to compare its code and approve:
+
+![Access, Remote AI connections: a request waiting for approval, and one connection](images/access-remote.png)
+
+It lists:
 
 - **Connections**: each app you approved, the host it goes back to, its scopes, when it was approved
   and last used. Take back stops it at once (its access and refresh tokens are refused from the

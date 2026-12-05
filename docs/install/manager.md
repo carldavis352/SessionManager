@@ -2,7 +2,15 @@
 
 The manager is the dashboard, its API and its database. Run it on one computer that is always on:
 a small cloud VM (Oracle Cloud's free tier works well), a home server or a Raspberry Pi. Every
-computer that runs AI sessions connects to it. Set up [Tailscale](tailscale.md) first.
+computer that runs AI sessions connects to it. Set up [Tailscale](tailscale.md) first. The whole
+setup, in order, is in the [installation overview](README.md).
+
+In short, the steps on this page are:
+
+1. Install the manager (the script, the Windows installer, or by hand).
+2. Make it reachable on your Tailscale network.
+3. Open the dashboard, sign in and set a password.
+4. Add your computers with pairing codes.
 
 It needs Node.js 24 or newer and about 200 MB of disk, more as conversations are kept.
 
@@ -51,15 +59,21 @@ nothing. To write the unit yourself, start from `deploy/systemd/session-manager.
 
 1. Make it reachable on the tailnet: the two `tailscale serve` lines `manager init` printed (see
    [Tailscale](tailscale.md)).
-2. Open `http://manager.example.ts.net:7400`, sign in with the dashboard token, and set a password
-   under **Access**. The token keeps working there, for when the password is forgotten; keep it
+2. Open `http://manager.example.ts.net:7400` in a browser. Sign in with the dashboard token (the
+   page asks for a "Dashboard token" until you set a password), and set a password under
+   **Access**. The token keeps working there, for when the password is forgotten; keep it
    private, as anyone with it can run agents on your computers.
+
+   ![The sign-in page](../images/sign-in.png)
+
 3. Add computers: **Access → Computers → Add a computer**, or on the manager's computer
    `session-manager manager pair --name workstation`. Each shows a one-time code and the command
    that joins a computer; the command asks for the code. A code joins one computer new to the
    manager; for one it knows whose token was lost, use **Re-pair** next to it (or `manager pair
    --device <id>`). See [Windows](worker-windows.md), [Linux and Raspberry
    Pi](worker-linux.md) and [macOS](worker-macos.md).
+
+![Access, Computers: adding a computer with a pairing code](../images/access-add-computer.png)
 
 `session-manager doctor` checks the setup line by line.
 

@@ -7,10 +7,16 @@ the manager: it never opens a port. Have [Tailscale](tailscale.md) on this compu
 
 ## 1. Get a pairing code
 
-In the dashboard: **Access → Computers → Add a computer** (give it a name such as `workstation` if
-you like). Or on the manager's computer: `session-manager manager pair --name workstation`.
+1. In the dashboard click **Access**, find **Computers**, type a name for the computer
+   (`workstation`, say) and click **Add a computer**.
+2. Open **Windows**. It shows the pairing code and the address to give the installer. Keep this
+   window open.
+
+Or on the manager's computer: `session-manager manager pair --name workstation`.
 The code (like `ABCD-EFGH-JKMN-PQRS`) is good once, for 15 minutes, and joins one computer new to
 the manager.
+
+![The pairing code and the Windows instructions in Access](../images/access-add-computer.png)
 
 ## 2. The installer
 
@@ -40,7 +46,9 @@ gh attestation verify .\session-manager-setup-1.2.3.exe --repo carldavis352/Sess
 ```
 
 The installer bundles Node.js 24, so nothing else is needed. The computer appears in the dashboard
-within seconds.
+within seconds: look for it in the session list, and under **Access → Computers**.
+
+![The computers that joined, listed under Access](../images/access-computers.png)
 
 ## By hand
 
@@ -100,3 +108,5 @@ It only ever stops processes running its own copy's `main.ts`, so the other is l
 
 A `worker.json` with `"token"` set to the manager's `workerToken` still works: the computer then
 waits under **Access** until you approve it. Pairing codes are simpler and need no approval.
+
+![A computer waiting to be approved: Approve or Turn away](../images/computer-waiting.png)
