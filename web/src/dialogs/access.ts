@@ -12,6 +12,7 @@ import { ago, sessionName } from '../logic/sessions.ts';
 import { app, onChange, sessionById } from '../app/state.ts';
 import { pendingRow } from '../ui/pending.ts';
 import { field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
+import type { PairingPart } from './pairing.ts';
 import { pairingPart } from './pairing.ts';
 
 /** What GET /api/access answers. */
@@ -122,7 +123,7 @@ const parts = lazy(() => {
   dialog.dialog.addEventListener('close', forget);
   dialog.dialog.addEventListener('close', pairing.forget);
 
-  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut };
+  return { dialog, passwordState, currentLabel, setButton, passwordDone, madeBox, ais, sessions, browsers, computers, pending, changes, changesBox, signOut, pairing };
 });
 
 /** Drops the token just made: from memory and from the page. */
@@ -174,12 +175,15 @@ function tokenRow(t: AccessToken, now: number): HTMLLIElement {
     })));
 }
 
-function computerRow(c: AccessData['computers'][number], now: number): HTMLLIElement {
+function computerRow(c: AccessData['computers'][number], now: number, repair: PairingPart['repair']): HTMLLIElement {
+  const again = h('button', { type: 'button', className: 'subtle', textContent: 'Re-pair', title: 'A pairing code for this computer only, for when its token was lost or taken back' });
+  again.addEventListener('click', () => void repair(c.deviceId, c.name));
   const used = c.lastUsedAt ? `last connected ${ago(c.lastUsedAt, now)}` : 'not connected since';
   return h('li', { className: 'ac-row' },
     h('div', { className: 'ac-what' },
       h('span', { className: 'ac-name', textContent: c.name }),
       h('span', { className: 'hint', textContent: `Joined ${ago(c.createdAt, now)}, ${used}` })),
+    again,
     sureButton('Take back', 'Take it back? It has to join again', () => act(async () => {
       await api('DELETE', path`/api/access/computers/${c.deviceId}`);
       await load();
@@ -253,7 +257,7 @@ function render(): void {
   p.ais.replaceChildren(...(ais.length ? ais.map(t => tokenRow(t, now)) : [none('None yet.')]));
   p.sessions.replaceChildren(...(sessions.length ? sessions.map(t => tokenRow(t, now)) : [none('None.')]));
   p.browsers.replaceChildren(...(browsers.length ? browsers.map(t => tokenRow(t, now)) : [none('None.')]));
-  p.computers.replaceChildren(...(data.computers.length ? data.computers.map(c => computerRow(c, now)) : [none('None has joined yet.')]));
+  p.computers.replaceChildren(...(data.computers.length ? data.computers.map(c => computerRow(c, now, p.pairing.repair)) : [none('None has joined yet.')]));
   const changes = data.changes.slice(0, CHANGES_SHOWN);
   p.changes.replaceChildren(...(changes.length ? changes.map(c => h('li', {},
     h('span', { className: 'ac-when', textContent: ago(c.at, now), title: new Date(c.at).toLocaleString() }), ' ',

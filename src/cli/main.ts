@@ -48,9 +48,9 @@ export async function main(argv: string[], ctx: CliContext): Promise<number> {
     if (group === 'manager' && action === 'init') {
       return await managerInit(parseArgs(rest, ['port', 'host', 'public-names', 'data-dir', 'https-port'], ['yes', 'force', 'dry-run']), ctx);
     }
-    if (group === 'manager' && action === 'pair') return await managerPair(parseArgs(rest, ['name', 'ttl', 'url', 'data-dir'], []), ctx);
+    if (group === 'manager' && action === 'pair') return await managerPair(parseArgs(rest, ['name', 'ttl', 'url', 'data-dir', 'device'], []), ctx);
     if (group === 'worker' && action === 'join') {
-      const args = parseArgs(rest, ['roots', 'name', 'data-dir'], ['service', 'no-service', 'allow-insecure', 'dry-run']);
+      const args = parseArgs(rest, ['roots', 'name', 'data-dir', 'code-file'], ['service', 'no-service', 'allow-insecure', 'dry-run', 'code-stdin']);
       return await workerJoin(args, ctx, (role, dataFlag) => service('install', parseArgs(['--role', role, ...dataFlag], SERVICE_VALUED, SERVICE_SWITCHES), ctx));
     }
     if (group === 'service' && isAction(action)) return await service(action, parseArgs(rest, SERVICE_VALUED, SERVICE_SWITCHES), ctx);

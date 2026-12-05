@@ -35,6 +35,18 @@ export interface Plan {
   notes: string[];
 }
 
+/** A control character (a newline, say) would start a new setting in a unit, plist or task. */
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** Refuses a spec with a control character in any value that goes into a file or a command. */
+export function checkSpec(spec: ServiceSpec): void {
+  for (const [key, value] of Object.entries(spec)) {
+    for (const v of Array.isArray(value) ? value : [value]) {
+      if (typeof v === 'string' && CONTROL.test(v)) throw new Error(`The service's ${key} has a control character in it, which no unit, plist or task may hold.`);
+    }
+  }
+}
+
 /** An argument as it would be typed, for showing a command. */
 export const shown = (word: string): string => (/^[\w@%+=:,./\\-]+$/.test(word) ? word : JSON.stringify(word));
 

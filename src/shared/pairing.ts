@@ -71,18 +71,27 @@ export interface JoinCommands {
   macos: string;
 }
 
-/** Where deploy/install.sh is published; a fork sets its own. */
-export const INSTALL_SCRIPT_URL = 'https://raw.githubusercontent.com/carldavis352/SessionManager/master/deploy/install.sh';
+/** Where the project lives; a fork sets its own. */
+export const REPO_RAW = 'https://raw.githubusercontent.com/carldavis352/SessionManager';
+
+/** A release version as the manager knows it (v1.2.3); a development build has none. */
+export const releaseTag = (version: string | undefined): string | undefined =>
+  version && /^\d+\.\d+\.\d+$/.test(version.replace(/^v/, '')) ? `v${version.replace(/^v/, '')}` : undefined;
+
+/** deploy/install.sh of that release, or of master when there is none. */
+export const installScriptUrl = (tag?: string): string => `${REPO_RAW}/${tag ?? 'master'}/deploy/install.sh`;
 
 /**
- * The exact commands that join a computer with this code: on Windows with the CLI the installer
- * puts on PATH, on Linux and macOS through the install script (downloaded, then run: never piped
- * into a shell unseen).
+ * The exact commands that join a computer: on Windows with the CLI the installer puts on PATH, on
+ * Linux and macOS through the install script (downloaded, read, then run: never piped into a shell
+ * unseen). The code is never in them: the command asks for it, so it stays out of shell history,
+ * process lists and logs. With the manager's release version the script installs that same version.
  */
-export function joinCommands(managerUrl: string, code: string, name?: string): JoinCommands {
-  const extra = name ? [' --name ', name] as const : undefined;
-  const tail = (quote: (w: string) => string) => `${quote(managerUrl)} ${quote(code)}${extra ? `${extra[0]}${quote(extra[1])}` : ''}`;
-  const script = `curl -fsSLo install-session-manager.sh ${INSTALL_SCRIPT_URL}\nless install-session-manager.sh   # read it first\nbash install-session-manager.sh worker ${tail(sh)}`;
+export function joinCommands(managerUrl: string, name?: string, version?: string): JoinCommands {
+  const tag = releaseTag(version);
+  const tail = (quote: (w: string) => string) => `${quote(managerUrl)}${name ? ` --name ${quote(name)}` : ''}`;
+  const script = `curl -fsSLo install-session-manager.sh ${installScriptUrl(tag)}\nless install-session-manager.sh   # read it first\n`
+    + `bash install-session-manager.sh worker ${tail(sh)}${tag ? ` --version ${tag}` : ''}`;
   return {
     windows: `session-manager worker join ${tail(ps)}`,
     linux: script,

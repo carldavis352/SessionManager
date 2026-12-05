@@ -3,14 +3,14 @@
 // once, over the worker socket, and the manager answers with this computer's own token, which is
 // kept where the worker keeps it (this account only). worker.json is written (0600) with no token
 // in it, the connection is tried with the new token, and the service is offered.
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { addressProblem, safeUrl } from '../shared/address.ts';
+import { addressProblem, isLoopbackHost, safeUrl } from '../shared/address.ts';
 import { expandHome, readConfigFile, workerConfigPath } from '../shared/config.ts';
 import { isFullPath } from '../shared/executables.ts';
 import { writeJsonAtomic } from '../shared/files.ts';
-import { PAIRING_PREFIX, cleanDeviceName, groupCode, normalizeCode } from '../shared/pairing.ts';
+import { PAIRING_PREFIX, cleanDeviceName, normalizeCode } from '../shared/pairing.ts';
 import type { WorkerMessage } from '../shared/protocol/index.ts';
 import { deviceInfoBuilder } from '../worker/device.ts';
 import { DeviceToken } from '../worker/devicetoken.ts';
@@ -21,7 +21,9 @@ import { UsageError } from './args.ts';
 import { confirm, dataFolder, envFor, exists, splitList, tailnet } from './common.ts';
 import type { CliContext } from './context.ts';
 
-export const JOIN_USAGE = `session-manager worker join <manager-address> <pairing-code> [options]
+export const JOIN_USAGE = `session-manager worker join <manager-address> [options]
+  asks for the pairing code (never give it on the command line, where it would be kept and shown)
+  --code-stdin       read the code from stdin instead; --code-file <file>: from that file
   --roots <a,b>      folders sessions may run in (default: ~/github when it exists)
   --name <name>      how the dashboard names this computer (default: its tailnet or host name)
   --data-dir <dir>   where its settings and token go (default: ~/.session-manager)
@@ -46,6 +48,37 @@ export function workerSocketUrl(text: string, allowInsecure = false): string {
   url.search = '';
   url.hash = '';
   return url.href;
+}
+
+/**
+ * Plain ws:// to another computer is only safe inside the tailnet, where WireGuard encrypts it: a
+ * name that merely looks like one (*.ts.net, 100.64.0.0/10) is not enough. The host must be a
+ * device in `tailscale status` here. Why not, or undefined when it may be used.
+ */
+export async function tailnetProblem(ctx: CliContext, socketUrl: string): Promise<string | undefined> {
+  const url = new URL(socketUrl);
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
+  if (url.protocol !== 'ws:' || isLoopbackHost(host)) return undefined;
+  const status = await tailnet(ctx);
+  if (!status) return `${safeUrl(socketUrl)} is plain http, which is only safe inside your tailnet, and Tailscale is not running here. Start Tailscale, use the https address (like https://manager.example.ts.net:7443), or allow it anyway with --allow-insecure.`;
+  const peer = status.devices.some(d => [d.dnsName, d.name, d.ip].some(n => n?.toLowerCase() === host));
+  return peer ? undefined
+    : `${host} is not a device in your tailnet (tailscale status), so plain http to it is not encrypted. Use its tailnet name or address, an https address, or allow it anyway with --allow-insecure.`;
+}
+
+const CODE_HELP = 'The pairing code is 16 letters and digits, like ABCD-EFGH-JKMN-PQRS (Access → Computers → Add a computer).';
+
+/** The code from stdin, a file, or a question; never from the command line. */
+async function codeFrom(ctx: CliContext, args: Args): Promise<string> {
+  let text: string | undefined;
+  const file = args.options.get('code-file');
+  if (args.switches.has('code-stdin')) text = (await ctx.readStdin()).split(/\r?\n/)[0];
+  else if (file !== undefined) text = (await readFile(expandHome(file, ctx.home), 'utf8').catch(() => { throw new UsageError(`Cannot read the code file ${file}.`); })).split(/\r?\n/)[0];
+  else text = await ctx.ask('Pairing code: ');
+  if (text === undefined) throw new UsageError(`No pairing code: run this in a terminal to be asked for it, or give --code-stdin or --code-file. ${CODE_HELP}`);
+  const code = normalizeCode(text);
+  if (!code) throw new UsageError(`That is not a pairing code. ${CODE_HELP}`);
+  return code;
 }
 
 const REFUSED: Record<number, string> = {
@@ -127,12 +160,15 @@ async function rootsFor(ctx: CliContext, args: Args, before: unknown): Promise<s
 }
 
 export async function workerJoin(args: Args, ctx: CliContext, installService: (role: 'worker', dataFlag: string[]) => Promise<number>): Promise<number> {
-  const [address, codeText, ...more] = args.words;
-  if (!address || !codeText || more.length) throw new UsageError(`Give the manager's address and the pairing code:\n${JOIN_USAGE}`);
+  const [address, ...more] = args.words;
+  if (more.length && normalizeCode(more[0]!)) {
+    throw new UsageError('Leave the pairing code off the command line (it would be kept in your shell history and shown to other programs): it is asked for, or give --code-stdin or --code-file.');
+  }
+  if (!address || more.length) throw new UsageError(`Give the manager's address:\n${JOIN_USAGE}`);
   const allowInsecure = args.switches.has('allow-insecure') || ctx.env.SM_ALLOW_INSECURE === '1';
   const url = workerSocketUrl(address, allowInsecure);
-  const code = normalizeCode(codeText);
-  if (!code) throw new UsageError('That is not a pairing code: it is 16 letters and digits, like ABCD-EFGH-JKMN-PQRS.');
+  const insecure = allowInsecure ? undefined : await tailnetProblem(ctx, url);
+  if (insecure) throw new UsageError(insecure);
   const name = args.options.get('name');
   if (name !== undefined && !cleanDeviceName(name)) throw new UsageError('--name is letters, digits, spaces, dots and dashes, at most 40.');
   const { dir, custom } = dataFolder(ctx, args);
@@ -149,11 +185,15 @@ export async function workerJoin(args: Args, ctx: CliContext, installService: (r
   };
 
   if (args.switches.has('dry-run')) {
-    ctx.out(`Would join ${safeUrl(url)} with code ${groupCode(code)}, keep this computer's token in ${join(dir, 'device')}, and write ${configPath}:`);
+    ctx.out(`Would ask for the pairing code, join ${safeUrl(url)} with it, keep this computer's token in ${join(dir, 'device')}, and write ${configPath}:`);
     ctx.out(JSON.stringify(config, null, 2));
     return 0;
   }
 
+  const code = await codeFrom(ctx, args);
+  // The data folder is this account's alone before anything goes in it (on Windows by its ACL).
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  if (ctx.platform === 'win32') await ctx.restrict(dir);
   const state = await WorkerStateFile.open(join(dir, 'worker-state.json'));
   const self = (await tailnet(ctx))?.self;
   const device = await deviceInfoBuilder({

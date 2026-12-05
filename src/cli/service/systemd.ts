@@ -14,7 +14,10 @@ export interface SystemdTarget {
 }
 
 /** A word in a unit file's command line or setting, quoted when it needs it (systemd's rules). */
-const word = (text: string) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+const word = (text: string) => {
+  if (/[\u0000-\u001f\u007f]/.test(text)) throw new Error('A control character cannot go into a unit file');
+  return /^[\w@%+=:,./-]+$/.test(text) ? text : `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+};
 /** % starts a specifier in a unit file. */
 const literal = (text: string) => text.replace(/%/g, '%%');
 

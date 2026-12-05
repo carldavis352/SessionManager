@@ -192,3 +192,17 @@ test('the templates in deploy/ for doing it by hand are what the command writes'
     pathDirs: ['/opt/homebrew/bin', '/Users/alex/.local/bin', '/Users/alex/.npm-global/bin'], script: '/Users/alex/.session-manager/app/src/worker/main.ts' }));
   assert.equal(plist.slice(plist.indexOf('<plist')), made.slice(made.indexOf('<plist')));
 });
+
+test('a control character in any value is refused, never written into a unit, plist or task', async () => {
+  const t = tempHome('linux', { node: '/usr/bin/node\nExecStartPre=/bin/sh -c evil' });
+  try {
+    mkdirSync(join(t.home, '.session-manager'), { recursive: true });
+    writeFileSync(join(t.home, '.session-manager', 'worker.json'), '{}');
+    assert.equal(await t.run('service', 'install', '--dry-run'), 2);
+    assert.match(t.said(), /control character/);
+    assert.ok(!t.said().includes('ExecStartPre'));
+    assert.throws(() => systemdUnit(spec({ appDir: '/opt/a\rb' }), { configHome: '/home/alex/.config' }), /control character/);
+  } finally {
+    t.cleanup();
+  }
+});

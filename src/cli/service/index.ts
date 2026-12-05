@@ -9,7 +9,7 @@ import { dataFolder, exists, roleOf } from '../common.ts';
 import type { CliContext } from '../context.ts';
 import { launchdPlan } from './launchd.ts';
 import type { Plan, ServiceSpec } from './plan.ts';
-import { carryOut } from './plan.ts';
+import { carryOut, checkSpec } from './plan.ts';
 import type { Action } from './systemd.ts';
 import { systemdPlan } from './systemd.ts';
 import type { WindowsMode } from './windows.ts';
@@ -78,6 +78,11 @@ export async function servicePlan(action: Action, args: Args, ctx: CliContext): 
     pathDirs: ctx.platform === 'win32' ? [] : [dirname(ctx.node), join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.grok', 'bin')],
   };
 
+  try {
+    checkSpec(spec);
+  } catch (e) {
+    throw new UsageError((e as Error).message);
+  }
   let plan: Plan;
   if (ctx.platform === 'win32') plan = windowsPlan(action, spec, mode as WindowsMode);
   else if (ctx.platform === 'darwin') plan = launchdPlan(action, spec, ctx.uid ?? 501);

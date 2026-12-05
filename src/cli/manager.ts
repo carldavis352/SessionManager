@@ -1,6 +1,7 @@
 // `session-manager manager init` writes manager.json (asking for what is not given, when someone is
 // there to answer) and says what to do next; `session-manager manager pair` makes a pairing code
 // for a new computer through the manager running here, and prints the command that joins it.
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { managerAddress } from '../mcp/client.ts';
 import { safeUrl } from '../shared/address.ts';
@@ -16,8 +17,9 @@ export const MANAGER_USAGE = `session-manager manager init [--port 7400] [--host
   writes manager.json (this account only) and says what to do next; an existing one keeps its tokens
   unless --force (then every computer has to join again)
 
-session-manager manager pair [--name <computer>] [--ttl 15m] [--url <address>]
-  makes a one-time pairing code for a new computer and prints the command that joins it`;
+session-manager manager pair [--name <computer>] [--ttl 15m] [--url <address>] [--device <id>]
+  makes a one-time pairing code for a new computer (or, with --device, to re-pair that known one)
+  and prints the command that joins it`;
 
 const DEFAULT_HTTPS_PORT = 7443;
 
@@ -52,6 +54,9 @@ export async function managerInit(args: Args, ctx: CliContext): Promise<number> 
     ctx.out(`Would ${fresh ? 'write a new' : 'update'} ${path}: port ${port}, host ${host}${publicNames.length ? `, names ${publicNames.join(', ')}` : ''}${fresh ? ', with fresh tokens' : ', keeping its tokens'}.`);
     return 0;
   }
+  // The folder is this account's alone before anything goes in it (on Windows by its ACL; elsewhere 0700).
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  if (ctx.platform === 'win32') await ctx.restrict(dir);
   let dashboardToken: string | undefined;
   if (fresh) {
     const config = await initManagerConfig(path, env, { host, port, publicNames });
@@ -64,6 +69,12 @@ export async function managerInit(args: Args, ctx: CliContext): Promise<number> 
     await writeJsonAtomic(path, next);
     ctx.out(`Updated ${path}; its tokens are as they were.`);
   }
+  // The https address computers can join over (the tailscale serve line below), for `manager pair`.
+  const serving = ['127.0.0.1', 'localhost', '::1'].includes(host);
+  const saved = await readConfigFile(path);
+  if (serving) saved.httpsPort = httpsPort;
+  else delete saved.httpsPort;
+  await writeJsonAtomic(path, saved);
 
   const status = await tailnet(ctx);
   const name = status?.self?.dnsName ?? 'manager.example.ts.net';
@@ -74,7 +85,7 @@ export async function managerInit(args: Args, ctx: CliContext): Promise<number> 
   }
   lines.push('Next:');
   let step = 1;
-  if (['127.0.0.1', 'localhost', '::1'].includes(host)) {
+  if (serving) {
     lines.push(`${step++}. Make it reachable on your tailnet (plain http inside the tailnet, and https for phones):`,
       `     sudo tailscale serve --bg --tcp=${port} tcp://127.0.0.1:${port}`,
       `     sudo tailscale serve --bg --https=${httpsPort} http://127.0.0.1:${port}`,
@@ -90,12 +101,13 @@ export async function managerInit(args: Args, ctx: CliContext): Promise<number> 
   return 0;
 }
 
-/** Where a new computer reaches this manager: --url, else its tailnet name and port. */
+/** Where a new computer reaches this manager: --url, else its tailnet name over https when it is served so, else plain http (tailnet only). */
 async function joinUrl(ctx: CliContext, args: Args, file: Record<string, unknown>): Promise<string> {
   const given = args.options.get('url')?.trim();
   if (given) return given.replace(/\/+$/, '');
   const port = typeof file.port === 'number' ? file.port : DEFAULT_PORT;
   const self = (await tailnet(ctx))?.self;
+  if (self?.dnsName && typeof file.httpsPort === 'number') return `https://${self.dnsName}:${file.httpsPort}`;
   const name = self?.dnsName ?? self?.ip;
   return name ? `http://${name}:${port}` : `http://manager.example.ts.net:${port}`;
 }
@@ -111,6 +123,8 @@ export async function managerPair(args: Args, ctx: CliContext): Promise<number> 
   if (!minutes) throw new UsageError('--ttl is minutes or hours, like 15m or 2h (at most 24h).');
   const name = args.options.get('name');
   if (name !== undefined && !cleanDeviceName(name)) throw new UsageError('--name is letters, digits, spaces, dots and dashes, at most 40.');
+  const device = args.options.get('device');
+  if (device !== undefined && !/^[\w-]{1,80}$/.test(device)) throw new UsageError('--device is a computer\'s id, as Access → Computers shows it.');
 
   const local = managerAddress(file);
   let res: Response;
@@ -118,7 +132,7 @@ export async function managerPair(args: Args, ctx: CliContext): Promise<number> 
     res = await ctx.fetch(`${local}/api/access/pairing`, {
       method: 'POST',
       headers: { authorization: `Bearer ${file.dashboardToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ minutes, ...(name ? { name } : {}) }),
+      body: JSON.stringify({ minutes, ...(name ? { name } : {}), ...(device ? { deviceId: device } : {}) }),
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
@@ -128,13 +142,15 @@ export async function managerPair(args: Args, ctx: CliContext): Promise<number> 
   if (!res.ok || typeof body.code !== 'string') throw new Error(`The manager did not make a code: ${body.error ?? `status ${res.status}`}`);
 
   const url = await joinUrl(ctx, args, file);
-  const commands = joinCommands(url, body.code, name);
+  const version = await readFile(join(ctx.appDir, 'package.json'), 'utf8').then(t => String(JSON.parse(t).version ?? ''), () => '');
+  const commands = joinCommands(url, name, version);
   const until = body.expiresAt ? new Date(body.expiresAt).toLocaleTimeString() : `${minutes} minutes from now`;
   ctx.out([
     `Pairing code${name ? ` for ${name}` : ''}: ${body.code}`,
-    `Good once, until ${until}. Whoever has it can join a computer, so pass it on privately.`,
+    `Good once, until ${until}${device ? `, and only for the computer ${device} (re-pairing it)` : ', for a computer new to this manager'}. Whoever has it can join a computer, so pass it on privately.`,
+    'Each command below asks for the code: it is never put on a command line.',
     '',
-    'On a Windows computer: run the Session Manager installer, choose Worker, and enter the address and code; or, with it installed:',
+    'On a Windows computer: run the Session Manager installer, choose Worker, and enter the address (a window asks for the code); or, with it installed:',
     `  ${commands.windows}`,
     '',
     'On Linux, a Raspberry Pi or a Mac:',
