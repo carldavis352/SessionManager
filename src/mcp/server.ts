@@ -22,6 +22,8 @@ export { setReplyTiming } from './tools/prompt.ts';
 export const tools: Tool[] = [...deviceTools, ...repoTools, ...taskTools, ...sessionTools, ...promptTools, ...skillTools];
 
 export const PROTOCOL = '2025-06-18';
+/** The revisions whose tools work as these do (the HTTP transport refuses any other in MCP-Protocol-Version). */
+export const SUPPORTED_PROTOCOLS: readonly string[] = ['2025-03-26', PROTOCOL, '2025-11-25'];
 export const SERVER_NAME = 'session-manager';
 const INSTRUCTIONS = 'See and run AI coding sessions on the owner\'s devices. Everything done here is visible in their dashboard.';
 
@@ -29,9 +31,10 @@ type Reply = { jsonrpc: '2.0'; id: unknown; result?: unknown; error?: { code: nu
 
 /**
  * Answers one JSON-RPC message of the Model Context Protocol. Returns nothing for notifications,
- * which get no reply, and for anything that is not a request.
+ * which get no reply, and for anything that is not a request. `offered`: the tools this caller may
+ * see and run (remote access offers those its scopes cover); every tool unless said.
  */
-export async function handleMessage(message: any, api: Api, signal?: AbortSignal): Promise<Reply | undefined> {
+export async function handleMessage(message: any, api: Api, signal?: AbortSignal, offered: Tool[] = tools): Promise<Reply | undefined> {
   if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return undefined;
   const { id, method, params } = message;
   if (id === undefined || id === null) return undefined;
@@ -48,9 +51,9 @@ export async function handleMessage(message: any, api: Api, signal?: AbortSignal
     case 'ping':
       return result({});
     case 'tools/list':
-      return result({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+      return result({ tools: offered.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
     case 'tools/call': {
-      const tool = tools.find(t => t.name === params?.name);
+      const tool = offered.find(t => t.name === params?.name);
       if (!tool) return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${params?.name}` } };
       const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {};
       try {

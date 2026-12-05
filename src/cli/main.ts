@@ -12,6 +12,7 @@ import { INSTALL_USAGE, install } from './install.ts';
 import { JOIN_USAGE, workerJoin } from './join.ts';
 import { MANAGER_USAGE, managerInit, managerPair } from './manager.ts';
 import { OVERSEER_USAGE, overseerSetup } from './overseer.ts';
+import { REMOTE_SWITCHES, REMOTE_USAGE, REMOTE_VALUED, remoteCommand } from './remote.ts';
 import { SERVICE_SWITCHES, SERVICE_USAGE, SERVICE_VALUED, isAction, service } from './service/index.ts';
 
 export const USAGE = `Usage: session-manager <command>
@@ -35,7 +36,9 @@ session-manager mcp doctor [--url <address>] [--token-stdin | --token <token>] [
 
 ${OVERSEER_USAGE}
 
-Docs: docs/install/ and docs/mcp.md`;
+${REMOTE_USAGE}
+
+Docs: docs/install/, docs/mcp.md and docs/remote-access.md`;
 
 /** Runs one command; the exit code. Errors are said in a line, never with a stack. */
 export async function main(argv: string[], ctx: CliContext): Promise<number> {
@@ -60,6 +63,7 @@ export async function main(argv: string[], ctx: CliContext): Promise<number> {
       return await install(parseArgs(rest, ['url', 'token', 'name', 'scope'], ['token-stdin', 'dry-run', 'remove', 'keep-token', 'allow-insecure']), ctx);
     }
     if (group === 'mcp' && action === 'doctor') return await doctor(parseArgs(rest, ['url', 'token'], ['token-stdin', 'allow-insecure']), ctx);
+    if (group === 'remote') return await remoteCommand(action, parseArgs(rest, REMOTE_VALUED, REMOTE_SWITCHES), ctx);
     if (group === 'overseer' && action === 'setup') return await overseerSetup(parseArgs(rest, ['folder'], ['dry-run']), ctx);
     throw new UsageError(`Unknown command: ${argv.slice(0, 2).join(' ')}`);
   } catch (e) {
