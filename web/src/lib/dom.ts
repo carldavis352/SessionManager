@@ -2,6 +2,7 @@
 // textContent, never HTML. Nothing from the network is ever parsed as markup, so nothing a session,
 // a device or an AI says can put script or markup on the page. Links go only to web and mail
 // addresses or to places in this app.
+import { safeUrl as safeUrlFor } from '../logic/urls.ts';
 
 export type Child = Node | string | number | null | undefined | false;
 
@@ -44,17 +45,8 @@ export function append(node: Node, ...children: Child[]): void {
   }
 }
 
-/** An address this app opens: web and mail addresses, and paths in this app; anything else is no link at all. */
-export function safeUrl(url: string): string | undefined {
-  const text = url.trim();
-  if (/^\/(?!\/)/.test(text)) return text;
-  try {
-    const parsed = new URL(text);
-    return ['http:', 'https:', 'mailto:'].includes(parsed.protocol) ? parsed.href : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** An address this app opens: web and mail addresses, and paths that stay in this app; anything else is no link. */
+export const safeUrl = (url: string): string | undefined => safeUrlFor(url, location.origin);
 
 /** Sets a link's address when it is a safe one; a link elsewhere opens in a new tab and tells it nothing. */
 export function setHref(a: HTMLAnchorElement, url: string): void {
