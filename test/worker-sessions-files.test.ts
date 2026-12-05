@@ -126,7 +126,7 @@ test('a CLI that asks whether to trust its folder gets its typed first prompt on
     assert.deepEqual(pty.written, ['2\r']);
     pty.output('\x1b[2J\x1b[H› Ask Codex to do anything\r\n  ? for shortcuts\r\n');
     await until(() => pty.written.some(w => w.includes('Look')));
-    assert.deepEqual(pty.written[1], '\x1b[200~Look\x1b[201~');
+    assert.deepEqual(pty.written[1], 'Look');
   } finally { f.cleanup(); }
 });
 

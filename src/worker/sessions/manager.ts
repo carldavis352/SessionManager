@@ -230,7 +230,7 @@ export class SessionManager {
     if (text.length > MAX_PROMPT) throw new Error('Prompt is too long');
     if (!isTerminal(live.info.provider)) checkPromptSource(text, options.source ?? 'tool');
     if (!live.pty) throw new Error('Session is not running');
-    await typePrompt(live, text, promptTiming(this.options), options.whenFree);
+    await typePrompt(live, text, promptTiming(this.options), { whenFree: options.whenFree, source: options.source ?? 'tool' });
     if (!live.info.title) {
       live.info.title = promptTitle(text);
       this.changed(live, true);

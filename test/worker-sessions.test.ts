@@ -9,8 +9,6 @@ import { SessionManager } from '../src/worker/sessions/manager.ts';
 import type { SessionManagerOptions } from '../src/worker/sessions/manager.ts';
 import { CODEX_EDITS, CODEX_NO_UPDATE, fakeSpawner, grokEdits, until, wait } from './helpers.ts';
 
-const paste = (text: string) => `\x1b[200~${text}\x1b[201~`;
-
 export function setup(saved: SessionInfo[] = [], extra: Partial<SessionManagerOptions> = {}) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-sessions-')));
   const home = join(base, 'home');
@@ -92,9 +90,9 @@ test('prompts wait for the CLI to settle, then type and press Enter', async () =
     assert.deepEqual(pty.written, [], 'nothing typed while output is still arriving');
     await sending;
     assert.deepEqual(pty.written, ['\x1b[200~line one\nline two\x1b[201~', '\r']);
-    // Every prompt of more than one character goes as a paste, so nothing in it is taken as a key.
+    // One line is typed as it is: it holds no control characters, and a slash command still runs.
     await f.manager.prompt(s.id, 'single');
-    assert.deepEqual(pty.written.slice(2), [paste('single'), '\r']);
+    assert.deepEqual(pty.written.slice(2), ['single', '\r']);
     await f.manager.prompt(s.id, '1');
     assert.deepEqual(pty.written.slice(4), ['1', '\r']);
     await assert.rejects(f.manager.prompt(s.id, '   '), /empty/);
@@ -112,9 +110,9 @@ test('the Enter after a typed prompt waits until the CLI has shown it and been q
     await wait(100);
     pty.output('a long prompt');
     await wait(100);
-    assert.deepEqual(pty.written, [paste('a long prompt')], 'not while it is still showing it');
+    assert.deepEqual(pty.written, ['a long prompt'], 'not while it is still showing it');
     await sending;
-    assert.deepEqual(pty.written, [paste('a long prompt'), '\r']);
+    assert.deepEqual(pty.written, ['a long prompt', '\r']);
     // A longer one is given time for its length (60 characters, 10 ms each), shown or not.
     const longer = 'x'.repeat(60);
     const again = f.manager.prompt(s.id, longer);
@@ -122,9 +120,9 @@ test('the Enter after a typed prompt waits until the CLI has shown it and been q
     await wait(50);
     pty.output(longer);
     await wait(400);
-    assert.deepEqual(pty.written.slice(2), [paste(longer)]);
+    assert.deepEqual(pty.written.slice(2), [longer]);
     await again;
-    assert.deepEqual(pty.written.slice(2), [paste(longer), '\r']);
+    assert.deepEqual(pty.written.slice(2), [longer, '\r']);
   } finally { f.cleanup(); }
 });
 
@@ -137,12 +135,12 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     // Nothing reached its conversation: once more, and only once.
     await f.manager.prompt(s.id, 'go');
     await wait(450);
-    assert.deepEqual(pty.written, [paste('go'), '\r', '\r']);
+    assert.deepEqual(pty.written, ['go', '\r', '\r']);
     // Its screen asks for a key after the prompt went in: an Enter would answer it.
     await f.manager.prompt(s.id, 'next');
     pty.output('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\n');
     await wait(300);
-    assert.deepEqual(pty.written.slice(3), [paste('next'), '\r']);
+    assert.deepEqual(pty.written.slice(3), ['next', '\r']);
     // While it asks, a prompt is refused rather than typed into the question.
     await assert.rejects(f.manager.prompt(s.id, 'more'), /waits for a key/);
     assert.equal(pty.written.length, 5);
@@ -154,7 +152,7 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     writeFileSync(join(dir, `${s.providerSessionId}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'third' }, timestamp: new Date().toISOString() }) + '\n');
     await until(() => !!f.manager.list()[0]!.transcriptPath);
     await wait(300);
-    assert.deepEqual(pty.written.slice(5), [paste('third'), '\r']);
+    assert.deepEqual(pty.written.slice(5), ['third', '\r']);
   } finally { f.cleanup(); }
 });
 
