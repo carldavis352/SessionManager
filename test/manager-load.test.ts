@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { decodeFrame } from '../src/shared/protocol/frames.ts';
 import { until, wait } from './manager-helpers.ts';
-import { WORKER_TOKEN, signIn, socketPage, startServer } from './manager-server-helpers.ts';
+import { signIn, socketPage, startServer } from './manager-server-helpers.ts';
 
 const SESSIONS = 12;
 const BYTES_PER_BATCH = 3_000; // per session every 16 ms: about 2.2 MB/s in all
@@ -25,7 +25,9 @@ const percentile = (values: number[], p: number) => [...values].sort((a, b) => a
 test('keystrokes echo within 50 ms (p99) and the event loop stays under 50 ms (p99) while 12 sessions flood output', { timeout: 90_000 }, async () => {
   const s = await startServer({ askEveryMs: 250, checkEveryMs: 5_000 });
   const script = fileURLToPath(new URL('./fixtures/flood-worker.ts', import.meta.url));
-  const child = spawn(process.execPath, [script, String(s.port), WORKER_TOKEN, String(SESSIONS), String(BYTES_PER_BATCH)], { stdio: 'ignore' });
+  // An enrolled computer, with its own token.
+  const token = s.hub.ctx.deviceTokens.issue('dev-load');
+  const child = spawn(process.execPath, [script, String(s.port), token, String(SESSIONS), String(BYTES_PER_BATCH)], { stdio: 'ignore' });
   try {
     await until(() => s.hub.state().sessions.length === SESSIONS, 10_000);
     const target = s.hub.state().sessions[0]!.id;

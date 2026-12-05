@@ -1,7 +1,7 @@
 // The state pages hold, built part by part: a patch builds only the parts that changed, and a
 // session only when it changed. The whole of it is built only for a page that has none yet.
 import type {
-  AssistantInfo, DashboardState, DeviceView, ModelChoice, ProviderName, PublishedVersions, ReaderStatus, SessionInfo, TailnetDevice,
+  AssistantInfo, DashboardState, DeviceView, ModelChoice, PendingDevice, ProviderName, PublishedVersions, ReaderStatus, SessionInfo, TailnetDevice,
 } from '../../shared/protocol/index.ts';
 import type { Part } from './changes.ts';
 import type { HubContext } from './context.ts';
@@ -15,6 +15,8 @@ export class StateParts {
   assistant: AssistantInfo = { available: false, reason: 'Summaries and questions come in a later version.' };
   published?: PublishedVersions;
   artifactsListing = false;
+  /** Computers waiting to be approved (enrollment.ts). */
+  pendingDevices: () => PendingDevice[] = () => [];
   private storageCache?: { at: number; value: NonNullable<DashboardState['storage']> };
 
   constructor(ctx: HubContext) {
@@ -23,7 +25,7 @@ export class StateParts {
 
   /** A session as pages see it: with whether it waits for a key, and whether it has the session tools. */
   sessionView(s: SessionInfo, tools = this.ctx.tokens.sessionsWithTools()): SessionInfo {
-    const asking = this.ctx.asking.get(s.id);
+    const asking = this.ctx.asking.get(s.id) ?? (this.ctx.waitingForScreen.has(s.id) ? 'its screen to be shown (prompts wait for it)' : undefined);
     const has = tools.has(s.id);
     return asking || has ? { ...s, ...(asking ? { asking } : {}), ...(has ? { tools: true } : {}) } : s;
   }
@@ -84,12 +86,13 @@ export class StateParts {
       case 'origins': return this.origins();
       case 'readers': { const agy = this.readers().agy?.status; return agy ? { agy } : undefined; }
       case 'published': return this.published;
+      case 'pendingDevices': { const p = this.pendingDevices(); return p.length ? p : undefined; }
     }
   }
 
   static readonly PARTS: Part[] = [
     'devices', 'tailnet', 'queued', 'assistant', 'overseer', 'models', 'storage', 'artifacts', 'artifactsListedAt',
-    'artifactsListing', 'groups', 'pinned', 'origins', 'readers', 'published',
+    'artifactsListing', 'groups', 'pinned', 'origins', 'readers', 'published', 'pendingDevices',
   ];
 
   full(): DashboardState {

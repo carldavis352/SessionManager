@@ -6,12 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import type { DeviceInfo, ManagerMessage, SessionInfo, WorkerMessage, WorkerReply } from '../src/shared/protocol/index.ts';
-import type { HubOptions } from '../src/manager/hub/index.ts';
+import type { Hub, HubOptions } from '../src/manager/hub/index.ts';
 import { createManagerServer } from '../src/manager/server.ts';
 import { device, makeHub, until } from './manager-helpers.ts';
 
 export const WORKER_TOKEN = ['worker', 'token', 'for', 'tests', '0123456789'].join('-');
 export const DASHBOARD_TOKEN = ['dashboard', 'token', 'for', 'tests', '0123456789'].join('-');
+
+/** The hub behind each test server, by port, so a fake worker can be given its device's own token. */
+const hubs = new Map<number, Hub>();
 
 export async function startServer(options: HubOptions = {}) {
   const webDir = mkdtempSync(join(tmpdir(), 'sm-web-'));
@@ -23,6 +26,7 @@ export async function startServer(options: HubOptions = {}) {
   const { server, close } = createManagerServer(hub, { workerToken: WORKER_TOKEN, dashboardToken: DASHBOARD_TOKEN, webDir });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
+  hubs.set(port, hub);
   const base = `http://127.0.0.1:${port}`;
   /** An API call; `token` false sends none. */
   const api = async (method: string, path: string, body?: unknown, token: string | false = DASHBOARD_TOKEN, headers: Record<string, string> = {}) => {
@@ -59,7 +63,9 @@ export async function signIn(base: string, password = DASHBOARD_TOKEN): Promise<
 
 /** A fake worker over a real socket: says hello, answers requests with `answer`. */
 export async function socketWorker(port: number, d: DeviceInfo = device(), sessions: SessionInfo[] = [],
-  answer: (m: ManagerMessage) => Partial<Omit<WorkerReply, 'type' | 'requestId'>> | undefined = () => undefined, token = WORKER_TOKEN) {
+  answer: (m: ManagerMessage) => Partial<Omit<WorkerReply, 'type' | 'requestId'>> | undefined = () => undefined, given?: string) {
+  // An enrolled device, with its own token, unless a token (the shared one, say) is given.
+  const token = given ?? hubs.get(port)!.ctx.deviceTokens.issue(d.id);
   const ws = new WebSocket(`ws://127.0.0.1:${port}/worker`, { headers: { authorization: `Bearer ${token}` }, perMessageDeflate: false });
   const state = { closed: false };
   ws.on('close', () => { state.closed = true; });
@@ -74,6 +80,12 @@ export async function socketWorker(port: number, d: DeviceInfo = device(), sessi
   });
   await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject); });
   send({ type: 'hello', device: d, sessions });
+  // An enrolled one is taken in at once: wait for that, and for the fresh screen it is asked for to arrive.
+  const hub = hubs.get(port);
+  if (hub && !given) {
+    await until(() => hub.ctx.workers.has(d.id));
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
   return { ws, received, send, state, enrolled: () => (received.find(m => m.type === 'enrolled') as { token?: string } | undefined)?.token, close: () => ws.close() };
 }
 

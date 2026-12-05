@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { QueuedPrompt } from '../../shared/protocol/index.ts';
 import { isAppSessionId } from '../../shared/protocol/index.ts';
-import { promptText, toolPromptProblem } from '../text/prompttext.ts';
+import { promptText, toolPromptText } from '../text/prompttext.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError } from './errors.ts';
@@ -24,19 +24,20 @@ export function resumable(sessionId: string): boolean {
 
 /** What a tool's prompt waits for when the manager has not seen the session's screen since it (re)started or reconnected. */
 export const SCREEN_UNKNOWN = 'its screen to be shown';
+/** How often a fresh screen is asked for while prompts wait for one, and when the session shows that they wait. */
+const SCREEN_ASK_MS = 15_000;
+const SCREEN_STALE_MS = 60_000;
 
 /**
  * A prompt as it may go to a worker: text only (no control characters, so never keys), not empty,
- * not too long, and for anything but the owner on the page, none of what a tool may not start with.
+ * not too long; for anything but the owner on the page, one that cannot start as a command.
  */
 export function checkedPrompt(text: unknown, caller: Caller): string {
   if (typeof text !== 'string') throw new HubError('Prompt must be text');
   const clean = promptText(text);
   if (!clean.trim()) throw new HubError('Prompt is empty');
   if (clean.length > MAX_PROMPT) throw new HubError(`The prompt is too long (at most ${MAX_PROMPT.toLocaleString('en')} characters)`);
-  const problem = caller.owner ? undefined : toolPromptProblem(clean);
-  if (problem) throw new HubError(problem, 403);
-  return clean;
+  return caller.owner ? clean : toolPromptText(clean);
 }
 
 export class Prompts {
@@ -44,6 +45,8 @@ export class Prompts {
   private asking: Asking;
   /** What the manager says to a session by itself, held while it waits for a key. */
   private held = new Map<string, string[]>();
+  /** When a fresh screen was last asked for, for sessions whose held prompts wait for one. */
+  private screenAsked = new Map<string, number>();
   /** Sessions a held prompt is being typed into now, so a slow worker does not get it twice. */
   private releasing = new Set<string>();
 
@@ -137,6 +140,31 @@ export class Prompts {
       }
       this.ctx.ask(deviceId, { type: 'prompt', sessionId: q.sessionId, text: q.text, source: q.from ? 'tool' : 'owner' })
         .then(() => { if (this.ctx.store.sessions.dequeue(q.id)) this.ctx.changes.part('queued'); }, () => {});
+    }
+  }
+
+  /**
+   * Prompts held for a screen the manager has not seen: a fresh one is asked for every 15 seconds,
+   * and after a minute the session shows that its prompts wait for it (the owner can cancel them).
+   * Nothing is dropped.
+   */
+  watchScreens(now = Date.now()): void {
+    const stale = new Set<string>();
+    for (const q of this.ctx.store.sessions.queued()) {
+      if (q.waitsFor !== SCREEN_UNKNOWN) continue;
+      const s = this.ctx.sessions.get(q.sessionId);
+      if (!s || s.status !== 'running' || !this.ctx.online(s.deviceId) || this.ctx.terminals.get(s.id)?.known) continue;
+      if (now - (this.screenAsked.get(s.id) ?? 0) >= SCREEN_ASK_MS) {
+        this.screenAsked.set(s.id, now);
+        this.ctx.send(s.deviceId, { type: 'resend', sessionId: s.id, snapshot: true });
+      }
+      if (now - Date.parse(q.queuedAt) >= SCREEN_STALE_MS) stale.add(s.id);
+    }
+    for (const id of new Set([...this.ctx.waitingForScreen, ...stale])) {
+      if (stale.has(id) === this.ctx.waitingForScreen.has(id)) continue;
+      if (stale.has(id)) this.ctx.waitingForScreen.add(id);
+      else this.ctx.waitingForScreen.delete(id);
+      this.ctx.changes.session(id);
     }
   }
 

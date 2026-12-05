@@ -4,6 +4,7 @@
 // folder); only paths a worker returned for a session are ever pasted into that session.
 import type { DeviceInfo, SessionInfo } from '../../shared/protocol/index.ts';
 import { MAX_UPLOAD_BYTES, isTerminal, sanitizeFileName } from '../../shared/protocol/index.ts';
+import { promptText } from '../text/prompttext.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError, fields } from './errors.ts';
@@ -125,7 +126,7 @@ export class Uploads {
     if (session.status !== 'running' || !this.ctx.online(session.deviceId)) return { placed: false, why: 'It is not running here now' };
     const asked = this.asking.waitsForKey(sessionId);
     if (asked) return { placed: false, why: `It is waiting for ${asked}` };
-    this.ctx.send(session.deviceId, { type: 'input', sessionId, data: `\x1b[200~${(paths as string[]).join(' ')} \x1b[201~` });
+    this.ctx.send(session.deviceId, { type: 'input', sessionId, data: `\x1b[200~${promptText((paths as string[]).join(' ')).replace(/\n/g, ' ')} \x1b[201~` });
     return { placed: true };
   }
 }

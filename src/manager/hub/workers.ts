@@ -5,6 +5,7 @@ import type { ChatMessage, DeviceInfo, SessionHead, SessionInfo, WorkerMessage }
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import type { Dashboards } from './dashboards.ts';
+import type { Enrollment } from './enrollment.ts';
 import type { Prompts } from './prompts.ts';
 import { resumable } from './prompts.ts';
 import { DEFAULT_SIZE } from './terminal.ts';
@@ -17,6 +18,7 @@ export class Workers {
   private dashboards: Dashboards;
   private asking: Asking;
   private prompts: Prompts;
+  private enrollment: Enrollment;
   private offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** After new messages were kept: (session, the seq before them). Tasks and artifacts read them. */
   readonly onMessages: ((sessionId: string, afterSeq: number) => void)[] = [];
@@ -27,8 +29,10 @@ export class Workers {
   /** A worker could not read an agy conversation. */
   onReaderTrouble: (deviceId: string, sample: unknown) => void = () => {};
 
-  constructor(ctx: HubContext, dashboards: Dashboards, asking: Asking, prompts: Prompts) {
+  constructor(ctx: HubContext, dashboards: Dashboards, asking: Asking, prompts: Prompts, enrollment: Enrollment) {
     this.ctx = ctx;
+    this.enrollment = enrollment;
+    enrollment.admitted = (link, h) => this.hello(link, h.device, h.sessions, h.heads);
     this.dashboards = dashboards;
     this.asking = asking;
     this.prompts = prompts;
@@ -36,6 +40,7 @@ export class Workers {
 
   message(link: WorkerLink, m: WorkerMessage): void {
     if (m.type === 'hello') return this.hello(link, m.device, m.sessions, m.heads);
+    if (m.type === 'enrolledAck') return this.enrollment.ack(link, m.deviceId);
     const deviceId = this.ctx.linkDevice.get(link);
     if (!deviceId) return; // nothing is accepted before hello
     switch (m.type) {
@@ -137,6 +142,7 @@ export class Workers {
     const deviceId = this.ctx.linkDevice.get(link);
     this.ctx.linkDevice.delete(link);
     this.ctx.requests.closed(link);
+    this.enrollment.closed(link);
     if (!deviceId || this.ctx.workers.get(deviceId) !== link) return;
     this.ctx.workers.delete(deviceId);
     const device = this.ctx.devices.get(deviceId);
@@ -157,30 +163,15 @@ export class Workers {
     this.offlineTimers.set(deviceId, timer);
   }
 
-  /**
-   * Whether this link may speak for this device: with the device's own token, that device only;
-   * with the shared enrollment token, a device not enrolled yet, which is enrolled now (its worker
-   * is sent its own token). An impostor with the shared token cannot take over an enrolled device.
-   */
-  private admit(link: WorkerLink, deviceId: string): boolean {
-    const c = link.credential;
-    if (!c) return true;
-    if (c.deviceId) return c.deviceId === deviceId;
-    if (!c.enrolling || this.ctx.deviceTokens.enrolled(deviceId)) return false;
-    const token = this.ctx.deviceTokens.issue(deviceId);
-    link.credential = { deviceId };
-    link.send({ type: 'enrolled', deviceId, token });
-    this.log(`Enrolled ${deviceId}: it connects with its own token from now on.`);
-    return true;
-  }
-
   /** Lines for the manager's log. */
   log: (line: string) => void = line => console.log(line);
 
   private hello(link: WorkerLink, device: DeviceInfo, reported: SessionInfo[], heads?: Record<string, SessionHead>): void {
     if (this.ctx.linkDevice.has(link) && this.ctx.linkDevice.get(link) !== device.id) return; // one link, one device
-    if (!this.admit(link, device.id)) {
-      this.log(`Refused a worker that said it was ${device.id.slice(0, 80)}: ${this.ctx.deviceTokens.enrolled(device.id) ? 'that device is enrolled, and connects with its own token' : 'its token is for another device'}.`);
+    const verdict = this.enrollment.check(link, { device, sessions: reported, heads }, link.address);
+    if (verdict === 'pending') return;
+    if (verdict === 'refuse') {
+      this.log(`Refused a worker that said it was ${device.id.slice(0, 80)}: that device connects with its own token.`);
       link.close();
       return;
     }

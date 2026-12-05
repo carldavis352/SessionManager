@@ -19,6 +19,10 @@ export function accessRoutes(router: Router, dashboardToken: string): void {
     changes: r.hub.ctx.store.audit.list(100),
   }), { scope: 'owner' });
 
+  // A computer waiting with the shared token: approved (it gets its own token) or turned away.
+  router.post('/api/access/computers/:id/approve', async r => { await r.body(); r.hub.enrollment.approve(r.params[0]!); return { ok: true }; }, { scope: 'owner' });
+  router.post('/api/access/computers/:id/reject', async r => { await r.body(); r.hub.enrollment.reject(r.params[0]!); return { ok: true }; }, { scope: 'owner' });
+
   // Takes a computer's token back: its worker is cut off, and has to enroll again with the shared token.
   router.delete('/api/access/computers/:id', r => {
     if (!r.hub.ctx.deviceTokens.revoke(r.params[0]!)) throw new HubError('That computer has no token', 404);

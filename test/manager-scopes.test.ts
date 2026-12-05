@@ -79,11 +79,12 @@ test('a prompt says whether the owner typed it; a tool\'s may not start a shell 
     await s.api('POST', '/api/sessions', { deviceId: 'dev-1', provider: 'claude', cwd: '/home/alex/projects/app', prompt: 'hi' }, ai);
     const starts = w.received.filter(m => m.type === 'start') as { source?: string }[];
     assert.deepEqual(starts.map(m => m.source), ['owner', 'tool']);
-    for (const token of [ai, tools]) {
-      const res = await s.api('POST', `/api/sessions/${sid(1)}/prompt`, { text: '  !rm -rf ~' }, token);
-      assert.equal(res.status, 403);
-    }
+    // A tool's prompt that a CLI would run as a command goes as words, after a plain first line; the owner's as typed.
+    for (const token of [ai, tools, undefined]) assert.equal((await s.api('POST', `/api/sessions/${sid(1)}/prompt`, { text: '  !rm -rf ~' }, token)).status, 200);
     assert.equal((await s.api('POST', `/api/sessions/${sid(1)}/prompt`, { text: '!git status' }, false, owner)).status, 200);
+    const last = (w.received.filter(m => m.type === 'prompt') as { text: string }[]).slice(-4).map(p => p.text);
+    const asWords = `Prompt:${'\n'}  !rm -rf ~`;
+    assert.deepEqual(last, [asWords, asWords, asWords, '!git status']);
   } finally { w.close(); await s.close(); }
 });
 

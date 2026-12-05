@@ -9,6 +9,7 @@ import { Chat } from './chat.ts';
 import { HubContext } from './context.ts';
 import { Dashboards } from './dashboards.ts';
 import { Devices } from './devices.ts';
+import { Enrollment } from './enrollment.ts';
 import { Artifacts, Readers } from './extras.ts';
 import { Groups } from './groups.ts';
 import { Models } from './models.ts';
@@ -37,6 +38,7 @@ export class Hub {
   readonly asking: Asking;
   readonly prompts: Prompts;
   readonly workers: Workers;
+  readonly enrollment: Enrollment;
   readonly models: Models;
   readonly skills: Skills;
   readonly tasks: Tasks;
@@ -58,9 +60,12 @@ export class Hub {
     const ctx = this.ctx = new HubContext(store, this.tokens, options);
     this.parts = new StateParts(ctx);
     this.dashboards = new Dashboards(ctx, this.parts);
+    this.tokens.onRevoke.push(id => this.dashboards.closeGrant(id));
     this.asking = new Asking(ctx);
     this.prompts = new Prompts(ctx, this.asking);
-    this.workers = new Workers(ctx, this.dashboards, this.asking, this.prompts);
+    this.enrollment = new Enrollment(ctx);
+    this.parts.pendingDevices = () => this.enrollment.pending();
+    this.workers = new Workers(ctx, this.dashboards, this.asking, this.prompts, this.enrollment);
     this.models = new Models(ctx, this.parts);
     this.skills = new Skills(ctx, this.prompts, this.asking);
     this.tasks = new Tasks(ctx, this.skills);
@@ -97,6 +102,7 @@ export class Hub {
   tick(now = Date.now()): void {
     try {
       this.prompts.release();
+      this.prompts.watchScreens(now);
       this.taskWatch.check(now);
     } catch (e) {
       console.error('The periodic look at sessions failed', e);
@@ -142,6 +148,7 @@ export class Hub {
     this.asking.close();
     this.dashboards.close();
     this.workers.close();
+    this.enrollment.close();
     this.ctx.close();
   }
 }

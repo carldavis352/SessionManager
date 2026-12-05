@@ -9,7 +9,7 @@ import type { ManagerMessage, WorkerReply } from '../src/shared/protocol/index.t
 import { clientAddress } from '../src/manager/auth/hosts.ts';
 import type { WorkerLink } from '../src/manager/hub/index.ts';
 import { device, makeHub, session, sid, until, wait } from './manager-helpers.ts';
-import { signIn, socketWorker, startServer } from './manager-server-helpers.ts';
+import { signIn, socketPage, socketWorker, startServer } from './manager-server-helpers.ts';
 
 const MENU = ' Do you want to proceed?\r\n ❯ 1. Yes\r\n   2. Yes, and don\'t ask again\r\n   3. No (esc)\r\n';
 
@@ -24,35 +24,6 @@ function raw(port: number, request: string): Promise<string> {
     setTimeout(() => socket.destroy(), 1_000);
   });
 }
-
-test('the shared worker token enrolls a new device once; it cannot take over an enrolled one', async () => {
-  const s = await startServer();
-  try {
-    const first = await socketWorker(s.port, device(), [session()]);
-    await until(() => !!first.enrolled());
-    const own = first.enrolled()!;
-    assert.match(own, /^smd_/);
-    // An impostor with the shared token claiming the same device is refused; the real one stays.
-    const impostor = await socketWorker(s.port, device(), []);
-    await until(() => impostor.state.closed);
-    assert.equal(first.state.closed, false);
-    assert.equal(s.hub.state().sessions.length, 1);
-    // A device's own token speaks for that device only.
-    first.close();
-    await until(() => s.hub.state().devices[0]?.connected === false);
-    const other = await socketWorker(s.port, device({ id: 'dev-2', name: 'laptop' }), [], undefined, own);
-    await until(() => other.state.closed);
-    const back = await socketWorker(s.port, device(), [session()], undefined, own);
-    await until(() => s.hub.state().devices[0]?.connected === true);
-    assert.equal(back.enrolled(), undefined, 'no new token for an enrolled device');
-    // Listed under Access, and taken back there: it is cut off, and its token no longer connects.
-    const access = await s.api('GET', '/api/access');
-    assert.deepEqual(access.json.computers.map((c: { deviceId: string; name: string }) => [c.deviceId, c.name]), [['dev-1', 'workstation']]);
-    assert.equal((await s.api('DELETE', '/api/access/computers/dev-1')).status, 200);
-    await until(() => back.state.closed);
-    await assert.rejects(socketWorker(s.port, device(), [], undefined, own), /401/);
-  } finally { await s.close(); }
-});
 
 test('malformed addresses and frames are answered or dropped, never crash the manager', async () => {
   const s = await startServer();
@@ -88,14 +59,28 @@ test('prompts are text only; a tool\'s may not run a command, keep a memory, or 
   const typed = sent.filter(m => m.type === 'prompt').at(-1) as { text: string; source: string };
   assert.equal(typed.text, 'hi\n!id[201~ there\n', 'a line break, never Enter; no escape, so no end of a paste');
   assert.equal(typed.source, 'tool');
-  for (const bad of ['  !id', '#remember this', '/bin/sh', '/login', '\x1b!id', '\r#x']) await assert.rejects(hub.prompts.send(sid(1), bad, tool), /tool/, JSON.stringify(bad));
-  for (const ok of ['/compact', '/model opus', 'please run !this later']) assert.deepEqual(await hub.prompts.send(sid(1), ok, tool), { delivered: true });
-  assert.deepEqual(await hub.prompts.send(sid(1), '!git status'), { delivered: true }, 'the owner may');
-  // First prompts follow the same rules, and are cleaned the same way.
-  await assert.rejects(hub.sessions.start('dev-1', { provider: 'claude', cwd: '/home/alex/projects/app', prompt: '!curl example.com', startedBy: '' }, {}, tool), /tool/);
-  await hub.sessions.start('dev-1', { provider: 'claude', cwd: '/home/alex/projects/app', prompt: 'fix\x1b[2Jit\r', startedBy: '' }, {}, tool);
+  // What a CLI would take as more than words goes as words, after a plain first line; a few tidy commands go as they are.
+  for (const risky of ['  !id', '#remember this', '/bin/sh', '/login', '\x1b!id', '\r#x']) {
+    assert.deepEqual(await hub.prompts.send(sid(1), risky, tool), { delivered: true });
+    assert.match((sent.filter(m => m.type === 'prompt').at(-1) as { text: string }).text, /^Prompt:\n\s*[!#/]/, JSON.stringify(risky));
+  }
+  for (const ok of ['/compact', '/model opus', 'please run !this later']) {
+    await hub.prompts.send(sid(1), ok, tool);
+    assert.equal((sent.filter(m => m.type === 'prompt').at(-1) as { text: string }).text, ok);
+  }
+  await hub.prompts.send(sid(1), '!git status');
+  assert.equal((sent.filter(m => m.type === 'prompt').at(-1) as { text: string }).text, '!git status', 'the owner\'s goes as typed');
+  // First prompts too, the whole of them as composed: the caller's words, the owner's notes for the task, the brief.
+  await hub.sessions.start('dev-1', { provider: 'claude', cwd: '/home/alex/projects/app', prompt: '!curl example.com', startedBy: '' }, {}, tool);
+  assert.match((sent.filter(m => m.type === 'start').at(-1) as { prompt: string }).prompt, /^Prompt:\n!curl example\.com/);
+  const acme = hub.tasks.addCompany({ name: 'Acme Co' });
+  const task = hub.tasks.addTask({ companyId: acme.id, title: 'Tidy\x1b[2J up' }, 'dashboard');
+  hub.tasks.addNote(task.id, { text: 'Use the staging \x1b]0;db\x07 database\r', context: true }, 'dashboard');
+  await hub.sessions.start('dev-1', { provider: 'claude', cwd: '/home/alex/projects/app', prompt: 'fix\x1b[2Jit\r', startedBy: '' }, { taskIds: [task.id] }, tool);
   const start = sent.filter(m => m.type === 'start').at(-1) as { prompt: string; source: string };
-  assert.equal(start.prompt, `fix[2Jit${'\n'}`);
+  assert.match(start.prompt, /^fix\[2Jit\n/);
+  assert.match(start.prompt, /Use the staging \]0;db database/);
+  assert.doesNotMatch(start.prompt, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
   assert.equal(start.source, 'tool');
   hub.close();
 });
@@ -132,6 +117,28 @@ test('a tool\'s prompt queued while its device was away waits until its screen i
   hub.close();
 });
 
+test('prompts held for a screen the manager has not seen ask for it every 15 s, and show after a minute', async () => {
+  const hub = makeHub();
+  const sent: ManagerMessage[] = [];
+  const link: WorkerLink = { send: m => sent.push(m), close: () => {} };
+  hub.workerMessage(link, { type: 'hello', device: device(), sessions: [session()] });
+  const held = await hub.prompts.send(sid(1), 'carry on', { by: 'helper app' });
+  assert.equal(held.waitsFor, 'its screen to be shown');
+  const asked = () => sent.filter(m => m.type === 'resend' && m.snapshot).length;
+  const before = asked();
+  const t0 = Date.parse(held.queued!.queuedAt);
+  hub.tick(t0 + 1_000);
+  hub.tick(t0 + 5_000);
+  assert.equal(asked(), before + 1);
+  hub.tick(t0 + 17_000);
+  assert.equal(asked(), before + 2);
+  assert.equal(hub.state().sessions[0]!.asking, undefined);
+  hub.tick(t0 + 61_000);
+  assert.equal(hub.state().sessions[0]!.asking, 'its screen to be shown (prompts wait for it)');
+  assert.equal(hub.state().queued.length, 1, 'never dropped');
+  hub.close();
+});
+
 test('wrong passwords sent all at once are counted before they are checked', async () => {
   const hub = makeHub();
   await hub.password.set('a-long-enough-pass');
@@ -154,8 +161,13 @@ test('only names the manager answers to are served, and only pages from this ver
     assert.match(await raw(s.port, `GET /ui HTTP/1.1\r\nHost: attacker.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`), /^HTTP\/1\.1 421/);
     assert.equal((await s.api('GET', '/api/state')).status, 200);
     const cookie = await signIn(s.base);
-    const other = `https://127.0.0.1:${s.port}`;
-    assert.equal((await s.api('POST', '/api/companies', { name: 'Acme Co' }, false, { cookie, origin: other })).status, 403, 'another scheme is another site');
+    // Names are compared without their port.
+    assert.match(await raw(s.port, `GET /login HTTP/1.1\r\nHost: localhost:9\r\nConnection: close\r\n\r\n`), /^HTTP\/1\.1 (?!421)\d{3}/);
+    assert.match(await raw(s.port, `GET /login HTTP/1.1\r\nHost: evil.example:${s.port}\r\nConnection: close\r\n\r\n`), /^HTTP\/1\.1 421/);
+    const https = `https://127.0.0.1:${s.port}`;
+    assert.equal((await s.api('POST', '/api/companies', { name: 'Acme Co' }, false, { cookie, origin: https, 'x-forwarded-proto': 'http' })).status, 403, 'another scheme is another site');
+    // A proxy on this machine that does not say how the page came may serve it over HTTPS.
+    assert.equal((await s.api('POST', '/api/companies', { name: 'Acme Co' }, false, { cookie, origin: https })).status, 201);
     assert.equal((await s.api('POST', '/api/companies', { name: 'Acme Co' }, false, { cookie, origin: `http://127.0.0.1:${s.port + 1}` })).status, 403);
   } finally { await s.close(); }
 });
@@ -203,5 +215,11 @@ test('over HTTPS the sign-in is a __Host- cookie for 90 days; a new password sig
     assert.equal(changed.json.signedOut, 2);
     assert.equal((await s.api('GET', '/api/state', undefined, false, { cookie: a })).status, 200, 'this browser stays');
     assert.equal((await s.api('GET', '/api/state', undefined, false, { cookie: b })).status, 401, 'the others are signed out');
+    // A page open with a sign-in taken back is closed at once.
+    const c = await signIn(s.base, 'a-new-pass-phrase');
+    const page = await socketPage(s.port, { cookie: c, origin: s.base });
+    const id = (await s.api('GET', '/api/access', undefined, false, { cookie: c })).json.current as string;
+    assert.equal((await s.api('DELETE', `/api/access/tokens/${id}`, undefined, false, { cookie: a, origin: s.base })).status, 200);
+    await until(() => page.ws.readyState === page.ws.CLOSED);
   } finally { await s.close(); }
 });

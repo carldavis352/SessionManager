@@ -98,17 +98,20 @@ test('wrong passwords are counted: after ten, only the dashboard token signs in 
   } finally { await s.close(); }
 });
 
-test('the limit is ten wrong tries per address and fifty overall in ten minutes', async () => {
+test('ten wrong tries refuse that address for ten minutes; many from everywhere only slow every try down', async () => {
   const store = new Store(':memory:');
   let now = Date.parse('2026-12-04T10:00:00Z');
-  const password = new Password(store.settings, () => now);
+  const password = new Password(store.settings, () => now, 0);
   await password.set('banana split');
   for (let i = 0; i < 10; i++) assert.equal(await password.check('wrong', '100.64.0.10'), 'wrong');
   assert.equal(await password.check('banana split', '100.64.0.10'), 'too many');
   // Another address still may.
   assert.equal(await password.check('banana split', '100.64.0.11'), 'right');
   for (let a = 12; a < 16; a++) for (let i = 0; i < 10; i++) await password.check('wrong', `100.64.0.${a}`);
-  assert.equal(await password.check('banana split', '100.64.0.99'), 'too many', 'fifty in all stops everyone');
+  // Fifty in all: the owner's right password still gets in, only more slowly.
+  const started = Date.now();
+  assert.equal(await password.check('banana split', '100.64.0.99'), 'right', 'never a lock-out for everyone');
+  assert.ok(Date.now() - started >= 15, 'slowed down');
   now += 10 * 60_000 + 1;
   assert.equal(await password.check('banana split', '100.64.0.10'), 'right', 'after ten minutes it may try again');
   await assert.rejects(password.set('short'), /at least 8/);

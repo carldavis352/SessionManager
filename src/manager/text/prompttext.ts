@@ -12,16 +12,16 @@ export function promptText(text: string): string {
 /** The slash commands a tool may send: ones that only tidy, show or switch, never run anything. */
 export const TOOL_COMMANDS: readonly string[] = ['/compact', '/clear', '/cost', '/status', '/context', '/model'];
 
+/** What goes before a tool's prompt that a CLI would otherwise take as more than words. */
+export const PROMPT_LINE = 'Prompt:';
+
 /**
- * Why a tool (anything but the owner typing on the page) may not send this, or undefined: it may not
- * start with "!" (a shell command), "#" (Claude Code's memory) or a slash command not in TOOL_COMMANDS.
+ * A tool's prompt (anything but the owner typing on the page) as it goes to a CLI: one starting
+ * with "!" (a shell command), "#" (Claude Code's memory) or a slash command other than those in
+ * TOOL_COMMANDS gets a neutral first line, so the CLI reads it as words.
  */
-export function toolPromptProblem(text: string): string | undefined {
+export function toolPromptText(text: string): string {
   const start = text.trimStart();
-  if (start.startsWith('!')) return 'A prompt from a tool cannot start with "!": the CLI would run it as a command.';
-  if (start.startsWith('#')) return 'A prompt from a tool cannot start with "#": Claude Code would keep it in its memory.';
-  if (start.startsWith('/') && !TOOL_COMMANDS.includes(start.split(/\s/, 1)[0]!)) {
-    return `A prompt from a tool may only use these commands: ${TOOL_COMMANDS.join(' ')}.`;
-  }
-  return undefined;
+  const risky = start.startsWith('!') || start.startsWith('#') || (start.startsWith('/') && !TOOL_COMMANDS.includes(start.split(/\s/, 1)[0]!));
+  return risky ? `${PROMPT_LINE}\n${text}` : text;
 }

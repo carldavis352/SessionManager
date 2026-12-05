@@ -47,8 +47,11 @@ export class Password {
     this.settings.set('password', `scrypt:${salt.toString('base64url')}:${key.toString('base64url')}`);
   }
 
-  /** Whether too many wrong tries came lately, from this address or from everywhere. */
-  private blocked(from: string): boolean {
+  /**
+   * Whether too many wrong tries came lately from this address (refused), and how many from
+   * everywhere (slowed down, never refused: the owner's right password always gets through).
+   */
+  private tally(from: string): { blocked: boolean; overall: number } {
     const now = this.now();
     let overall = 0;
     for (const [address, times] of this.wrong) {
@@ -57,7 +60,7 @@ export class Password {
       else this.wrong.delete(address);
       overall += recent.length;
     }
-    return (this.wrong.get(from)?.length ?? 0) >= TRIES_PER_ADDRESS || overall >= TRIES_OVERALL;
+    return { blocked: (this.wrong.get(from)?.length ?? 0) >= TRIES_PER_ADDRESS, overall };
   }
 
   /**
@@ -66,11 +69,14 @@ export class Password {
    * A wrong one is answered after a delay that grows with the wrong ones from that address.
    */
   async check(password: string, from = ''): Promise<PasswordCheck> {
-    if (this.blocked(from)) return 'too many';
+    const { blocked, overall } = this.tally(from);
+    if (blocked) return 'too many';
     const at = this.now();
     const times = this.wrong.get(from) ?? [];
     times.push(at);
     this.wrong.set(from, times);
+    // Many wrong tries from many addresses: every try waits (counted already), up to MAX_DELAY_MS.
+    if (overall >= TRIES_OVERALL) await new Promise(resolve => setTimeout(resolve, Math.min(Math.max(this.delayMs, 1) * 20 * (overall - TRIES_OVERALL + 1), MAX_DELAY_MS)));
     const [kind, salt, key] = (this.settings.get('password') ?? '').split(':');
     if (kind === 'scrypt' && salt && key && password && password.length <= PASSWORD_MAX) {
       const tried = await hash(password, Buffer.from(salt, 'base64url'));

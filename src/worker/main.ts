@@ -126,12 +126,23 @@ const handle = createHandler({
   home, roots: config.roots, uploadFolder, sessionTools: config.sessionTools, sessions, found, tools, reported,
   clis: () => clis, send, log,
   checkNow: () => refreshAgy(true).then(() => checkHealth()),
-  enrolled: token => void deviceToken.save(token).then(() => log('Enrolled with the manager: this computer has its own token now.'), e => log(`The device token could not be kept: ${(e as Error).message}`)),
+  // Approved by the owner: the token is kept, then the manager is told (it sends it again until then).
+  enrolled: (token, deviceId) => void deviceToken.save(token).then(() => {
+    if (deviceToken.current === token) send({ type: 'enrolledAck', deviceId });
+    log('Approved by the owner: this computer has its own token now.');
+  }, e => log(`The device token could not be kept: ${(e as Error).message}`)),
 });
 
 connection = new ManagerConnection({
   url: config.managerUrl,
   token: () => deviceToken.current ?? config.token,
+  // Its own token refused (taken back, or the manager lost it): connect with the shared token and wait for approval.
+  onRejected: () => {
+    if (!deviceToken.current) return false;
+    log('The manager no longer knows the token of this computer: connecting again, to be approved under Access.');
+    void deviceToken.clear();
+    return true;
+  },
   lookup: createTailnetLookup(),
   hello: async () => {
     lastDevice = await deviceInfo();

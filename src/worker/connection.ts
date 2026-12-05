@@ -53,6 +53,11 @@ export interface ConnectionOptions {
   maxBackoffMs?: number;
   /** Used after the manager rejects the token, so a fixed config is picked up without hammering it. */
   rejectedBackoffMs?: number;
+  /**
+   * The manager refused the token: returns true when that was the device's own token and it was
+   * dropped, so the next connect (at once) uses the shared token and waits for the owner's approval.
+   */
+  onRejected?: () => boolean;
   heartbeatMs?: number;
   outbox?: OutboxOptions;
 }
@@ -174,6 +179,11 @@ export class ManagerConnection {
     ws.on('error', err => {
       this.failures++;
       rejected = /Unexpected server response: 40[13]/.test(err.message);
+      if (rejected && this.options.onRejected?.()) {
+        rejected = false;
+        this.backoff = this.options.minBackoffMs ?? 1_000;
+        return;
+      }
       const problem = rejected
         ? 'The manager rejected the worker token. Check "token" in worker.json; retrying every minute.'
         : `Cannot reach the manager (${err.message}); retrying.`;

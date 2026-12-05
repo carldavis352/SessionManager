@@ -35,6 +35,7 @@ const workerShapes: Record<WorkerMessage['type'], Check> = {
   fileChanged: shape({ path: text, file: text }),
   // The sample itself is checked by asAgySample (transcripts/agysample.ts), where it is used.
   readerTrouble: shape({ provider: literal('agy'), sample: anyObject }),
+  enrolledAck: shape({ deviceId: id }),
   reply: shape(replyFields),
 };
 

@@ -1,13 +1,14 @@
-// The names this manager answers to. A request for any other Host is refused (421), so a web page
+// The names this manager answers to. A request for any other host name is refused (421), so a page
 // on another site whose name was pointed at this machine (DNS rebinding) cannot read or drive it.
-// Allowed: the names in manager.json's publicNames, this machine's name, its tailnet name and
-// addresses, localhost and the loopback addresses, and the address it listens on.
+// Names are compared without their port: rebinding is about the name. Allowed: manager.json's
+// publicNames, this machine's name, its tailnet name and addresses (from `tailscale status` and
+// this machine's own Tailscale addresses, IPv4 and IPv6), localhost and the loopback addresses.
 import type { IncomingMessage } from 'node:http';
-import { hostname } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 
-/** A Host header (or an origin's host) as name and port. */
+/** A Host header (or an origin's host) as name and port; names lower-case, IPv6 in brackets. */
 export function splitHost(host: string): { name: string; port?: string } | undefined {
-  const m = host.trim().toLowerCase().match(/^(\[[0-9a-f:.]+\]|[^:[\]]+)(?::(\d{1,5}))?$/);
+  const m = host.trim().toLowerCase().match(/^(\[[0-9a-f:.]+\]|[^:[\]\s/]+)(?::(\d{1,5}))?$/);
   return m ? { name: m[1]!.replace(/\.$/, ''), ...(m[2] ? { port: m[2] } : {}) } : undefined;
 }
 
@@ -25,32 +26,40 @@ export function clientAddress(req: IncomingMessage): string {
   return forwarded?.slice(0, 64) || peer;
 }
 
+/** Tailscale's address ranges: 100.64.0.0/10 and fd7a:115c:a1e0::/48. */
+const TAILNET_V4 = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+const TAILNET_V6 = /^fd7a:115c:a1e0:/i;
+
+/** This machine's own Tailscale addresses, as its network interfaces have them. */
+export function tailnetAddresses(): string[] {
+  const out: string[] = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) if (TAILNET_V4.test(a.address) || TAILNET_V6.test(a.address)) out.push(a.address);
+  }
+  return out;
+}
+
 export class Hosts {
   private names = new Set<string>();
-  private port?: string;
 
-  constructor(names: string[] = [], port?: number) {
-    this.port = port === undefined ? undefined : String(port);
-    this.add('localhost', '127.0.0.1', '[::1]', hostname(), ...names);
+  constructor(names: string[] = []) {
+    this.add('localhost', '127.0.0.1', '::1', hostname(), ...names, ...tailnetAddresses());
   }
 
-  /** More names (the tailnet's, once Tailscale is up). */
+  /** More names or addresses (with or without a port). */
   add(...names: (string | undefined)[]): void {
     for (const n of names) {
       if (!n) continue;
-      const name = n.trim().toLowerCase().replace(/\.$/, '');
-      this.names.add(name.includes(':') && !name.startsWith('[') ? `[${name}]` : name);
+      const bare = n.trim().toLowerCase();
+      // An IPv6 address alone; otherwise a host, maybe with a port.
+      const name = /^[0-9a-f:]+$/.test(bare) && bare.includes(':') ? `[${bare}]` : splitHost(bare)?.name;
+      if (name && name !== '0.0.0.0' && name !== '[::]') this.names.add(name);
     }
   }
 
-  setPort(port: number): void {
-    this.port = String(port);
-  }
-
-  /** Whether a Host header names this manager: a name it answers to, on its port or the default one. */
+  /** Whether a Host header names this manager (on any port). */
   allows(host: string | undefined): boolean {
     const h = host ? splitHost(host) : undefined;
-    if (!h || !this.names.has(h.name)) return false;
-    return h.port === undefined || this.port === undefined || h.port === this.port;
+    return !!h && this.names.has(h.name);
   }
 }

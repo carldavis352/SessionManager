@@ -11,6 +11,7 @@ import { checkBrowserMessage, checkWorkerMessage, parseMessage } from '../../sha
 import { encodeOutputFrame } from '../../shared/protocol/frames.ts';
 import { safeEqual } from '../auth/compare.ts';
 import { bearer, grantOf, sameOrigin } from '../auth/grant.ts';
+import { clientAddress } from '../auth/hosts.ts';
 import type { Hosts } from '../auth/hosts.ts';
 import type { Hub } from '../hub/index.ts';
 import type { BrowserLink, WorkerLink } from '../hub/types.ts';
@@ -70,18 +71,19 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
       const grant = grantOf(req, tokens.dashboardToken, hub.tokens);
       if (!grant) return refuse(401);
       if ((grant.kind !== 'master' && grant.kind !== 'browser') || !sameOrigin(req)) return refuse(403);
-      return pages.handleUpgrade(req, socket, head, ws => pages.emit('connection', ws, req));
+      return pages.handleUpgrade(req, socket, head, ws => pages.emit('connection', ws, req, grant.kind === 'browser' ? grant.id : undefined));
     }
     refuse(404);
   }));
 
   let lastRefused = '';
-  workers.on('connection', (ws: WebSocket, _req: IncomingMessage, credential: WorkerLink['credential']) => {
+  workers.on('connection', (ws: WebSocket, req: IncomingMessage, credential: WorkerLink['credential']) => {
     track(ws);
     const link: WorkerLink = {
       send: m => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); },
       close: () => ws.close(),
       credential,
+      address: clientAddress(req),
     };
     ws.on('message', raw => {
       const parsed = parseMessage<WorkerMessage>(String(raw), checkWorkerMessage);
@@ -95,12 +97,14 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
     ws.on('close', () => guarded('A worker leaving', () => hub.workerClosed(link)));
   });
 
-  pages.on('connection', (ws: WebSocket) => {
+  pages.on('connection', (ws: WebSocket, _req: IncomingMessage, grantId: string | undefined) => {
     track(ws);
     const link: BrowserLink = {
       send: m => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); },
       output: (sessionId, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(encodeOutputFrame(sessionId, data), { binary: true, compress: false }); },
       buffered: () => ws.bufferedAmount,
+      grantId,
+      close: () => ws.close(4001, 'Signed out'),
     };
     guarded('A page joining', () => hub.addBrowser(link));
     ws.on('message', (raw, binary) => {

@@ -10,6 +10,8 @@ export interface WorkerLink {
    * in-process (tests).
    */
   credential?: { deviceId?: string; enrolling?: boolean };
+  /** The address it connected from, for the owner to recognise a computer waiting to be approved. */
+  address?: string;
 }
 
 export interface BrowserLink {
@@ -18,6 +20,9 @@ export interface BrowserLink {
   output?(sessionId: string, data: string): void;
   /** Bytes waiting on the socket, not yet sent: a page that falls behind gets a snapshot later instead. */
   buffered?(): number;
+  /** The sign-in (token id) it was opened with, if not the dashboard token: taken back, the page is closed. */
+  grantId?: string;
+  close?(): void;
 }
 
 export interface HubOptions {

@@ -48,7 +48,10 @@ export function sameOrigin(req: IncomingMessage): boolean {
   if (origin === undefined) return true;
   let url: URL;
   try { url = new URL(origin); } catch { return false; }
-  return url.host.toLowerCase() === requestedHost(req) && url.protocol === (secure(req) ? 'https:' : 'http:');
+  if (url.host.toLowerCase() !== requestedHost(req)) return false;
+  if (url.protocol === (secure(req) ? 'https:' : 'http:')) return true;
+  // A proxy on this machine that does not say how the browser came (no X-Forwarded-Proto) may well serve HTTPS.
+  return url.protocol === 'https:' && fromLoopback(req) && req.headers['x-forwarded-proto'] === undefined;
 }
 
 /** A browser's sign-in, kept as long as the sign-in lasts. Only the server reads it (HttpOnly). */

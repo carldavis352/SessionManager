@@ -2,7 +2,7 @@
 // enrollment token (`enrolled`). Kept in a folder of the data folder that only this account can
 // read (0600 / 0700, and on Windows an ACL for this account alone), and used for every connect
 // after. Pairing codes will replace the shared enrollment token in a later version.
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ensurePrivateDir, writeFileAtomic } from '../shared/files.ts';
 import { restrictToUser } from './sessiontools.ts';
@@ -24,6 +24,11 @@ export class DeviceToken {
 
   get current(): string | undefined {
     return this.token;
+  }
+
+  async clear(): Promise<void> {
+    this.token = undefined;
+    await rm(this.file, { force: true });
   }
 
   async save(token: string, platform = process.platform): Promise<void> {

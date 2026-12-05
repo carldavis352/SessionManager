@@ -37,11 +37,12 @@ function realWorker(base: string, port: number, saved: { sessions: SessionInfo[]
     home, roots: [root], uploadFolder: join(home, 'Downloads'), sessionTools: false, sessions,
     tools: new SessionToolsFiles(join(base, 'data'), url), clis: () => clis, send, log: () => {}, checkNow: async () => {},
     // The device's own token, given on its first hello: used from then on.
-    enrolled: token => { saved.token = token; },
+    enrolled: (token, deviceId) => { saved.token = token; send({ type: 'enrolledAck', deviceId }); },
   });
   const connect = () => {
     connection = new ManagerConnection({
       url, token: () => saved.token ?? WORKER_TOKEN, log: () => {}, minBackoffMs: 50, maxBackoffMs: 200,
+      onRejected: () => (saved.token ? (saved.token = undefined, true) : false),
       hello: async () => ({ type: 'hello', device, sessions: sessions.list(), heads: sessions.heads() }),
       onMessage: handle, snapshot: id => sessions.snapshot(id),
     });
@@ -58,10 +59,14 @@ test('a session started from the API runs on a real worker, and survives the wor
   let w = realWorker(base, s.port, saved);
   try {
     let conn = w.connect();
+    // A new computer waits for the owner, with nothing to do, until approved.
+    await until(() => s.hub.state().pendingDevices?.length === 1);
+    assert.equal(s.hub.state().devices.length, 0);
+    assert.equal((await s.api('POST', '/api/access/computers/dev-e2e/approve', {})).status, 200);
     await until(() => s.hub.state().devices[0]?.connected === true);
-    // Enrolled on its first hello: it connects with its own token from now on.
-    await until(() => !!saved.token);
+    // Approved: it connects with its own token from now on.
     assert.match(saved.token!, /^smd_/);
+    assert.equal(s.hub.state().pendingDevices, undefined);
     const started = await s.api('POST', '/api/sessions', { deviceId: 'dev-e2e', provider: 'claude', cwd: join(w.root, 'app') });
     assert.equal(started.status, 201, started.text);
     const id: string = started.json.id;

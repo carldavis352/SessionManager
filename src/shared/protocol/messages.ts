@@ -74,6 +74,8 @@ export type WorkerMessage =
   | { type: 'fileChanged'; path: string; file: string }
   /** The map agy's conversations are read with no longer fits (agy was updated): a sample to work out a new one from. */
   | { type: 'readerTrouble'; provider: 'agy'; sample: unknown }
+  /** The device token from `enrolled` is saved: the manager stops sending it again. */
+  | { type: 'enrolledAck'; deviceId: string }
   | WorkerReply;
 
 /** Manager to worker. */

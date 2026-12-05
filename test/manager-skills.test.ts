@@ -87,7 +87,8 @@ test('a session gets its skills after its prompt and before a task\'s instructio
   assert.equal(host.starts()[2]!.prompt, undefined);
   // A skill only, no prompt: the skill is the prompt.
   await start(hub, 'host', APP, undefined, { skills: [style.id] });
-  assert.match(host.starts()[3]!.prompt!, /^## Skills\n/);
+  // A composed prompt that would start with "#" (Claude Code's memory) gets a plain first line when a tool starts it.
+  assert.match(host.starts()[3]!.prompt!, /^Prompt:\n## Skills\n/);
   await assert.rejects(start(hub, 'host', '', undefined, { skills: [style.id] }, 'tmux'), /not a terminal/);
   await assert.rejects(start(hub, 'host', APP, undefined, { skills: 'style' }), /given as a list/);
   assert.equal(host.starts().length, 4);

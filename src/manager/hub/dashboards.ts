@@ -59,6 +59,15 @@ export class Dashboards {
     this.views.delete(link);
   }
 
+  /** A sign-in was taken back: every page open with it is closed now. */
+  closeGrant(id: string): void {
+    for (const link of [...this.views.keys()]) {
+      if (link.grantId !== id) continue;
+      this.views.delete(link);
+      link.close?.();
+    }
+  }
+
   private schedule(soon: boolean): void {
     if (this.timer && (this.timerSoon || !soon)) return;
     clearTimeout(this.timer);

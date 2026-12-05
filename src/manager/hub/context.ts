@@ -31,6 +31,8 @@ export class HubContext {
   readonly workers = new Map<string, WorkerLink>();
   readonly linkDevice = new Map<WorkerLink, string>();
   readonly terminals = new Map<string, Terminal>();
+  /** Sessions whose held prompts have waited over a minute for a screen the manager has not seen. */
+  readonly waitingForScreen = new Set<string>();
   /** Sessions whose terminal waits for a key, and what for. */
   readonly asking = new Map<string, string>();
   // Kept here because workers report sessions without them.
@@ -230,6 +232,7 @@ export class HubContext {
     this.sessions.delete(sessionId);
     this.terminals.delete(sessionId);
     this.asking.delete(sessionId);
+    this.waitingForScreen.delete(sessionId);
     this.names.delete(sessionId);
     this.given.delete(sessionId);
     this.uploadsTo.delete(sessionId);

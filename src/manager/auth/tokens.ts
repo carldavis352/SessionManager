@@ -48,6 +48,8 @@ export class Tokens {
   private listings = new Map<string, AccessToken>();
   private noted = new Map<string, number>();
   private secret?: Buffer;
+  /** Told the id of each token taken back, so connections opened with it are closed at once. */
+  readonly onRevoke: ((id: string) => void)[] = [];
 
   constructor(store: TokenStore, settings: SettingsStore) {
     this.store = store;
@@ -156,6 +158,7 @@ export class Tokens {
     if (!this.listings.delete(id)) return false;
     this.noted.delete(id);
     this.store.remove(id);
+    for (const hook of this.onRevoke) hook(id);
     return true;
   }
 
