@@ -17,7 +17,8 @@ const MAX_ENTRIES = 2_000;
 const MAX_PATHS = 50_000;
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
-const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
+// ENOTDIR: a part of the path is a file (Linux and macOS say so where Windows says ENOENT).
+const missing = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
 
 /** Every file git has or would add (what it ignores is left out), for finding one by name. */
 export async function allFiles(place: RepoPlace): Promise<RepoAnswer> {

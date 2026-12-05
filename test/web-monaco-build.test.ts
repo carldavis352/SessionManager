@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMonaco } from '../scripts/build-monaco.ts';
 import { tempDir } from './git-helpers.ts';
@@ -17,7 +17,7 @@ test('the editor is built with the installed DOMPurify, and its workers are its 
     const purify = Object.keys(meta.inputs).filter(input => /purify/i.test(input));
     assert.deepEqual(purify.map(p => p.replaceAll('\\', '/').replace(/^.*node_modules\//, '')), ['dompurify/dist/purify.es.mjs']);
     const pinned = JSON.parse(readFileSync(join(root, 'node_modules', 'dompurify', 'package.json'), 'utf8')).version as string;
-    const legal = Object.keys(meta.outputs).filter(o => o.endsWith('.LEGAL.txt')).map(o => readFileSync(join(root, o), 'utf8')).join('\n');
+    const legal = Object.keys(meta.outputs).filter(o => o.endsWith('.LEGAL.txt')).map(o => readFileSync(isAbsolute(o) ? o : join(root, o), 'utf8')).join('\n');
     assert.match(legal, new RegExp(`DOMPurify ${pinned.replaceAll('.', '\\.')}`));
     assert.doesNotMatch(legal, /DOMPurify 3\.4\./);
     for (const file of ['monaco.js', 'monaco.css', 'editor.worker.js', 'ts.worker.js', 'json.worker.js', 'css.worker.js', 'html.worker.js']) {
