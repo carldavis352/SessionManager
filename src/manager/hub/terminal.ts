@@ -2,6 +2,7 @@
 // append never copies what is there), when it last drew, its size, and how far it has the
 // session's streams from its worker (for asking only for what it lacks after a reconnect).
 import type { SessionHead } from '../../shared/protocol/index.ts';
+import { withoutQueries } from '../../shared/termqueries.ts';
 
 /** The most kept of a session's output. */
 export const KEEP_OUTPUT = 256 * 1024;
@@ -62,6 +63,11 @@ export class TerminalBuffer {
  * that is in it, else from a line start near the cut (never inside an escape sequence).
  */
 export function replayTail(buffer: TerminalBuffer, max = REPLAY_MAX): string {
+  // Without the queries the CLI asked its terminal: a page drawing them again would answer them (termqueries.ts).
+  return withoutQueries(cutTail(buffer, max));
+}
+
+function cutTail(buffer: TerminalBuffer, max: number): string {
   const text = buffer.tail(max);
   const cleared = Math.max(text.lastIndexOf('\x1b[2J'), text.lastIndexOf('\x1b[?1049h'), text.lastIndexOf('\x1bc'));
   if (cleared > 0) return text.slice(cleared);

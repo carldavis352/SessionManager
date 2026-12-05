@@ -30,3 +30,9 @@ export function chooseKeys(option: ScreenChoice, options: readonly ScreenChoice[
 
 /** A yes or no question with no choices shown: the letter, then Enter. */
 export const yesNoKeys = (yes: boolean): string[] => [yes ? 'y' : 'n', '\r'];
+
+/**
+ * Text pasted into the terminal, without control characters (C0 and C1, Escape among them) but
+ * tabs and line breaks: pasted text cannot end a bracketed paste early or press keys.
+ */
+export const cleanPaste = (text: string): string => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');

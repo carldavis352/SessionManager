@@ -15,6 +15,8 @@ import { copyText } from '../lib/copy.ts';
 import { nav } from '../app/nav.ts';
 import { mirrorTerminalStyles } from './xtermstyles.ts';
 import { touchScroll } from './termtouch.ts';
+import { isQueryReply } from '../../../src/shared/termqueries.ts';
+import { cleanPaste } from '../logic/keys.ts';
 
 const RESIZE_SETTLE_MS = 200;
 
@@ -76,7 +78,10 @@ export function writeSnapshot(data: string, cols?: number, rows?: number): void 
   queued = [];
   term.reset();
   if (cols && rows && cols > 1 && rows > 1) term.resize(cols, rows);
+  // What the terminal says while drawing it again (answers to old queries) is not typed anywhere.
+  replaying++;
   term.write(data, () => {
+    replaying = Math.max(0, replaying - 1);
     requestAnimationFrame(fitNow);
     for (const listener of drawnListeners) listener();
   });
@@ -107,9 +112,20 @@ export function typeKeys(data: string): void {
   if (s && canType()) send({ type: 'input', sessionId: s.id, data });
 }
 
-term.onData(data => typeKeys(data));
+/** Snapshots being drawn: anything the terminal types meanwhile answers what was asked long ago. */
+let replaying = 0;
+/** The owner is at this terminal: the page in sight, the window focused, the terminal with the keyboard. */
+const atTerminal = () => document.visibilityState === 'visible' && document.hasFocus() && container.contains(document.activeElement);
+
 const typedListeners: ((data: string) => void)[] = [];
-term.onData(data => { for (const l of typedListeners) l(data); });
+term.onData(data => {
+  if (replaying > 0) return;
+  // Answers to a CLI's live queries come only from the page the owner is at: every other page
+  // showing the session would answer too, into it.
+  if (isQueryReply(data) && !atTerminal()) return;
+  typeKeys(data);
+  for (const l of typedListeners) l(data);
+});
 /** Called with what is typed into the terminal (Enter sends what was put in the CLI's input line). */
 export const onTyped = (listener: (data: string) => void): void => { typedListeners.push(listener); };
 
@@ -131,6 +147,16 @@ term.attachCustomKeyEventHandler(event => {
 });
 
 export const applicationCursor = (): boolean => term.modes.applicationCursorKeysMode;
+
+// Pasted text goes in as text: control characters (an Escape, or the end of a bracketed paste
+// that would let the rest run as keys) are taken out first. Pictures and files go to the prompt box.
+container.addEventListener('paste', event => {
+  if (event.clipboardData?.files.length) return;
+  const text = event.clipboardData?.getData('text/plain') ?? '';
+  event.preventDefault();
+  event.stopPropagation();
+  if (text) term.paste(cleanPaste(text));
+}, true);
 
 // ---- Size ----
 
