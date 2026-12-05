@@ -51,8 +51,9 @@ export interface TaskNote {
   title?: string;
   /** Given to every session for the task in its prompt, as context for the work. */
   context?: boolean;
-  /** When the owner last changed it. */
+  /** When it was last changed, and by whom when not by whoever wrote it. */
   editedAt?: string;
+  editedBy?: string;
   /** For a session's report: the files with changes where it works, as they were when it reported. */
   files?: TaskFile[];
 }
@@ -112,6 +113,8 @@ export interface Skill {
   body: string;
   /** Instructions written for one CLI, which its sessions get in place of `body`. */
   versions?: Partial<Record<SkillCli, string>>;
+  /** An AI app or a session's tools that wrote it; absent: the owner's own (or saved by the owner since). */
+  createdBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -126,7 +129,7 @@ export function skillText(skill: Pick<Skill, 'body' | 'versions'>, provider: Pro
 }
 
 /** A skill as lists show it, without its instructions. `clis`: those it has a version for; `anyCli`: it has one for the rest. */
-export type SkillInfo = Pick<Skill, 'id' | 'name' | 'description' | 'updatedAt'> & { size: number; clis?: SkillCli[]; anyCli: boolean };
+export type SkillInfo = Pick<Skill, 'id' | 'name' | 'description' | 'updatedAt' | 'createdBy'> & { size: number; clis?: SkillCli[]; anyCli: boolean };
 
 export interface Work {
   companies: Company[];

@@ -2,22 +2,31 @@
 // What sessions do for tasks (reports, keeping them going) is in taskwatch.ts.
 import { createHash, randomUUID } from 'node:crypto';
 import type { BoardWork, Company, Project, Task, TaskNote, TaskStatus, Work } from '../../shared/protocol/index.ts';
-import { COMMIT_EMAIL, skillClis, taskStatuses } from '../../shared/protocol/index.ts';
+import { COMMIT_EMAIL, isTerminal, skillClis, taskStatuses } from '../../shared/protocol/index.ts';
 import { DEFAULT_TASK_INSTRUCTIONS, asksOwner, reportForm } from '../text/taskreports.ts';
 import type { HubContext } from './context.ts';
-import { HubError, fields, flag, words } from './errors.ts';
+import { HubError, fields, flag, line, words } from './errors.ts';
 import type { Skills } from './skills.ts';
+import type { Caller } from './types.ts';
+import { callerOf, isOwnerScope } from './types.ts';
 
 /** Folders a session works in besides its own: a task names at most this many repositories and one more. */
 export const MAX_DIRS = 20;
 /** Repositories added to or taken out of a company or project in one go. */
 const MAX_REPOS_AT_ONCE = 1000;
+/** Notes a task keeps (a session's reports are notes too), and tasks a company has. */
+export const MAX_NOTES = 500;
+export const MAX_TASKS = 5000;
+/** Notes an AI app or a session's tools may add in a minute. */
+const NOTES_PER_MINUTE = 30;
 
 export class Tasks {
   private ctx: HubContext;
   private skills: Skills;
   /** Tasks whose session needs the owner in its terminal, and what for (set by taskwatch). */
   attention = new Map<number, string>();
+  /** When each AI app or session's tools last added notes, for the limit on how many. */
+  private noted = new Map<string, number[]>();
 
   constructor(ctx: HubContext, skills: Skills) {
     this.ctx = ctx;
@@ -32,24 +41,28 @@ export class Tasks {
     return {
       companies: this.store.companies(), projects: this.store.projects(),
       tasks: this.store.tasks().map(t => (this.attention.has(t.id) ? { ...t, attention: this.attention.get(t.id) } : t)),
-      skills: this.skills.list().map(({ id, name, description, updatedAt, body, versions }) => ({
-        id, name, description, updatedAt, size: Math.max(body.length, ...Object.values(versions ?? {}).map(v => v.length)),
-        anyCli: !!body.trim(), ...(versions ? { clis: skillClis.filter(c => versions[c]) } : {}),
-      })),
+      skills: this.skillInfos(),
       overseerSkills: this.skills.overseerSkills(),
     };
   }
 
   /** For pages: tasks without their notes (reports make them large), with what the board shows of them. */
   board(): BoardWork {
-    const { tasks, ...rest } = this.work();
     return {
-      ...rest,
-      tasks: tasks.map(({ notes, ...task }) => ({
-        ...task, noteCount: notes.length, notesKey: createHash('sha1').update(JSON.stringify(notes)).digest('base64url').slice(0, 12),
-        ...(asksOwner(notes.at(-1)) ? { blocked: true } : {}),
+      companies: this.store.companies(), projects: this.store.projects(), skills: this.skillInfos(), overseerSkills: this.skills.overseerSkills(),
+      tasks: this.store.boardTasks().map(({ lastNote, notesKey, ...task }) => ({
+        ...task, notesKey: createHash('sha1').update(notesKey).digest('base64url').slice(0, 12),
+        ...(this.attention.has(task.id) ? { attention: this.attention.get(task.id) } : {}),
+        ...(asksOwner(lastNote === undefined ? undefined : { text: lastNote }) ? { blocked: true } : {}),
       })),
     };
+  }
+
+  private skillInfos(): BoardWork['skills'] {
+    return this.skills.list().map(({ id, name, description, updatedAt, body, versions, createdBy }) => ({
+      id, name, description, updatedAt, size: Math.max(body.length, ...Object.values(versions ?? {}).map(v => v.length)),
+      anyCli: !!body.trim(), ...(versions ? { clis: skillClis.filter(c => versions[c]) } : {}), ...(createdBy ? { createdBy } : {}),
+    }));
   }
 
   company(id: unknown): Company {
@@ -76,14 +89,14 @@ export class Tasks {
   }
 
   private companyName(value: unknown, except?: string): string {
-    const name = words(value, 'A name', 80);
+    const name = line(value, 'A name', 80);
     if (name.toLowerCase() === 'other') throw new HubError('"Other" is where repositories without a company are listed; choose another name.');
     if (this.store.companies().some(c => c.id !== except && c.name.toLowerCase() === name.toLowerCase())) throw new HubError(`There is already a company called ${name}`, 409);
     return name;
   }
 
   private projectName(value: unknown, companyId: string, except?: string): string {
-    const name = words(value, 'A name', 80);
+    const name = line(value, 'A name', 80);
     if (this.store.projects().some(p => p.id !== except && p.companyId === companyId && p.name.toLowerCase() === name.toLowerCase())) {
       throw new HubError(`That company already has a project called ${name}`, 409);
     }
@@ -96,8 +109,10 @@ export class Tasks {
     return email || undefined;
   }
 
-  addCompany(body: unknown): Company {
+  /** An AI app or a session's tools may add a company, without a commit email (which changes git settings on the devices). */
+  addCompany(body: unknown, caller: Caller | string = 'dashboard'): Company {
     const f = fields(body);
+    if (f.commitEmail && !isOwnerScope(caller)) throw new HubError('Only the owner sets a company\'s commit email.', 403);
     const email = this.commitEmail(f.commitEmail);
     const company: Company = { id: randomUUID(), name: this.companyName(f.name), repos: [], ...(email ? { commitEmail: email } : {}) };
     this.store.saveCompany(company);
@@ -191,16 +206,19 @@ export class Tasks {
     return repos;
   }
 
-  addTask(body: unknown, by: string): Task {
+  addTask(body: unknown, who: Caller | string): Task {
+    const caller = callerOf(who);
+    const by = caller.by;
     const f = fields(body);
     const project = f.projectId ? this.project(f.projectId) : undefined;
     const company = project ? this.company(project.companyId) : this.company(f.companyId);
+    if (this.store.taskCount(company.id) >= MAX_TASKS) throw new HubError(`${company.name} has ${MAX_TASKS} tasks, as many as a company keeps: delete some first.`, 409);
     const repos = this.taskRepos(f.repos);
-    const skills = f.skills === undefined || f.skills === null ? [] : this.skills.listOf(f.skills);
+    const skills = f.skills === undefined || f.skills === null ? [] : this.skills.attachable(this.skills.listOf(f.skills), caller, []);
     const keepGoing = flag(f.keepGoing, 'keepGoing');
     const id = this.ctx.store.db.tx(() => {
       const id = this.store.addTask({
-        companyId: company.id, projectId: project?.id, title: words(f.title, 'A title', 200),
+        companyId: company.id, projectId: project?.id, title: line(f.title, 'A title', 200),
         description: words(f.description, 'The description', 20_000, false), status: f.status === undefined ? 'todo' : this.status(f.status), createdBy: by,
       });
       if (repos.length) this.store.setTaskRepos(id, repos);
@@ -213,15 +231,17 @@ export class Tasks {
   }
 
   /** projectId null takes it out of its project; note adds one; archived puts a done task in the archive or takes it out. */
-  updateTask(id: unknown, body: unknown, by: string): Task {
+  updateTask(id: unknown, body: unknown, who: Caller | string): Task {
+    const caller = callerOf(who);
+    const by = caller.by;
     const task = this.task(id);
     const f = fields(body);
     const repos = f.repos === undefined ? undefined : this.taskRepos(f.repos);
-    const skills = f.skills === undefined || f.skills === null ? undefined : this.skills.listOf(f.skills);
+    const skills = f.skills === undefined || f.skills === null ? undefined : this.skills.attachable(this.skills.listOf(f.skills), caller, task.skills);
     const keepGoing = flag(f.keepGoing, 'keepGoing');
     const archived = flag(f.archived, 'archived');
     const changes: Parameters<Tasks['store']['updateTask']>[1] = {};
-    if (f.title !== undefined) changes.title = words(f.title, 'A title', 200);
+    if (f.title !== undefined) changes.title = line(f.title, 'A title', 200);
     if (f.description !== undefined) changes.description = words(f.description, 'The description', 20_000, false);
     if (f.status !== undefined) changes.status = this.status(f.status);
     if (archived && (changes.status ?? task.status) !== 'done') throw new HubError('Only a done task can be archived');
@@ -236,7 +256,8 @@ export class Tasks {
       changes.projectId = null;
     }
     const note = f.note === undefined ? '' : words(f.note, 'The note', 10_000, false);
-    if (f.linkSession !== undefined) this.ctx.session(String(f.linkSession));
+    if (note) this.roomForNote(task.id, caller);
+    if (f.linkSession !== undefined) this.linkable(String(f.linkSession), caller);
     this.ctx.store.db.tx(() => {
       // Archiving, a note or a linked session alone leave when it last changed (the Done column's order) as it was.
       if (Object.keys(changes).length || repos || skills || keepGoing !== undefined) this.store.updateTask(task.id, changes);
@@ -272,12 +293,38 @@ export class Tasks {
     return this.task(taskId).notes;
   }
 
-  addNote(taskId: unknown, body: unknown, by: string): TaskNote {
+  /**
+   * A session a task is said to be worked on in: never a terminal or one started outside the app,
+   * and only the owner names one (a tool's session is noted on a task when it starts it for that task).
+   */
+  private linkable(sessionId: string, caller: Caller): void {
+    const s = this.ctx.session(sessionId);
+    if (!isOwnerScope(caller)) throw new HubError('Only the owner notes an existing session on a task.', 403);
+    if (isTerminal(s.provider) || s.external) throw new HubError('Only an AI session the app runs works on a task.', 409);
+  }
+
+  /** Whether one more note fits on the task, and (for an AI app or a session's tools) is not one too many this minute. */
+  private roomForNote(taskId: number, caller: Caller): void {
+    if (this.store.noteCount(taskId) >= MAX_NOTES) throw new HubError(`Task #${taskId} has ${MAX_NOTES} notes, as many as a task keeps: delete some first.`, 409);
+    if (isOwnerScope(caller)) return;
+    const now = Date.now();
+    const recent = (this.noted.get(caller.by) ?? []).filter(at => now - at < 60_000);
+    if (recent.length >= NOTES_PER_MINUTE) throw new HubError(`At most ${NOTES_PER_MINUTE} notes a minute: wait a moment.`, 429);
+    recent.push(now);
+    this.noted.set(caller.by, recent);
+  }
+
+  /** A note; only the owner gives one to the task's sessions (`context`). */
+  addNote(taskId: unknown, body: unknown, who: Caller | string): TaskNote {
+    const caller = callerOf(who);
     const task = this.task(taskId);
     const f = fields(body);
-    const id = this.store.addNote(task.id, {
-      at: new Date().toISOString(), by, text: words(f.text, 'The note', 10_000), title: words(f.title, 'A title', 200, false), context: flag(f.context, 'context') ?? false,
-    });
+    const context = flag(f.context, 'context') ?? false;
+    if (context && !isOwnerScope(caller)) throw new HubError('Only the owner gives a note to a task\'s sessions.', 403);
+    const text = words(f.text, 'The note', 10_000);
+    const title = line(f.title, 'A title', 200, false);
+    this.roomForNote(task.id, caller);
+    const id = this.store.addNote(task.id, { at: new Date().toISOString(), by: caller.by, text, title, context });
     this.changed();
     return this.store.note(id)!.note;
   }
@@ -289,15 +336,20 @@ export class Tasks {
     return found.note;
   }
 
-  updateNote(taskId: unknown, noteId: unknown, body: unknown): TaskNote {
+  /** The owner rewrites any note; an AI app or a session's tools only its own, and never one given to the task's sessions. */
+  updateNote(taskId: unknown, noteId: unknown, body: unknown, who: Caller | string = 'dashboard'): TaskNote {
+    const caller = callerOf(who);
     const note = this.noteOf(taskId, noteId);
     const f = fields(body);
     const changes: { title?: string; text?: string; context?: boolean } = {};
     if (f.text !== undefined) changes.text = words(f.text, 'The note', 10_000);
-    if (f.title !== undefined) changes.title = words(f.title, 'A title', 200, false);
+    if (f.title !== undefined) changes.title = line(f.title, 'A title', 200, false);
     const context = flag(f.context, 'context');
     if (context !== undefined) changes.context = context;
-    if (Object.keys(changes).length) this.store.updateNote(note.id, changes);
+    if (!isOwnerScope(caller) && (note.by !== caller.by || note.context || context)) {
+      throw new HubError('Only the owner changes a note someone else wrote, or one given to the task\'s sessions.', 403);
+    }
+    if (Object.keys(changes).length) this.store.updateNote(note.id, changes, caller.by);
     this.changed();
     return this.store.note(note.id)!.note;
   }

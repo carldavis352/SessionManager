@@ -37,7 +37,10 @@ export interface StartOptions {
   skills?: unknown;
   keepGoing?: unknown;
   name?: unknown;
+  /** Skills the session this carries on from had (moved work): given again, whoever asks. Never from a request. */
+  had?: string[];
 }
+
 
 /** A name the owner gives a session: one line, or undefined for none. */
 export function sessionName(name: unknown): string | undefined {
@@ -69,9 +72,11 @@ export class Sessions {
     this.ctx.store.sessions.setName(sessionId, name);
   }
 
-  /** The owner's notes that the sessions for these tasks are given in their prompts. */
+  /** The notes the owner gives the sessions for these tasks in their prompts, with who wrote (or last changed) each. */
   contextFor(taskIds: number[]): ContextNote[] {
-    return taskIds.flatMap(id => this.ctx.store.work.task(id)?.notes.filter(n => n.context).map(n => ({ taskId: id, ...(n.title ? { title: n.title } : {}), text: n.text })) ?? []);
+    return taskIds.flatMap(id => this.ctx.store.work.task(id)?.notes.filter(n => n.context).map(n => ({
+      taskId: id, ...(n.title ? { title: n.title } : {}), text: n.text, by: n.by, ...(n.editedBy ? { editedBy: n.editedBy } : {}),
+    })) ?? []);
   }
 
   /**
@@ -79,7 +84,7 @@ export class Sessions {
    * and report form go in its prompt); skills: exactly these, else its tasks' (and the overseer's
    * own in its folder); model and effort as asked, else the owner's choice for its CLI.
    */
-  async start(deviceId: string, request: StartRequest, options: StartOptions = {}, caller: Caller = { by: 'dashboard' }): Promise<SessionInfo> {
+  async start(deviceId: string, request: StartRequest, options: StartOptions = {}, caller: Caller = { by: 'dashboard', ownerScope: true }): Promise<SessionInfo> {
     if (!isProviderName(request.provider)) throw new HubError('Unknown CLI');
     const name = sessionName(options.name);
     const ids = [...new Set(options.taskIds ?? [])];
@@ -95,7 +100,8 @@ export class Sessions {
       && typeof request.cwd === 'string' && normPath(request.cwd) === normPath(this.ctx.overseer.folder);
     if (overseer && request.provider === 'agy') throw new HubError(AGY_NOT_OVERSEER, 403);
     const chosen = options.skills !== undefined && options.skills !== null;
-    let skills = chosen ? this.skills.listOf(options.skills)
+    // A skill an AI app wrote goes to a session the owner starts, or one for a task that has it.
+    let skills = chosen ? this.skills.attachable(this.skills.listOf(options.skills), caller, [...tasks.flatMap(t => t.skills), ...(options.had ?? [])])
       : this.skills.named([...new Set([...tasks.flatMap(t => t.skills), ...(overseer ? this.skills.overseerSkills() : [])])]);
     if (skills.length && isTerminal(request.provider)) throw new HubError('Skills are for an AI session, not a terminal.');
     const without = skillsWithout(skills, request.provider);
@@ -108,10 +114,12 @@ export class Sessions {
       request = { ...request, prompt: taskBrief(request.prompt, instructions, ids, !!options.review) };
     }
     // The whole first prompt as composed (the caller's words, notes, skills, the task's brief) is
-    // text only; a tool's cannot start as a command.
+    // text only. A tool's cannot start as a command, and nor can one the manager put together: a
+    // task's title or a skill an AI wrote is not the owner typing.
+    const composed = tasks.length > 0 || skills.length > 0;
     if (request.prompt !== undefined) {
       const clean = promptText(request.prompt);
-      request = { ...request, prompt: !clean.trim() ? undefined : caller.owner ? clean : toolPromptText(clean) };
+      request = { ...request, prompt: !clean.trim() ? undefined : caller.owner && !composed ? clean : toolPromptText(clean) };
     }
     if ((request.prompt?.length ?? 0) > MAX_PROMPT) {
       throw new HubError(`The prompt is too long with what the manager adds (${request.prompt!.length.toLocaleString('en')} characters; at most ${MAX_PROMPT.toLocaleString('en')}).`);
@@ -127,14 +135,15 @@ export class Sessions {
     if (dirs.length && !device?.addDirs) throw new HubError(`The app on ${device?.name ?? 'that device'} is too old to open several repositories in one session.`, 409);
     const choice = this.models.for(request, device);
     const { dirs: _d, model: _m, effort: _e, ...rest } = request;
-    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by, ...(request.prompt ? { source: caller.owner ? 'owner' as const : 'tool' as const } : {}) };
+    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by, ...(request.prompt ? { source: caller.owner && !composed ? 'owner' as const : 'tool' as const } : {}) };
     const typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
     if (typed) request = { ...request, prompt: undefined };
     const started = await this.ctx.request(deviceId, { type: 'start', ...request });
     if (!started) throw new HubError('Worker did not return a session', 502);
     const asked = (request.cols ?? 0) > 1 && (request.rows ?? 0) > 1;
     this.ctx.terminal(started.id).size = asked ? { cols: request.cols!, rows: request.rows! } : DEFAULT_SIZE;
-    if (typed) this.ctx.ask(deviceId, { type: 'prompt', sessionId: started.id, text: typed, source: caller.owner ? 'owner' : 'tool' }).catch(() => {});
+    // Typed once its screen is known and asks nothing (a trust question would take its Enter).
+    if (typed) this.prompts.sendWhenFree(started.id, typed);
     if (skills.length) this.skills.setGiven(started.id, skills.map(s => s.id));
     if (name) this.nameSession(started.id, name);
     this.noteOrigin(started, caller);

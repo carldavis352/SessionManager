@@ -13,7 +13,7 @@ function noteOf(r: Row): TaskNote {
   return {
     id: Number(r.id), at: String(r.at), by: String(r.by), text: String(r.text),
     ...(r.title ? { title: String(r.title) } : {}), ...(r.context ? { context: true } : {}),
-    ...(r.edited_at ? { editedAt: String(r.edited_at) } : {}), ...(files?.length ? { files } : {}),
+    ...(r.edited_at ? { editedAt: String(r.edited_at) } : {}), ...(r.edited_by ? { editedBy: String(r.edited_by) } : {}), ...(files?.length ? { files } : {}),
   };
 }
 
@@ -132,8 +132,6 @@ export class WorkStore {
 
   /** Tasks with everything about them; `where` narrows the rows (e.g. one id). */
   private load(where = '', ...params: (string | number)[]): Task[] {
-    const rows = this.db.all(`SELECT * FROM tasks ${where} ORDER BY id`, ...params);
-    if (!rows.length) return [];
     const scope = where ? `WHERE task_id IN (SELECT id FROM tasks ${where})` : '';
     const notes = new Map<number, TaskNote[]>();
     for (const r of this.db.all(`SELECT * FROM task_notes ${scope} ORDER BY id`, ...params)) {
@@ -142,6 +140,42 @@ export class WorkStore {
       if (!list) notes.set(id, list = []);
       list.push(noteOf(r));
     }
+    return this.rows(where, params).map(t => ({ ...t, notes: notes.get(t.id) ?? [] }));
+  }
+
+  /**
+   * Every task for a page: without its notes (reports make them large), with how many there are,
+   * a key that changes when they do, and the start of the latest (whether it asks the owner).
+   */
+  boardTasks(): (Omit<Task, 'notes'> & { noteCount: number; notesKey: string; lastNote?: string })[] {
+    const about = new Map(this.db.all(`SELECT task_id, COUNT(*) AS n, MAX(id) AS last, MAX(COALESCE(edited_at, '')) AS edited
+      FROM task_notes GROUP BY task_id`).map(r => [Number(r.task_id), r]));
+    const heads = new Map(this.db.all(`SELECT task_id, substr(text, 1, 2000) AS head FROM task_notes
+      WHERE id IN (SELECT MAX(id) FROM task_notes GROUP BY task_id)`).map(r => [Number(r.task_id), String(r.head)]));
+    return this.rows('', []).map(t => {
+      const a = about.get(t.id);
+      return {
+        ...t, noteCount: a ? Number(a.n) : 0, notesKey: a ? `${a.n}.${a.last}.${a.edited}` : '',
+        ...(heads.has(t.id) ? { lastNote: heads.get(t.id) } : {}),
+      };
+    });
+  }
+
+  /** How many notes a task has (an index lookup). */
+  noteCount(taskId: number): number {
+    return Number(this.db.get('SELECT COUNT(*) AS n FROM task_notes WHERE task_id = ?', taskId)?.n ?? 0);
+  }
+
+  /** How many tasks a company has. */
+  taskCount(companyId: string): number {
+    return Number(this.db.get('SELECT COUNT(*) AS n FROM tasks WHERE company_id = ?', companyId)?.n ?? 0);
+  }
+
+  /** Tasks without their notes; `where` narrows the rows. */
+  private rows(where: string, params: (string | number)[]): Omit<Task, 'notes'>[] {
+    const rows = this.db.all(`SELECT * FROM tasks ${where} ORDER BY id`, ...params);
+    if (!rows.length) return [];
+    const scope = where ? `WHERE task_id IN (SELECT id FROM tasks ${where})` : '';
     const sessions = grouped(this.db.all(`SELECT task_id, session_id FROM task_sessions ${scope} ORDER BY linked_at, rowid`, ...params), r => Number(r.task_id), r => String(r.session_id));
     const repos = grouped(this.db.all(`SELECT task_id, repo FROM task_repos ${scope} ORDER BY rowid`, ...params), r => Number(r.task_id), r => String(r.repo));
     const skills = grouped(this.db.all(`SELECT task_id, skill_id FROM task_skills ${scope} ORDER BY rowid`, ...params), r => Number(r.task_id), r => String(r.skill_id));
@@ -152,7 +186,7 @@ export class WorkStore {
         id, companyId: String(r.company_id), ...(r.project_id ? { projectId: String(r.project_id) } : {}),
         title: String(r.title), description: String(r.description), status: String(r.status) as TaskStatus,
         createdAt: String(r.created_at), updatedAt: String(r.updated_at), createdBy: String(r.created_by),
-        sessionIds: sessions.get(id) ?? [], notes: notes.get(id) ?? [], repos: repos.get(id) ?? [],
+        sessionIds: sessions.get(id) ?? [], repos: repos.get(id) ?? [],
         ...(overseer.has(id) ? { overseer: overseer.get(id) } : {}),
         skills: skills.get(id) ?? [], keepGoing: !!r.keep_going, ...(r.archived_at ? { archivedAt: String(r.archived_at) } : {}),
       };
@@ -266,8 +300,8 @@ export class WorkStore {
     return r ? { taskId: Number(r.task_id), note: noteOf(r) } : undefined;
   }
 
-  /** A title of '' takes it away. */
-  updateNote(noteId: number, fields: { title?: string; text?: string; context?: boolean }): void {
+  /** A title of '' takes it away. `by`: who changed it. */
+  updateNote(noteId: number, fields: { title?: string; text?: string; context?: boolean }, by?: string): void {
     const found = this.note(noteId);
     if (!found) return;
     const columns: [string, string | number | null | undefined][] = [
@@ -275,8 +309,8 @@ export class WorkStore {
       ['context', fields.context === undefined ? undefined : fields.context ? 1 : 0],
     ];
     const set = columns.filter(([, v]) => v !== undefined) as [string, string | number | null][];
-    this.db.raw.prepare(`UPDATE task_notes SET ${set.map(([c]) => `${c} = ?, `).join('')}edited_at = ? WHERE id = ?`)
-      .run(...set.map(([, v]) => v), new Date().toISOString(), noteId);
+    this.db.raw.prepare(`UPDATE task_notes SET ${set.map(([c]) => `${c} = ?, `).join('')}edited_at = ?, edited_by = ? WHERE id = ?`)
+      .run(...set.map(([, v]) => v), new Date().toISOString(), by && by !== found.note.by ? by : null, noteId);
     this.updateTask(found.taskId, {});
   }
 

@@ -116,10 +116,14 @@ export function foldersOn(deviceId: string, repos: readonly RunRepo[]): { cwd?: 
   return { cwd: here[0], dirs: here.slice(1), missing: repos.filter(r => !r.copies.some(c => c.deviceId === deviceId)).map(r => r.name) };
 }
 
-/** The first prompt of a session for one task, or for a project's tasks to do, in order. */
+/**
+ * The first prompt of a session for one task, or for a project's tasks to do, in order. Each task
+ * leads with its number, never with its title: a title an AI wrote is not a command typed.
+ */
 export function runPrompt(tasks: readonly Pick<BoardTask, 'id' | 'title' | 'description'>[], project?: Pick<Project, 'name' | 'description'>): string {
-  const words = (t: Pick<BoardTask, 'title' | 'description'>) => [t.title, t.description].filter(Boolean).join('\n\n');
-  if (!project) return tasks[0] ? words(tasks[0]) : '';
+  const words = (t: Pick<BoardTask, 'title' | 'description'>) => [t.title.replace(/\s+/g, ' ').trim(), t.description].filter(Boolean).join('\n\n');
+  if (!project) return tasks[0] ? `Task #${tasks[0].id}: ${words(tasks[0])}` : '';
+
   return [
     [`Project: ${project.name}`, project.description].filter(Boolean).join('\n'),
     tasks.length > 1 ? 'Work through these tasks in order, one at a time. Say which one you are on, and when each is finished.' : '',

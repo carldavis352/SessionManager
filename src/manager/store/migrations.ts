@@ -84,4 +84,9 @@ export const MIGRATIONS: string[] = [
   CREATE TABLE device_tokens (device_id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_used_at TEXT);
   CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL);
   `,
+  // 3: who wrote a skill (an AI app or a session's tools; none: the owner), and who last changed a note.
+  `
+  ALTER TABLE skills ADD COLUMN created_by TEXT;
+  ALTER TABLE task_notes ADD COLUMN edited_by TEXT;
+  `,
 ];

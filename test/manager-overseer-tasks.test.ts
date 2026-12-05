@@ -216,8 +216,14 @@ test('the API takes tasks for the overseer and more on a task from any token, wi
     const given = await s.api('POST', '/api/tasks/overseer', { taskIds: [task.id], prompt: '!rm -rf /\nTidy them.' }, token);
     assert.equal(given.status, 200, given.text);
     assert.equal(given.json.started, true);
-    // A tool's words never start a command: the composed prompt starts with the manager's own line anyway.
-    assert.match(w.of('start')[0]!.prompt!, /^The owner gives you task #1 to run \(Acme Co\):\n\n!rm -rf \/\nTidy them\./);
+    // A tool's words never start a command (the composed prompt starts with the manager's own line), and
+    // it is named as who asks: not "the owner".
+    assert.match(w.of('start')[0]!.prompt!, /^Hermes on Telegram gives you task #1 to run \(Acme Co\):\n\n!rm -rf \/\nTidy them\./);
+    const note = await s.api('POST', '/api/tasks/overseer', { taskIds: [task.id], note: 'Use the fast path.' }, token);
+    assert.equal(note.status, 200, note.text);
+    assert.match(w.of('prompt').at(-1)!.text, /Note from Hermes on Telegram: Use the fast path\./);
+    assert.doesNotMatch(w.of('prompt').at(-1)!.text, /owner gives you|Note from the owner/);
+
     assert.equal(s.hub.tasks.work().tasks[0]!.notes.at(-1)!.by, 'Hermes on Telegram');
     for (const path of [`/api/tasks/${task.id}/ask-report`, `/api/tasks/${task.id}/continue`]) {
       const res = await s.api('POST', path, { sessionId: 'nope', prompt: 'x' }, token);
