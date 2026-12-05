@@ -41,11 +41,23 @@ sudo tailscale serve --bg --https=7443 http://127.0.0.1:7400    # https://manage
 Workers and the pairing commands take the manager's address as the dashboard is opened:
 `http://manager.example.ts.net:7400`, `https://manager.example.ts.net:7443` or
 `http://100.64.0.10:7400`. A token is only ever sent over plain http to this computer or a tailnet
-address (`100.64.0.0/10`, `*.ts.net`); anywhere else needs https.
+address (`100.64.0.0/10`, `*.ts.net`); anywhere else needs https. `worker join` goes further: plain
+http must name a device that `tailscale status` on that computer lists, since a name that only looks
+like a tailnet one is not encrypted. With https (port 7443 above) no such check is needed, and
+`session-manager manager pair` prints that address when the manager is served so.
 
 If browsers reach the manager by another name (your own DNS name for it, say), add that name to
 `"publicNames"` in `manager.json` (or `manager init --public-names`): the manager refuses names it
 does not know.
+
+## Client addresses behind tailscale serve
+
+Behind `tailscale serve` every connection reaches the manager from `127.0.0.1`. The manager does not
+believe an `X-Forwarded-For` header unless `"trustProxy": true` is in `manager.json`, because
+`tailscale serve --tcp` passes connections on without one, so any client could write its own. Set it
+only when every way in is a proxy on this computer that sets the header itself. Without it, limits
+on wrong passwords and pairing codes count all clients together; a right pairing code is still
+taken, only more slowly while someone is guessing.
 
 ## Starting before Tailscale
 

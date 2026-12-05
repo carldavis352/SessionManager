@@ -54,10 +54,11 @@ works.
    pairing code and the command that joins with it:
 
    ```sh
-   bash install-session-manager.sh worker http://manager.example.ts.net:7400 ABCD-EFGH-JKMN-PQRS
+   bash install-session-manager.sh worker https://manager.example.ts.net:7443
    ```
 
-   On Windows, run the installer, choose **Worker**, and enter the address and the code. Guides:
+   It asks for the code. On Windows, run the installer, choose **Worker**, and enter the address; a
+   window asks for the code. Guides:
    [Windows](docs/install/worker-windows.md), [Linux and Raspberry Pi](docs/install/worker-linux.md),
    [macOS](docs/install/worker-macos.md).
 

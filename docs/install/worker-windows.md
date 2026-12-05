@@ -9,7 +9,8 @@ the manager: it never opens a port. Have [Tailscale](tailscale.md) on this compu
 
 In the dashboard: **Access → Computers → Add a computer** (give it a name such as `workstation` if
 you like). Or on the manager's computer: `session-manager manager pair --name workstation`.
-The code (like `ABCD-EFGH-JKMN-PQRS`) is good once, for 15 minutes.
+The code (like `ABCD-EFGH-JKMN-PQRS`) is good once, for 15 minutes, and joins one computer new to
+the manager.
 
 ## 2. The installer
 
@@ -18,10 +19,25 @@ Run `session-manager-setup-<version>.exe` from the project's Releases page.
 1. Choose **Worker** (keep **Session tools for AI apps** to get the `session-manager` command).
 2. Leave **Start at boot** on to run it as a small Windows service that starts before anyone signs
    in; turn it off to start it when you sign in instead.
-3. Enter the manager's address as the dashboard is opened (`http://manager.example.ts.net:7400`) and
-   the code. The folders sessions may run in default to `%USERPROFILE%\github` when it exists.
-4. A window shows the computer joining and the service starting. If something fails, it stays open
-   to say why.
+3. Enter the manager's address as the dashboard is opened (`https://manager.example.ts.net:7443`).
+   The folders sessions may run in default to `%USERPROFILE%\github` when it exists.
+4. A window asks for the pairing code (so it is never on a command line or in the setup log), then
+   shows the computer joining and the service starting. If something fails, it stays open to say
+   why. When updating, answer no to joining again to keep the computer as it is.
+
+It always installs into Program Files, which only administrators can change: the folder is on the
+machine's PATH and run by a service.
+
+### Checking the download
+
+The installer is not code-signed yet, so Windows SmartScreen may warn about it. Check it came from
+this project's build before running it: its SHA-256 is in `SHA256SUMS` next to it, and GitHub keeps
+a build provenance attestation for it.
+
+```powershell
+(Get-FileHash .\session-manager-setup-1.2.3.exe -Algorithm SHA256).Hash   # compare with SHA256SUMS
+gh attestation verify .\session-manager-setup-1.2.3.exe --repo carldavis352/SessionManager
+```
 
 The installer bundles Node.js 24, so nothing else is needed. The computer appears in the dashboard
 within seconds.
@@ -34,11 +50,12 @@ With Node.js 24 and git installed:
 git clone https://github.com/carldavis352/SessionManager.git $HOME\.session-manager\app
 cd $HOME\.session-manager\app
 npm ci --omit=dev
-node src\cli\main.ts worker join http://manager.example.ts.net:7400 ABCD-EFGH-JKMN-PQRS --roots C:\work
+node src\cli\main.ts worker join https://manager.example.ts.net:7443 --roots C:\work
 node src\cli\main.ts service install --role worker
 ```
 
-`worker join` checks the address, the code and the folders, joins, keeps this computer's own token
+`worker join` asks for the code (or takes `--code-stdin` or `--code-file <file>`), checks the address,
+the code and the folders, joins, keeps this computer's own token
 in `%USERPROFILE%\.session-manager\device` (readable by your account only), writes `worker.json`
 (with no token in it) and checks the connection.
 
@@ -51,22 +68,29 @@ installing it asks for administrator approval once. `--dry-run` prints what woul
 
 ## Upgrading
 
-Run the newer installer: it stops the worker, replaces the app, keeps your settings (leave the code
-empty) and starts it again. For a git copy: `git pull --ff-only`, `npm ci --omit=dev`, then
+Run the newer installer: it stops the worker, replaces the app, keeps your settings (answer no to
+joining again) and starts it again. For a git copy: `git pull --ff-only`, `npm ci --omit=dev`, then
 `session-manager service restart` (no administrator rights needed).
 
 ## Uninstalling
 
 Settings → Apps → **Session Manager** → Uninstall. It stops and removes the service and the app,
-and asks whether to delete your settings too (by default they are kept). By hand:
+and asks whether to delete your settings and this computer's token too (by default they are kept).
+Then take its token back under **Access → Computers** in the dashboard. By hand:
 `session-manager service uninstall --role worker`, then delete the app folder.
+
+## When its token was lost or taken back
+
+Under **Access → Computers**, **Re-pair** next to it makes a code for that computer only; run the
+join command on it again. A plain pairing code never takes over a computer the manager already
+knows: one that tries waits under Access for your approval instead.
 
 ## Beside an existing install
 
 A second worker on the same computer needs its own data folder and service name:
 
 ```powershell
-node src\cli\main.ts worker join http://manager.example.ts.net:7401 <code> --data-dir $HOME\.session-manager-2
+node src\cli\main.ts worker join http://manager.example.ts.net:7401 --data-dir $HOME\.session-manager-2
 node src\cli\main.ts service install --role worker --data-dir $HOME\.session-manager-2 --name session-manager-worker-2
 ```
 

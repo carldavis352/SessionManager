@@ -11,15 +11,23 @@ macOS.
 
 In the dashboard: **Access → Computers → Add a computer**, name it (`laptop`, say), and copy the
 macOS command. Or on the manager's computer: `session-manager manager pair --name laptop`.
-The code is good once, for 15 minutes.
+The code is good once, for 15 minutes, and joins one computer new to the manager.
 
 ## 2. The install script
 
 ```sh
 curl -fsSLo install-session-manager.sh https://raw.githubusercontent.com/carldavis352/SessionManager/master/deploy/install.sh
 less install-session-manager.sh        # read it first
-bash install-session-manager.sh worker http://manager.example.ts.net:7400 ABCD-EFGH-JKMN-PQRS --name laptop
+bash install-session-manager.sh worker https://manager.example.ts.net:7443 --name laptop
 ```
+
+The command asks for the code when it needs it: it never goes on a command line, where it would be
+kept in your shell history and shown to other programs. To pipe it in instead, add `--code-stdin`.
+
+It installs the newest release (`--version v1.2.3` for another; the command the dashboard shows
+names the manager's own). A release tarball (`SM_TARBALL`) is checked against the release's
+`SHA256SUMS` before it is used, and no package's install script runs except the terminal library's
+build.
 
 It puts the app in `~/.session-manager/app`, adds `session-manager` to `~/.local/bin`, joins with
 the code and installs the worker as a LaunchAgent. The folders sessions may run in default to
@@ -31,7 +39,7 @@ the code and installs the worker as a LaunchAgent. The folders sessions may run 
 git clone https://github.com/carldavis352/SessionManager.git ~/.session-manager/app
 cd ~/.session-manager/app
 npm ci --omit=dev
-node src/cli/main.ts worker join http://manager.example.ts.net:7400 ABCD-EFGH-JKMN-PQRS --roots ~/work
+node src/cli/main.ts worker join https://manager.example.ts.net:7443 --roots ~/work
 node src/cli/main.ts service install --role worker
 ```
 
@@ -43,6 +51,12 @@ everything.
 
 macOS may ask once whether Node.js may reach computers on your local network, or read a folder
 you approved: allow it, or sessions there cannot run.
+
+## When its token was lost or taken back
+
+Under **Access → Computers**, **Re-pair** next to it makes a code for that computer only; run the
+join command on it again. A plain pairing code never takes over a computer the manager already
+knows: one that tries waits under Access for your approval instead.
 
 ## Upgrading
 

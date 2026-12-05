@@ -14,7 +14,8 @@ less install-session-manager.sh        # read it first
 bash install-session-manager.sh manager
 ```
 
-It checks for Node.js 24 (and says how to get it), puts the app in `~/.session-manager/app`, builds
+It installs the newest release (`--version v1.2.3` for another), checks for Node.js 24 (and says how
+to get it), puts the app in `~/.session-manager/app`, builds
 the dashboard, adds a `session-manager` command to `~/.local/bin`, runs `session-manager manager
 init` (which asks for the port and names; press Enter for the defaults) and installs the service.
 Give options after `manager` to skip the questions: `--port 7400 --public-names manager.example.ts.net --yes`.
@@ -55,7 +56,9 @@ nothing. To write the unit yourself, start from `deploy/systemd/session-manager.
    private, as anyone with it can run agents on your computers.
 3. Add computers: **Access → Computers → Add a computer**, or on the manager's computer
    `session-manager manager pair --name workstation`. Each shows a one-time code and the command
-   that joins a computer with it. See [Windows](worker-windows.md), [Linux and Raspberry
+   that joins a computer; the command asks for the code. A code joins one computer new to the
+   manager; for one it knows whose token was lost, use **Re-pair** next to it (or `manager pair
+   --device <id>`). See [Windows](worker-windows.md), [Linux and Raspberry
    Pi](worker-linux.md) and [macOS](worker-macos.md).
 
 `session-manager doctor` checks the setup line by line.
