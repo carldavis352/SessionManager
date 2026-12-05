@@ -8,7 +8,7 @@ const SIDE_TOGGLE = () => icon('', '0 0 16 16', [{ d: 'M3.5 2.5h9a2 2 0 0 1 2 2v
 
 export const SECTIONS = ['changes', 'branches', 'compare', 'history', 'files'] as const;
 export type Section = (typeof SECTIONS)[number];
-const TITLES: Record<Section, string> = { changes: 'Changes', branches: 'Branches', compare: 'Compare', history: 'History', files: 'Files' };
+export const TITLES: Record<Section, string> = { changes: 'Changes', branches: 'Branches', compare: 'Compare', history: 'History', files: 'Files' };
 
 function section(name: Section, ...more: Node[]): HTMLElement {
   return h('section', { className: 'rsec', id: `rs-${name}` },
@@ -82,7 +82,11 @@ export function buildLayout(): void {
   const nav = h('div', { className: 'repo-nav' },
     h('div', { className: 'nav-top' },
       h('button', { type: 'button', className: 'find-file', id: 'r-find', title: 'Find a file in this repository by name' },
-        h('span', { textContent: 'Go to file…' }), h('kbd', { textContent: 'Ctrl+P' }))),
+        h('span', { textContent: 'Go to file…' }), h('kbd', { textContent: 'Ctrl+P' })),
+      h('button', { type: 'button', className: 'layout-toggle subtle', id: 'r-layout' }, icon('', '0 0 16 16', [{ d: 'M2.5 3.5h11M2.5 8h11M2.5 12.5h11' }]))),
+    // In the tabs layout, the sections one at a time, chosen here.
+    h('div', { className: 'rtabs', id: 'r-tabs', hidden: true, attrs: { role: 'tablist', 'aria-label': 'What to show' } },
+      ...SECTIONS.map(name => h('button', { type: 'button', role: 'tab', data: { section: name } }, h('span', { textContent: TITLES[name] }), h('span', { className: 'rsec-count' })))),
     section('changes', commitBox()), section('branches'), section('compare'), section('history'), section('files'));
   $('repos').classList.add('repos-view');
   $('repos').replaceChildren(sideList(),

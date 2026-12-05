@@ -213,3 +213,10 @@ test('an untrusted repository says which of its settings make git run programs',
   assert.match(untrustedText(Array.from({ length: 10 }, (_, i) => `filter.f${i}.clean`)), /and 2 more/);
   assert.match(untrustedText([]), /trust it/);
 });
+
+test('beside the file, the sections open show; as tabs, only the one chosen', async () => {
+  const { sectionOpen } = await import('../web/src/logic/repoboard.ts');
+  const open = new Set(['changes', 'history']);
+  assert.deepEqual(['changes', 'history', 'files'].map(s => sectionOpen('sections', open, 'files', s)), [true, true, false]);
+  assert.deepEqual(['changes', 'history', 'files'].map(s => sectionOpen('tabs', open, 'files', s)), [false, false, true]);
+});

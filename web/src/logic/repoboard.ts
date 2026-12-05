@@ -238,3 +238,7 @@ export function untrustedText(keys: readonly string[], max = 8): string {
   const named = keys.slice(0, max).join(', ') + (keys.length > max ? `, and ${keys.length - max} more` : '');
   return `Its own git config has settings that make git run programs${named ? ` (${named})` : ''}. Nothing is done in it from here, not even reading its status, until you trust it.`;
 }
+
+/** Whether a section beside the file shows: as sections, each that is open; as tabs, only the one chosen. */
+export const sectionOpen = <S extends string>(layout: 'sections' | 'tabs', open: ReadonlySet<S>, tab: S, name: S): boolean =>
+  (layout === 'tabs' ? name === tab : open.has(name));
