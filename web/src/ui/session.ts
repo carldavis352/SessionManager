@@ -18,6 +18,7 @@ import { openUploadsFolder } from '../dialogs/uploads.ts';
 import { openSessionSkills } from '../dialogs/sessionskills.ts';
 import { skillName } from './skillpick.ts';
 import { showNotice } from './composer.ts';
+import { hasDocs } from './docs.ts';
 
 const TOOLS_CLIS = ['claude', 'codex'];
 
@@ -167,6 +168,8 @@ export function renderSession(): void {
   // A terminal is only its command line; a found session has no terminal to type into.
   show($('tab-chat'), !terminal);
   show($('tab-summary'), !terminal);
+  show($('tab-docs'), hasDocs(s));
+  setText($('tab-docs'), s.docs?.length ? `Docs (${s.docs.length})` : 'Docs');
   show($('tab-terminal'), !viewOnly);
   show($('keys'), !viewOnly && app.tab === 'terminal');
 }

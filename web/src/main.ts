@@ -18,6 +18,7 @@ import { fitKeyboard } from './app/keyboard.ts';
 import { applicationCursor, fitSoon, onTyped, onWindows, resetTerminal, scrollPage, scrollToBottom, typeKeys, writeOutput, writeSnapshot } from './ui/terminal.ts';
 import { chat } from './ui/chat.ts';
 import { summaryPane } from './ui/summary.ts';
+import { docsPane, hasDocs, renderDocs } from './ui/docs.ts';
 import './ui/chatbar.ts';
 import { forgetLive, renderLive, watchLive } from './ui/live.ts';
 import { addToPrompt, renderComposer, resetComposer, showNotice } from './ui/composer.ts';
@@ -65,15 +66,17 @@ function tabFor(id: string | null): Tab {
 
 function showTab(tab: Tab): void {
   app.tab = tab;
-  for (const t of ['terminal', 'chat', 'summary'] as const) {
+  for (const t of ['terminal', 'chat', 'summary', 'docs'] as const) {
     $(`tab-${t}`).setAttribute('aria-selected', String(t === tab));
     show($(`pane-${t}`), t === tab);
   }
   show($('keys'), tab === 'terminal' && !current()?.external);
-  show($('copy-open'), tab !== 'summary');
+  show($('copy-open'), tab === 'terminal' || tab === 'chat');
+  if (tab === 'docs') docsPane.shown();
+  else docsPane.hidden();
   if (tab === 'terminal') fitSoon();
   else if (tab === 'chat') chat.shown();
-  else summaryPane.shown();
+  else if (tab === 'summary') summaryPane.shown();
   renderLive(toTerminal);
 }
 
@@ -93,6 +96,7 @@ function openSession(id: string, step = true, tab?: Tab): void {
     resetTerminal(onWindows());
     chat.reset();
     summaryPane.reset();
+    docsPane.reset();
     resetComposer();
     forgetLive();
     subscribe(id);
@@ -211,6 +215,8 @@ onChange(changed => {
     renderLive(toTerminal);
     if (isTerminal(s.provider) && app.tab !== 'terminal') showTab('terminal');
     if (s.external && app.tab === 'terminal') showTab('chat');
+    if (app.tab === 'docs' && !hasDocs(s)) showTab(tabFor(s.id));
+    renderDocs();
   }
   address();
   watchClock();
@@ -238,12 +244,12 @@ function watchClock(): void {
 
 // ---- The rest of the page's controls ----
 
-for (const tab of ['terminal', 'chat', 'summary'] as const) {
+for (const tab of ['terminal', 'chat', 'summary', 'docs'] as const) {
   $(`tab-${tab}`).addEventListener('click', () => {
     showTab(tab);
     address(true);
     const s = current();
-    if (narrow.matches && s && !isTerminal(s.provider) && !s.external && tab !== 'summary') save('phone-tab', tab);
+    if (narrow.matches && s && !isTerminal(s.provider) && !s.external && (tab === 'terminal' || tab === 'chat')) save('phone-tab', tab);
   });
 }
 

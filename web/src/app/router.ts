@@ -1,6 +1,6 @@
 // Addresses: every place in the app has one, so it survives a reload and can be kept or opened in
 // another tab.
-//   /sessions/<session>[/chat|/summary|/terminal]   /artifacts[?session=…]   /explorer[?device=…&path=…]
+//   /sessions/<session>[/chat|/summary|/docs|/terminal]   /artifacts[?session=…]   /explorer[?device=…&path=…]
 //   /companies[/<company>[/<project>]][?task=…]   /repos[?device=…&repo=…]
 //   /access   /clis   (those dialogs, over the sessions)
 import type { Tab, View } from './state.ts';
@@ -33,7 +33,7 @@ export function parsePlace(pathname: string, search: string): Place {
     case 'access': return { view: 'sessions', params, dialog: 'access' };
     case 'clis': return { view: 'sessions', params, dialog: 'clis' };
     default: {
-      const tab = rest[1] === 'chat' || rest[1] === 'terminal' || rest[1] === 'summary' ? rest[1] : undefined;
+      const tab = rest[1] === 'chat' || rest[1] === 'terminal' || rest[1] === 'summary' || rest[1] === 'docs' ? rest[1] : undefined;
       return { view: 'sessions', session: rest[0], tab, params };
     }
   }

@@ -6,7 +6,7 @@ import type { Changed, Patch } from '../logic/patch.ts';
 import { allChanged, applyPatch, emptyState } from '../logic/patch.ts';
 import { statusOf } from '../logic/sessions.ts';
 
-export type Tab = 'terminal' | 'chat' | 'summary';
+export type Tab = 'terminal' | 'chat' | 'summary' | 'docs';
 export type View = 'sessions' | 'repos' | 'work' | 'artifacts' | 'explorer';
 
 export const app = {
