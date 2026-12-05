@@ -32,7 +32,7 @@ const percentile = (values: number[], p: number) => {
 };
 
 test('keystrokes go straight through while a terminal floods output', { timeout: 20_000 }, async t => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-bench-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-bench-')));
   const project = join(base, 'projects', 'example-project');
   mkdirSync(project, { recursive: true });
   const pty = new FloodPty();

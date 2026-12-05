@@ -9,7 +9,7 @@ import { SessionManager } from '../src/worker/sessions/manager.ts';
 import { fakeSpawner, until } from './helpers.ts';
 
 function setup(terminals: boolean) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-terminals-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-terminals-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
   mkdirSync(home, { recursive: true });

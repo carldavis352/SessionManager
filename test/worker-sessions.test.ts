@@ -10,7 +10,7 @@ import type { SessionManagerOptions } from '../src/worker/sessions/manager.ts';
 import { CODEX_EDITS, CODEX_NO_UPDATE, fakeSpawner, grokEdits, until, wait } from './helpers.ts';
 
 export function setup(saved: SessionInfo[] = [], extra: Partial<SessionManagerOptions> = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-sessions-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-sessions-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
   const project = join(root, 'app');

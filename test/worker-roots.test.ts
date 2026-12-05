@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { approvedFolder, insideGit, realRoots } from '../src/worker/files/roots.ts';
 
 function tree() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-roots-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-roots-')));
   const root = join(base, 'projects');
   mkdirSync(join(root, 'example-project', '.git', 'hooks'), { recursive: true });
   mkdirSync(join(root, 'example-project', 'src'), { recursive: true });

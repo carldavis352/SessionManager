@@ -14,7 +14,7 @@ import { CODEX_EDITS, CODEX_NO_UPDATE, fakeSpawner, grokEdits, until } from './h
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('rest of a picture')]);
 
 function setup(clis: (base: string) => CliInfo[], extra: Partial<SessionManagerOptions> = {}, docs = false) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-session-files-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-session-files-')));
   const project = join(base, 'projects', 'app');
   mkdirSync(project, { recursive: true });
   mkdirSync(join(base, 'home'), { recursive: true });

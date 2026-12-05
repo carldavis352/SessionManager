@@ -38,7 +38,7 @@ const toolStep = () => pb([[20, [[7, [[1, 'call_1'], [2, 'run_command'], [3, '{"
 const meta = (seconds: number) => pb([[1, [[1, seconds]]]]);
 
 function agyHomeDir() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-agy-w-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-agy-w-')));
   const home = join(base, 'home');
   mkdirSync(agyConversations(home), { recursive: true });
   mkdirSync(join(agyHome(home), 'cache'), { recursive: true });

@@ -13,7 +13,7 @@ import { fakeSpawner } from './helpers.ts';
 const claudeId = '11111111-1111-4111-8111-111111111111';
 
 function setup() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-takeover-s-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-takeover-s-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
   const project = join(root, 'example-project');

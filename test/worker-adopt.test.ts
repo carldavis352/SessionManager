@@ -14,7 +14,7 @@ const ID = '9a9a9a9a-0000-4000-8000-000000000009';
 const CONVERSATION = '11111111-1111-4111-8111-111111111111';
 
 function setup(saved: SessionInfo[] = []) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-adopt-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-adopt-')));
   const home = join(base, 'home');
   const project = join(base, 'projects', 'app');
   mkdirSync(project, { recursive: true });
@@ -58,7 +58,7 @@ test('a taken-back session keeps its conversation only from its CLI\'s own folde
       await f.manager.forget(ID);
     }
     const s = await f.manager.resume(ID, f.known({ transcriptPath: inside }));
-    assert.equal(s.transcriptPath, realpathSync(inside));
+    assert.equal(s.transcriptPath, realpathSync.native(inside));
     assert.deepEqual(f.ptys.at(-1)!.args.slice(-2), ['--resume', CONVERSATION]);
   } finally { f.cleanup(); }
 });

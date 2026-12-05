@@ -15,8 +15,8 @@ const npmShim = (script: string) => [
   `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${script}" %*`, '',
 ].join('\r\n');
 
-test('an npm shim is run as node and its script, so cmd.exe never reads the arguments', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-shim-')));
+test('an npm shim is run as node and its script, so cmd.exe never reads the arguments', { skip: process.platform !== 'win32' && 'npm .cmd shims are read with Windows paths, on Windows only' }, async () => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-shim-')));
   try {
     const script = join(base, 'node_modules', 'example-cli', 'cli.js');
     mkdirSync(join(base, 'node_modules', 'example-cli'), { recursive: true });
@@ -39,7 +39,7 @@ test('an npm shim is run as node and its script, so cmd.exe never reads the argu
 });
 
 test('a shim that cannot be read goes through cmd.exe only with plain words, each quoted', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-shim-cmd-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-shim-cmd-')));
   try {
     const shim = join(base, 'odd tool.cmd');
     writeFileSync(shim, '@echo off\r\nsomething-else.exe %*\r\n');

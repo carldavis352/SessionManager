@@ -13,7 +13,7 @@ import { fakeSpawner, until } from './helpers.ts';
 
 /** A home folder with Hermes's database in it, shaped like the real one where this app reads it. */
 function home() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-hermes-w-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-hermes-w-')));
   const dir = join(base, 'home');
   const notes = join(hermesHome(dir), 'terminal-sessions');
   mkdirSync(notes, { recursive: true });

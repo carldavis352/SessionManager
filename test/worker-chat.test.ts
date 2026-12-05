@@ -11,7 +11,7 @@ const claudeId = '44444444-4444-4444-8444-444444444444';
 
 /** A Claude conversation of `pairs` prompts and replies, the first reply running a command. */
 function claudeHome(pairs: number, padding = '') {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-chat-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-chat-')));
   const home = join(base, 'home');
   const dir = join(home, '.claude', 'projects', 'C--work-example-project');
   mkdirSync(dir, { recursive: true });

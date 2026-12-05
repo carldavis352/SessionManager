@@ -37,7 +37,7 @@ test('Claude and Codex are given the session tools for the one run, to use witho
 });
 
 function setup(platform = 'linux') {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-tools-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-tools-')));
   const data = join(base, 'data');
   const restricted: string[] = [];
   const files = new SessionToolsFiles(data, 'ws://manager.example.ts.net:7400/worker', '/opt/sm/src/mcp/main.ts', {

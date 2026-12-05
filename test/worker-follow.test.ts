@@ -17,7 +17,7 @@ async function until(check: () => boolean, timeoutMs = 3000): Promise<void> {
 }
 
 function folder() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sm-follow-')));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-follow-')));
   mkdirSync(join(dir, 'src'));
   writeFileSync(join(dir, 'src', 'main.ts'), 'one\n');
   writeFileSync(join(dir, 'src', 'other.ts'), 'other\n');

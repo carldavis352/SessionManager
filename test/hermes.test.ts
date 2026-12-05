@@ -8,7 +8,7 @@ import { HermesTail, MAX_MESSAGE_TEXT, bannerSession, hermesDb, hermesHome, herm
 
 /** A home folder with Hermes's database in it, shaped like the real one where this app reads it. */
 function home() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-hermes-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-hermes-')));
   const dir = join(base, 'home');
   const notes = hermesNotesDir(dir);
   mkdirSync(notes, { recursive: true });

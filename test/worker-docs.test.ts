@@ -9,7 +9,7 @@ import { docsFolder, docsNote, docsPath, listDocs, readDoc, removeDocs } from '.
 const ID = '0a1b2c3d-1111-4222-8333-444455556666';
 
 test('a session\'s documents are listed newest first, without hidden ones, and read only from inside its folder', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-docs-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-docs-')));
   const root = join(base, 'docs');
   try {
     const folder = await docsFolder(root, ID);
@@ -52,7 +52,7 @@ test('a session\'s documents are listed newest first, without hidden ones, and r
 });
 
 test('only an ID this app gives names a documents folder, so no ID reaches a folder elsewhere', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-docs-ids-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-docs-ids-')));
   const root = join(base, 'data', 'docs');
   try {
     // Something private beside the documents root, as a home folder's .ssh would be.
@@ -75,7 +75,7 @@ test('only an ID this app gives names a documents folder, so no ID reaches a fol
 });
 
 test('a folder that is not there has no documents', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-docs-none-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-docs-none-')));
   try {
     assert.deepEqual(await listDocs(join(base, 'missing'), ID), []);
   } finally {

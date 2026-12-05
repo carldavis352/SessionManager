@@ -9,6 +9,7 @@ import type { Tail } from '../../shared/transcripts/index.ts';
 import { wholeChat } from '../chat.ts';
 import { providers as defaultProviders } from '../cli/index.ts';
 import type { Provider } from '../cli/index.ts';
+import { realRoots } from '../files/roots.ts';
 import { sameStart } from '../processes.ts';
 import type { ProcessProbe } from '../processes.ts';
 import { ChatLog, MAX_HISTORY } from '../sessions/chatlog.ts';
@@ -211,16 +212,19 @@ export class ExternalSessions {
         ...await agyCandidates(ctx, this.agyProcesses, managedIds),
       ].filter(c => !managedPids.has(c.pid) && !(c.providerSessionId && managedIds.has(c.providerSessionId)))
         // The worker's own one-off runs are made from its data folder: never show those.
-        .filter(c => this.inScope(c.cwd) && !(this.options.ownDataDir && c.cwd && normPath(c.cwd) === normPath(this.options.ownDataDir)));
-      await this.reconcile(candidates);
+        .filter(c => !(this.options.ownDataDir && c.cwd && normPath(c.cwd) === normPath(this.options.ownDataDir)));
+      // The approved folders as set and as they really are: a CLI reports its folder in long form
+      // where the owner may have set a short (8.3) one, a mapped drive or a link.
+      const roots = [...this.options.roots, ...await realRoots(this.options.roots)];
+      await this.reconcile(candidates.filter(c => this.inScope(c.cwd, roots)));
     } catch {
       // A failed scan (process list unavailable, say) keeps the previous picture.
     }
   }
 
-  private inScope(cwd: string | undefined): boolean {
+  private inScope(cwd: string | undefined, roots: string[]): boolean {
     if (this.options.scope === 'all') return true;
-    return !!cwd && this.options.roots.some(root => insideOrEqual(root, cwd));
+    return !!cwd && roots.some(root => insideOrEqual(root, cwd));
   }
 
   private async reconcile(candidates: Candidate[]): Promise<void> {

@@ -14,7 +14,7 @@ const claudeId = '11111111-1111-4111-8111-111111111111';
 const CODEX_NO_UPDATE = ['-c', 'check_for_update_on_startup=false'];
 
 function setup(registryAt = Date.parse('2026-12-04T09:00:01.500Z')) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-takeover-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-takeover-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
   const project = join(root, 'example-project');

@@ -22,7 +22,7 @@ interface Setup {
 }
 
 function setup(options: Setup = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-discovery-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-discovery-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
   const project = join(root, 'example-project');

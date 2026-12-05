@@ -16,7 +16,7 @@ import { ReportedTranscripts } from '../src/worker/reported.ts';
 const REMOTE = ['\\\\server\\share\\x', '//server/share/x', '\\\\?\\C:\\x', '\\\\.\\pipe\\x', '\\??\\C:\\x', 'a\0b'];
 
 function places() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-confine-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-confine-')));
   const home = join(base, 'home');
   const root = join(base, 'projects');
   const uploads = join(home, 'Downloads');

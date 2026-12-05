@@ -31,7 +31,7 @@ test('the uploads folder is the one set, with ~ for the home folder, or Download
 });
 
 test('pictures and files are saved in the uploads folder under a safe name, and nothing there is removed', async () => {
-  const folder = join(realpathSync(mkdtempSync(join(tmpdir(), 'sm-uploads-'))), 'Downloads');
+  const folder = join(realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-uploads-'))), 'Downloads');
   try {
     const now = new Date('2026-10-06T23:15:09Z');
     // Made when it is missing; a name cannot move it elsewhere.

@@ -47,7 +47,7 @@ test('a tool may not write to Claude\'s memory, and may use only the harmless sl
 });
 
 test('one line is typed as it is, so a slash command runs; the owner\'s prompt goes even while the screen asks for a key', async () => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-prompt-keys-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-prompt-keys-')));
   const project = join(base, 'projects', 'app');
   mkdirSync(project, { recursive: true });
   const { spawn, ptys } = fakeSpawner();
@@ -81,7 +81,7 @@ test('the prompt message carries who it is from, checked; without one the worker
   assert.match(checkManagerMessage({ ...message, source: 'admin' }, 'message')!, /message.source/);
   assert.match(checkManagerMessage({ type: 'start', requestId: 'r', provider: 'claude', cwd: '/w', startedBy: 'x', source: 1 }, 'message')!, /message.source/);
 
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-prompt-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-prompt-')));
   const project = join(base, 'projects', 'app');
   mkdirSync(project, { recursive: true });
   const { spawn, ptys } = fakeSpawner();

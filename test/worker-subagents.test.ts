@@ -10,7 +10,7 @@ import { listSubagents, subagentChat } from '../src/worker/subagents.ts';
 const lines = (...records: object[]) => records.map(r => JSON.stringify(r)).join('\n') + '\n';
 
 function claudeHome() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sm-subagents-')));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-subagents-')));
   const project = join(home, '.claude', 'projects', 'C--work-example-project');
   const conversation = join(project, 'sess-1.jsonl');
   const folder = join(project, 'sess-1', 'subagents');
@@ -86,7 +86,7 @@ test('a Claude sub-agent\'s conversation is read whole, each step with what it w
 });
 
 test('a Grok session\'s sub-agents are read from its subagents folder, each a session of its own beside it', async () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sm-subagents-grok-')));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-subagents-grok-')));
   try {
     const project = join(home, '.grok', 'sessions', 'C%3A%5Cwork%5Cexample-project');
     const parent = join(project, 'parent-1');

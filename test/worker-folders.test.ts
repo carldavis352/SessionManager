@@ -10,7 +10,7 @@ import { listFolders } from '../src/worker/files/folders.ts';
 
 /** An approved folder with a few projects in it, next to a folder that is not approved. */
 function tree() {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'sm-folders-')));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-folders-')));
   const root = join(base, 'projects');
   for (const dir of ['acme-site/tools/report-builder', 'acme-site/src', 'rocket-sim/tools',
     'rocket-sim/node_modules/tools', 'rocket-sim/.git/hooks', 'zeta', 'Alpha']) {

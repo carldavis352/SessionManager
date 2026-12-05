@@ -30,7 +30,7 @@ test('each CLI is given the model and effort its own way, when starting and resu
 });
 
 test('Codex and Grok may edit where they work, unless the account\'s own settings choose for them', async () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sm-edits-')));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-edits-')));
   const { codex, grok } = providers;
   const folders = ['C:\\work\\example-project', '/home/alex/work/api/', 'C:\\data\\docs\\s-1'];
   try {
@@ -94,7 +94,7 @@ test('conversation IDs and tmux names are checked before they become arguments',
 });
 
 test('transcripts are only looked for under IDs that are safe as file names', async () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sm-find-')));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-find-')));
   try {
     for (const p of ['claude', 'grok', 'codex', 'agy'] as const) {
       const found = await providers[p].findTranscript({ home, cwd: home, providerSessionId: '../../outside', since: 0, claimed: new Set(), claimedIds: new Set() });
