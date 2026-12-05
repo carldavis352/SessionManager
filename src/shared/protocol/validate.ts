@@ -1,11 +1,12 @@
 // Runtime checks for every message that arrives over a socket. Use checkX for the reason a message
 // was refused (for a log line), isX as a type guard.
 import {
-  anyObject, bool, commitHash, deepKeys, fileName, gitRef, gitRev, guard, id, int, isObject, list, literal, nullable, oneOf, opt, pattern, record, shape,
-  str, terminalName, text, union,
+  anyObject, bool, commitHash, deepKeys, gitRef, gitRev, guard, id, int, isObject, list, literal, nullable, oneOf, opt, pattern, record, shape,
+  someOf, str, text, union,
 } from './checks.ts';
 import type { Check } from './checks.ts';
 import type { BrowserMessage, ManagerMessage, WorkerMessage } from './messages.ts';
+import { fileName, label } from './names.ts';
 import { COMMIT_EMAIL } from './repos.ts';
 import type { RepoAskKind } from './repos.ts';
 import { chatMessage, deviceInfo, effort, model, provider, replyFields, sessionInfo, toolStep } from './shapes.ts';
@@ -19,7 +20,8 @@ const optBool = opt(bool);
 // ---- Worker to manager ------------------------------------------------------------------------
 
 const workerShapes: Record<WorkerMessage['type'], Check> = {
-  hello: shape({ device: deviceInfo, sessions: list(sessionInfo, 10_000) }),
+  // One session the manager cannot take is left out, not the whole device.
+  hello: shape({ device: deviceInfo, sessions: someOf(sessionInfo, 10_000) }),
   device: shape({ device: deviceInfo }),
   session: shape({ session: sessionInfo }),
   gone: shape({ sessionId: id }),
@@ -84,10 +86,10 @@ const repoAskShapes: Record<RepoAskKind, Check> = {
 const request = (fields: Record<string, Check>) => shape({ requestId: id, ...fields });
 const both = (a: Check, b: Check): Check => (v, at) => a(v, at) ?? b(v, at);
 
-/** What start may resume: a CLI's conversation ID, or for tmux the name of the tmux session to attach to. */
+/** What start may resume: a CLI's conversation ID (an argument to it), or for tmux the name of a tmux session (checked with isTmuxName where used). */
 const resumeFor: Check = (v, at) => {
   if (!isObject(v) || v.resume === undefined) return undefined;
-  return (v.provider === 'tmux' ? terminalName : id)(v.resume, `${at}.resume`);
+  return (v.provider === 'tmux' ? label : id)(v.resume, `${at}.resume`);
 };
 
 const managerShapes: Record<ManagerMessage['type'], Check> = {
@@ -105,14 +107,16 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   folders: request({ path: optText, query: optText }),
   browse: request({ path: optText, query: optText, hidden: optBool, uploads: optText }),
   terminals: request({}),
-  endTerminal: request({ name: terminalName }),
+  // A label: the worker gives tmux only names that pass isTmuxName.
+  endTerminal: request({ name: label }),
   file: request({ sessionId: id, name: fileName, data: text, kind: opt(oneOf(['picture', 'file'] as const)), folder: optText }),
   capture: request({ sessionId: id, lines: opt(int(1, 1_000_000)) }),
   repos: request({}),
   repo: request({ path: text, ask: union('what', repoAskShapes) }),
   doc: request({ sessionId: id, path: text }),
   chat: request({ sessionId: id, provider, transcriptPath: optText, providerSessionId: opt(id) }),
-  subagents: request({ provider, transcriptPath: text, agentId: opt(id) }),
+  // agentId is a label; the worker uses it in a file name only when it passes isSafeId.
+  subagents: request({ provider, transcriptPath: text, agentId: opt(label) }),
   checkClis: request({}),
   takeover: request({ sessionId: id, endOriginal: bool, startedBy: text }),
   readerMaps: shape({ maps: shape({ agy: opt(anyObject) }) }),

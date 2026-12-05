@@ -91,6 +91,20 @@ export const list = (check: Check, max = 100_000): Check => (v, at) => {
   return undefined;
 };
 
+/**
+ * A list whose entries that do not pass `check` are left out (removed from the list in place)
+ * rather than refusing the whole message: for lists in replies, where one odd entry (a terminal
+ * with an unusual name) must not cost all the others.
+ */
+export const someOf = (check: Check, max = 100_000): Check => (v, at) => {
+  if (!Array.isArray(v)) return `${at} must be a list`;
+  if (v.length > max) return `${at} has too many entries (over ${max})`;
+  let kept = 0;
+  for (let i = 0; i < v.length; i++) if (check(v[i], `${at}[${i}]`) === undefined) v[kept++] = v[i];
+  v.length = kept;
+  return undefined;
+};
+
 /** Any object, its contents unchecked (but for keys that reach a prototype): for large answers passed through to pages as they are. */
 export const anyObject: Check = (v, at) => (isObject(v) ? deepKeys(v, at) : `${at} must be an object`);
 
@@ -130,20 +144,6 @@ export const union = (tag: string, shapes: Record<string, Check>): Check => (v, 
 export const guard = <T>(check: Check) => (v: unknown): v is T => check(v, 'message') === undefined;
 
 // ---- Values that become arguments, file names or refs on a device ----------------------------
-
-/** Characters no name may hold: control characters, and separators and wildcards on any system. */
-const NOT_IN_NAMES = /[\x00-\x1f\x7f/\\:*?"<>|]/;
-const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(?:\..*)?$/i;
-
-/** A file's name on its own: no folders (/ or \\), not . or .., nothing Windows refuses, at most 255. */
-export const fileName: Check = (v, at) =>
-  typeof v !== 'string' || !v ? `${at} must be a non-empty string`
-  : v.length > 255 ? `${at} is too long`
-  : v === '.' || v === '..' || NOT_IN_NAMES.test(v) || WINDOWS_DEVICE.test(v) || /[. ]$/.test(v) ? `${at} must be a file name without folders`
-  : undefined;
-
-/** A terminal (tmux session) name: letters, digits, space and _ + = , @ ~ -, not starting with - (tmux takes no : or .). */
-export const terminalName = pattern(/^\w[\w +=,@~-]{0,127}$/, 'a terminal name (letters, digits, space and _ + = , @ ~ -)');
 
 /** Whether text is a git branch or tag name git would take (a subset of git check-ref-format), never an option. */
 export function isGitRef(v: string): boolean {

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DeviceInfo, SessionInfo } from '../src/shared/protocol/index.ts';
 import {
-  checkBrowserMessage, checkManagerMessage, checkWorkerMessage, isBrowserMessage, isManagerMessage, isWorkerMessage, parseMessage, skillText,
+  checkBrowserMessage, checkManagerMessage, checkWorkerMessage, isBrowserMessage, isManagerMessage, isSafeId, isTmuxName, isWorkerMessage, parseMessage,
+  sanitizeFileName, skillText,
 } from '../src/shared/protocol/index.ts';
 
 const device: DeviceInfo = {
@@ -111,7 +112,8 @@ test('what becomes an argument, a file name or a ref on a device is checked for 
   const file = (name: string) => ({ type: 'file', requestId: 'r', sessionId: 's-1', name, data: '' });
   const refused: [unknown, RegExp][] = [
     [file('..\\..\\..\\.ssh\\authorized_keys'), /message.name must be a file name/],
-    [file('../x'), /message.name/], [file('..'), /message.name/], [file('a\nb'), /message.name/], [file('NUL.txt'), /message.name/],
+    [file('../x'), /message.name/], [file('..'), /message.name/], [file('a\nb'), /message.name/],
+    [file('--help'), /message.name/], [file('photo‮gnp.exe'), /message.name/], [file('a‏b'), /message.name/],
     [repo({ what: 'read', file: 'a.ts', rev: '--output=/tmp/x' }), /message.ask.rev must be a branch, tag or commit/],
     [repo({ what: 'compare', base: 'main', head: '-p' }), /message.ask.head/],
     [repo({ what: 'switch', branch: 'a..b' }), /message.ask.branch/],
@@ -120,15 +122,18 @@ test('what becomes an argument, a file name or a ref on a device is checked for 
     [repo({ what: 'commitEmail', email: 'a\u0000b@example.com' }), /email address/],
     [start({ resume: '-x\n\0"&calc&"' }), /message.resume must be an ID/],
     [start({ model: '--dangerously-skip-permissions' }), /message.model/],
-    [start({ provider: 'tmux', resume: '-t other' }), /message.resume must be a terminal name/],
-    [{ type: 'endTerminal', requestId: 'r', name: '-x' }, /message.name must be a terminal name/],
+    [start({ provider: 'tmux', resume: '-t other' }), /message.resume must be a name/],
+    [{ type: 'endTerminal', requestId: 'r', name: '-x' }, /message.name must be a name/],
+    [{ type: 'endTerminal', requestId: 'r', name: 'a\nb' }, /message.name must be a name/],
     [{ type: 'stop', requestId: 'r', sessionId: '-rf' }, /message.sessionId must be an ID/],
     [{ type: 'stop', requestId: '../x', sessionId: 's' }, /message.requestId must be an ID/],
     [{ type: 'sessionTools', tokens: { '../x': 'v' } }, /tokens key/],
   ];
   for (const [m, why] of refused) assert.match(checkManagerMessage(m, 'message') ?? 'passed', why, JSON.stringify(m));
   const accepted: unknown[] = [
-    file('photo 1.png'), file('.env.example'),
+    file('photo 1.png'), file('.env.example'), file('What is this?.png'), file('notes: draft.txt'), file('aux.txt'), file('trailing.'),
+    { type: 'endTerminal', requestId: 'r', name: 'dev#2' }, start({ provider: 'tmux', resume: 'проект' }),
+    { type: 'subagents', requestId: 'r', provider: 'claude', transcriptPath: '/work/t.jsonl', agentId: 'agent:a1b2' },
     repo({ what: 'read', file: 'a.ts', rev: 'HEAD' }), repo({ what: 'read', file: 'a.ts', rev: '0a1b2c3d^' }), repo({ what: 'read', file: 'a.ts', rev: 'HEAD~2' }),
     repo({ what: 'compare', base: 'origin/main', head: 'feature/x-1' }), repo({ what: 'switch', branch: 'fix/login', track: 'origin/fix/login' }),
     repo({ what: 'commit', hash: '0a1b2c3d4e5f' }), repo({ what: 'dropLeft', id: '0a1b2c3d' }), repo({ what: 'commitEmail', email: 'alex@example.com' }),
@@ -167,4 +172,38 @@ test('a refusal never carries raw keys or values that could forge a log line', (
     assert.ok(reason.length < 200, `${reason.length}`);
   }
   assert.match(reasons[0]!, /message.type "x\\u000a2026/);
+});
+
+test('one odd entry in a reply\'s list is left out, not the whole frame refused', () => {
+  const odd = { type: 'reply', requestId: 'r', ok: true,
+    terminals: [{ name: 'проект', windows: 1, attached: false }, { name: 'dev#2', windows: 1, attached: false }, { name: 'web(1)', windows: 2, attached: true }, { name: 'bad\nname', windows: 1, attached: false }],
+    subagents: [{ id: 'agent:a1b2', running: false }, { id: 'a\u0000', running: false }],
+  };
+  assert.equal(checkWorkerMessage(odd, 'message'), undefined);
+  assert.deepEqual(odd.terminals.map(t => t.name), ['проект', 'dev#2', 'web(1)']);
+  assert.deepEqual(odd.subagents.map(a => a.id), ['agent:a1b2']);
+  // Descriptive names travel as they are; a session another worker could not take is left out of hello.
+  const named = { ...session, providerSessionId: 'web(1)', skills: ['code review', 'team:deploy/web', '\u0000'] };
+  const hello = { type: 'hello', device, sessions: [named, { ...session, id: '../x' }] };
+  assert.equal(checkWorkerMessage(hello, 'message'), undefined);
+  assert.equal(hello.sessions.length, 1);
+  assert.deepEqual(named.skills, ['code review', 'team:deploy/web']);
+  assert.equal(checkWorkerMessage({ type: 'session', session: { ...session, providerSessionId: 'dev#2' } }, 'message'), undefined);
+});
+
+test('names are made safe where they are used: IDs, tmux names, file names', () => {
+  assert.equal(isSafeId('agent-a1b2'), true);
+  assert.equal(isSafeId('agent:a1b2'), false);
+  assert.equal(isTmuxName('проект'), true);
+  assert.equal(isTmuxName('a:b'), false);
+  assert.equal(isTmuxName('-t'), false);
+  const cases: [string, string][] = [
+    ['What is this?.png', 'What is this_.png'], ['notes: draft.txt', 'notes_ draft.txt'], ['aux.txt', '_aux.txt'], ['AUX', '_AUX'],
+    ['trailing.', 'trailing'], ['dots... ', 'dots'], ['--help', '_-help'], ['..', 'file'], ['a‮b.txt', 'ab.txt'], ['a/b\\c.txt', 'a_b_c.txt'],
+  ];
+  for (const [name, want] of cases) assert.equal(sanitizeFileName(name), want, name);
+  const long = sanitizeFileName('é'.repeat(300) + '.jpeg');
+  assert.ok(new TextEncoder().encode(long).length <= 200 && long.endsWith('.jpeg'), long);
+  // What sanitizing makes is always a name the protocol takes.
+  for (const [name] of cases) assert.equal(checkManagerMessage({ type: 'file', requestId: 'r', sessionId: 's-1', name: sanitizeFileName(name), data: '' }, 'message'), undefined, name);
 });
