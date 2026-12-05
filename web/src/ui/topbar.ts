@@ -89,7 +89,7 @@ export function moreMenu(goView: (view: string) => void): void {
   const clis = $('clis-count');
   const items: (MenuItem | null)[] = folded.map(b => asItem(b, b.id === 'clis-open'
     ? { label: 'CLIs', hint: clis.hidden ? 'Versions and sign-ins on each computer' : `${clis.textContent} need${clis.textContent === '1' ? 's' : ''} attention` }
-    : b.id === 'ask-open' ? { label: 'Ask about the sessions' } : b.id === 'skills-open' ? { hint: 'Coming soon' } : {}));
+    : b.id === 'ask-open' ? { label: 'Ask about the sessions' } : {}));
   if (narrow.matches) {
     for (const [view, label] of [['repos', 'Repos'], ['work', 'Companies'], ['artifacts', 'Artifacts'], ['explorer', 'Explorer']] as const) {
       if (app.view !== view) items.push({ label, act: () => goView(view) });

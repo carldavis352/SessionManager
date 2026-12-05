@@ -6,10 +6,12 @@ import { isTerminal, skillClis, skillText } from '../../shared/protocol/index.ts
 import { MAX_SKILLS, MAX_SKILL_CHARS, SKILL_CLI_NAMES, readSkillFile, skillsMessage, skillsWithout } from '../text/skilltext.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
-import { HubError, fields, words } from './errors.ts';
+import { HubError, fields, line, words } from './errors.ts';
 import type { Prompts } from './prompts.ts';
 import { MAX_PROMPT } from './prompts.ts';
 import type { Caller } from './types.ts';
+import { BY_DASHBOARD, OWNER, callerOf, isOwnerScope } from './types.ts';
+
 
 export class Skills {
   private ctx: HubContext;
@@ -45,6 +47,19 @@ export class Skills {
     });
   }
 
+  /**
+   * Skills as a caller may attach them (to a task, the overseer or a session): one an AI app or a
+   * session's tools wrote only the owner attaches, unless it is there already (`already`).
+   */
+  attachable(skills: Skill[], caller: Caller | string, already: readonly string[]): Skill[] {
+    if (isOwnerScope(caller)) return skills;
+    const theirs = skills.filter(s => s.createdBy && !already.includes(s.id));
+    if (theirs.length) {
+      throw new HubError(`${theirs.map(s => s.name).join(', ')} ${theirs.length === 1 ? 'was' : 'were'} written by ${theirs[0]!.createdBy}, not the owner: only the owner gives ${theirs.length === 1 ? 'it' : 'them'} out.`, 403);
+    }
+    return skills;
+  }
+
   /** The skills with these ids that still exist. */
   named(ids: string[]): Skill[] {
     const all = new Map(this.list().map(s => [s.id, s]));
@@ -70,7 +85,7 @@ export class Skills {
     const f = fields(body);
     const file = f.body === undefined ? undefined : readSkillFile(words(f.body, 'The instructions', MAX_SKILL_CHARS, false));
     const text = (value: unknown, what: string, max: number) => (value === undefined ? '' : words(value, what, max, false));
-    const name = words(text(f.name, 'A name', 80) || file?.name || before?.name, 'A name', 80);
+    const name = line(text(f.name, 'A name', 80) || file?.name || before?.name, 'A name', 80);
     if (this.list().some(s => s.id !== before?.id && s.name.toLowerCase() === name.toLowerCase())) throw new HubError(`There is already a skill called ${name}`, 409);
     const description = text(f.description, 'The description', 1_000) || file?.description || (f.description === undefined ? before?.description : '') || '';
     const instructions = file ? file.body.trim() : before?.body ?? '';
@@ -91,18 +106,22 @@ export class Skills {
     return Object.keys(out).length ? out : undefined;
   }
 
-  add(body: unknown): Skill {
+  /** By an AI app or a session's tools, it is written down as theirs (see attachable). */
+  add(body: unknown, who: Caller | string = 'dashboard'): Skill {
+    const caller = callerOf(who);
     const at = new Date().toISOString();
-    const skill: Skill = { id: randomUUID(), ...this.fieldsOf(body), createdAt: at, updatedAt: at };
+    const skill: Skill = { id: randomUUID(), ...this.fieldsOf(body), ...(isOwnerScope(caller) ? {} : { createdBy: caller.by }), createdAt: at, updatedAt: at };
     if (!skill.versions) delete skill.versions;
     this.ctx.store.skills.save(skill);
     this.ctx.changes.workChanged();
     return skill;
   }
 
+  /** The owner's change (an owner-only route): saved by the owner, it is the owner's own from then on. */
   update(id: unknown, body: unknown): Skill {
     const before = this.get(id);
     const skill: Skill = { ...before, ...this.fieldsOf(body, before), updatedAt: new Date().toISOString() };
+    delete skill.createdBy;
     if (!skill.versions) delete skill.versions;
     this.ctx.store.skills.save(skill);
     this.ctx.changes.workChanged();
@@ -133,7 +152,7 @@ export class Skills {
     this.ctx.changes.workChanged();
     const running = this.ctx.overseerSession();
     const added = skills.filter(s => !before.has(s.id) && (!running || skillText(s, running.provider)));
-    if (running && added.length) await this.give(running.id, { add: added.map(s => s.id) }, { by: 'manager' }, true).catch(() => {});
+    if (running && added.length) await this.give(running.id, { add: added.map(s => s.id) }, OWNER, true).catch(() => {});
     return skills.map(s => s.id);
   }
 
@@ -156,14 +175,14 @@ export class Skills {
     const waiting = this.asking.waitsForKey(sessionId);
     if (waiting && !held) throw new HubError(`It is waiting in its terminal for ${waiting}. Answer that first (in its Terminal tab), then give it skills.`, 409);
     const has = this.ctx.given.get(sessionId) ?? [];
-    const add = change.add === undefined ? [] : this.listOf(change.add).filter(s => !has.includes(s.id));
+    const add = change.add === undefined ? [] : this.attachable(this.listOf(change.add).filter(s => !has.includes(s.id)), caller, []);
     const remove = change.remove === undefined ? [] : this.listOf(change.remove).filter(s => has.includes(s.id));
     if (!add.length && !remove.length) return session;
     const without = skillsWithout(add, session.provider);
     if (without.length) throw new HubError(this.noVersion(without, session.provider));
     const now = [...has.filter(id => !remove.some(s => s.id === id)), ...add.map(s => s.id)];
     if (now.length > MAX_SKILLS) throw new HubError(`A session can have ${MAX_SKILLS} skills at most`);
-    const text = skillsMessage(add, remove, session.provider);
+    const text = skillsMessage(add, remove, session.provider, caller.owner || caller.by === BY_DASHBOARD ? undefined : caller.by);
     if (text.length > MAX_PROMPT) throw new HubError('Those skills are too long to give in one prompt; give them one at a time.');
     if (held) this.prompts.sendWhenFree(sessionId, text);
     else await this.prompts.send(sessionId, text, caller);

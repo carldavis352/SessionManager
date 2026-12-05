@@ -90,6 +90,7 @@ export class SkillStore {
       return {
         id: String(r.id), name: String(r.name), description: String(r.description), body: String(r.body),
         createdAt: String(r.created_at), updatedAt: String(r.updated_at), ...(versions && Object.keys(versions).length ? { versions } : {}),
+        ...(r.created_by ? { createdBy: String(r.created_by) } : {}),
       };
     });
   }
@@ -100,9 +101,10 @@ export class SkillStore {
 
   save(s: Skill): void {
     const versions = s.versions && Object.keys(s.versions).length ? JSON.stringify(s.versions) : null;
-    this.db.run(`INSERT INTO skills (id, name, description, body, created_at, updated_at, versions) VALUES (?, ?, ?, ?, ?, ?, ?)
+    this.db.run(`INSERT INTO skills (id, name, description, body, created_at, updated_at, versions, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, body = excluded.body,
-      updated_at = excluded.updated_at, versions = excluded.versions`, s.id, s.name, s.description, s.body, s.createdAt, s.updatedAt, versions);
+      updated_at = excluded.updated_at, versions = excluded.versions, created_by = excluded.created_by`,
+    s.id, s.name, s.description, s.body, s.createdAt, s.updatedAt, versions, s.createdBy ?? null);
   }
 
   /** Off every task and session it was given to (what a session was told stays told). */

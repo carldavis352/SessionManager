@@ -6,9 +6,13 @@ import type { SessionInfo, Task } from '../../shared/protocol/index.ts';
 import { isTerminal } from '../../shared/protocol/index.ts';
 import { findReports, keepGoingPrompt } from '../text/taskreports.ts';
 import type { Asking } from './asking.ts';
+import { oneLine } from './errors.ts';
+
 import type { HubContext } from './context.ts';
 import type { Prompts } from './prompts.ts';
 import type { Tasks } from './tasks.ts';
+import { MAX_NOTES } from './tasks.ts';
+
 
 export class TaskWatch {
   private ctx: HubContext;
@@ -41,7 +45,7 @@ export class TaskWatch {
     if (!task.overseer) return;
     const given = this.ctx.sessions.get(task.overseer);
     const target = given?.status === 'running' || (given && !this.ctx.isOverseerSession(given)) ? given : this.ctx.overseerSession() ?? given;
-    if (target) this.prompts.sendWhenFree(target.id, `[About task #${task.id} "${task.title}"]\n${text}`);
+    if (target) this.prompts.sendWhenFree(target.id, `[About task #${task.id} "${oneLine(task.title)}"]\n${text}`);
   }
 
   /** Reports in what a session working on tasks just wrote: each goes on its task, which moves where the report says. */
@@ -58,7 +62,10 @@ export class TaskWatch {
       for (const report of findReports(m.text)) {
         const named = report.taskId === undefined ? tasks : tasks.filter(t => t.id === report.taskId);
         for (const task of named.length ? named : tasks.length === 1 ? tasks : []) {
-          this.ctx.store.work.addNote(task.id, { at: m.timestamp ?? new Date().toISOString(), by: by(report.kind), text: report.text });
+          // A task keeps so many notes: beyond them a report still moves it, and is in the session's conversation.
+          if (this.ctx.store.work.noteCount(task.id) < MAX_NOTES) {
+            this.ctx.store.work.addNote(task.id, { at: m.timestamp ?? new Date().toISOString(), by: by(report.kind), text: report.text });
+          }
           changed = true;
           if (report.kind === 'note') continue;
           const now = this.ctx.store.work.task(task.id)?.status;
@@ -66,7 +73,7 @@ export class TaskWatch {
           if (to && now !== 'done' && now !== to) this.ctx.store.work.updateTask(task.id, { status: to });
           if (session && task.overseer && task.overseer !== sessionId) {
             this.tellOverseer(task, `Its ${this.label(session)} wrote a ${report.kind === 'review' ? 'review' : 'report'}` +
-              `${report.kind === 'task' ? ` (status ${report.status ?? 'not given'})` : ''}:\n\n${report.text}\n\n` +
+              `${report.kind === 'task' ? ` (status ${report.status ?? 'not given'}; the task is now ${to && now !== 'done' ? to : now})` : ''}:\n\n${report.text}\n\n` +
               (report.kind === 'task' && report.status === 'blocked'
                 ? 'It is waiting for an answer: give it with send_prompt when what the owner told you answers it; otherwise tell the owner what it asks.'
                 : 'Tell the owner what came of it, and stop the session if its work is done.'));

@@ -75,7 +75,8 @@ export class Move {
       provider, cwd, ...(dirs.length ? { dirs } : {}), prompt, startedBy: caller.by,
       ...(Number(f.cols) > 1 && Number(f.rows) > 1 ? { cols: Math.min(Number(f.cols), 500), rows: Math.min(Number(f.rows), 200) } : {}),
       ...(sameModel ? { model: source.model, ...(source.effort ? { effort: source.effort } : {}) } : {}),
-    }, { taskIds: tasks, ...(skills.length ? { skills } : {}), name: this.ctx.names.get(sessionId) }, caller);
+    }, { taskIds: tasks, ...(skills.length ? { skills, had: skills } : {}), name: this.ctx.names.get(sessionId) }, caller);
+
     this.groups.takePlace(place, sessionId, session.id);
     // A found session belongs to its own window: only sessions the app runs are stopped.
     if (stopOriginal && !source.external) {

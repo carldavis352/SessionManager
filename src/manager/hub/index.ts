@@ -23,6 +23,7 @@ import { Sessions } from './sessions.ts';
 import { Skills } from './skills.ts';
 import { StateParts } from './state.ts';
 import { Tasks } from './tasks.ts';
+import { TaskRuns } from './taskruns.ts';
 import { TaskWatch } from './taskwatch.ts';
 import { SessionTools } from './tools.ts';
 import type { BrowserLink, HubOptions, WorkerLink } from './types.ts';
@@ -49,6 +50,7 @@ export class Hub {
   readonly skills: Skills;
   readonly tasks: Tasks;
   readonly taskWatch: TaskWatch;
+  readonly taskRuns: TaskRuns;
   readonly sessions: Sessions;
   readonly groups: Groups;
   readonly uploads: Uploads;
@@ -80,6 +82,7 @@ export class Hub {
     this.filing = new Filing(ctx, this.ai, this.tasks);
     this.taskWatch = new TaskWatch(ctx, this.tasks, this.prompts, this.asking);
     this.sessions = new Sessions(ctx, this.prompts, this.models, this.skills, this.tasks);
+    this.taskRuns = new TaskRuns(ctx, { tasks: this.tasks, prompts: this.prompts, sessions: this.sessions, skills: this.skills, asking: this.asking });
     this.groups = new Groups(ctx, this.sessions);
     this.uploads = new Uploads(ctx, this.parts, this.asking);
     this.devices = new Devices(ctx, this.parts, this.uploads);

@@ -28,9 +28,6 @@ a.session-item, .views a { color: inherit; text-decoration: none; cursor: pointe
 .detail { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .empty { margin: auto; color: var(--muted); padding: 24px; text-align: center; }
 .page-view { flex: 1; min-height: 0; overflow-y: auto; }
-.soon-view { max-width: 640px; margin: 48px auto; padding: 0 16px; text-align: center; }
-.soon-view h1 { font-size: 20px; margin: 0 0 8px; }
-.soon-view p { margin: 0 0 8px; color: var(--muted); }
 
 .menu-sheet { width: min(420px, calc(100vw - 32px)); padding: 12px; }
 .menu-sheet h2 { margin: 4px 8px 8px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -42,27 +42,40 @@ export function reportForm(taskIds: number[], numbered = false): string {
   ].join('\n');
 }
 
-/** A note of the owner's that a task's sessions are given, as it goes in a prompt. */
+/** A note the owner gives a task's sessions, as it goes in a prompt: with who wrote it, and who last changed it. */
 export interface ContextNote {
   taskId: number;
   title?: string;
   text: string;
+  by?: string;
+  editedBy?: string;
 }
 
-const CONTEXT_HEADING = "The owner's notes on";
+/** Notes written on the dashboard are the owner's own. */
+const OWNERS = new Set(['dashboard']);
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** The owner's notes for the sessions of these tasks, as a part of a prompt; '' when there are none. */
+/** A note's heading: its title on one line, and who it is from when that is not the owner. */
+function noteHeading(n: ContextNote, several: boolean): string {
+  const from = [n.by && !OWNERS.has(n.by) ? `note from ${flat(n.by)}` : '', n.editedBy && !OWNERS.has(n.editedBy) ? `changed by ${flat(n.editedBy)}` : ''].filter(Boolean);
+  return `### ${flat(n.title ?? '') || 'Note'}${several ? ` (task #${n.taskId})` : ''}${from.length ? ` (${from.join(', ')})` : ''}`;
+}
+
+/** The notes the owner gives the sessions of these tasks, as a part of a prompt; '' when there are none. */
 export function contextNotes(notes: ContextNote[]): string {
   if (!notes.length) return '';
   const tasks = [...new Set(notes.map(n => n.taskId))];
-  return `${CONTEXT_HEADING} ${tasks.length === 1 ? `task #${tasks[0]}` : `tasks ${tasks.map(id => `#${id}`).join(', ')}`} (context for the work):\n\n` +
-    notes.map(n => `### ${n.title?.trim() || 'Note'}${tasks.length > 1 ? ` (task #${n.taskId})` : ''}\n${n.text.trim()}`).join('\n\n');
+  return `The owner's notes on ${tasks.length === 1 ? `task #${tasks[0]}` : `tasks ${tasks.map(id => `#${id}`).join(', ')}`} (context for the work):\n\n` +
+    notes.map(n => `${noteHeading(n, tasks.length > 1)}\n${n.text.trim()}`).join('\n\n');
 }
 
-/** The owner's notes added after a prompt, unless it has them already (as work moved on from a session that had them). */
+/**
+ * The notes added after a prompt. Always: what the caller wrote is never searched for them, so a
+ * prompt quoting their heading cannot keep the owner's notes from the session.
+ */
 export function withContext(prompt: string | undefined, notes: ContextNote[]): string | undefined {
   const block = contextNotes(notes);
-  if (!block || (prompt ?? '').includes(CONTEXT_HEADING)) return prompt;
+  if (!block) return prompt;
   return prompt?.trim() ? `${prompt.trimEnd()}\n\n${block}` : block;
 }
 
@@ -72,10 +85,10 @@ export function withContext(prompt: string | undefined, notes: ContextNote[]): s
  * owner's notes come along, as they may have changed since it started. `numbered`: the session works
  * on other tasks too, so its report names this one.
  */
-export function followUp(task: { id: number; title: string }, text: string, review: boolean, notes: ContextNote[], numbered: boolean): string {
+export function followUp(task: { id: number; title: string }, text: string, review: boolean, notes: ContextNote[], numbered: boolean, from = 'the owner'): string {
   const asked = text.trim() || (review ? 'Review the work done on this task.' : '');
   return [
-    review ? `[Review of task #${task.id} "${task.title}", asked by the owner]` : `[Follow-up on task #${task.id} "${task.title}" from the owner]`,
+    review ? `[Review of task #${task.id} "${flat(task.title)}", asked by ${flat(from)}]` : `[Follow-up on task #${task.id} "${flat(task.title)}" from ${flat(from)}]`,
     asked,
     contextNotes(notes),
     review ? (numbered ? REVIEW_FORM.replace(`## ${REVIEW_HEADING}`, `## ${REVIEW_HEADING} #${task.id}`) : REVIEW_FORM) : reportForm([task.id], numbered),
@@ -93,10 +106,11 @@ Verdict: looks right | needs changes
 Findings: <each problem, with the file and line where it is; or "none">
 Checked: <what you ran or read>`;
 
-/** Instructions and form added to the first prompt of a session started for tasks (unless the prompt has a form already). */
+/**
+ * Instructions and form added to the first prompt of a session started for tasks. Always: what the
+ * caller wrote is never searched for them, so a prompt quoting the form cannot keep them out.
+ */
 export function taskBrief(prompt: string | undefined, instructions: string, taskIds: number[], review: boolean): string {
-  // Already there, as in work moved on from a session that had it.
-  if (new RegExp(`^#{1,4}\\s*${review ? REVIEW_HEADING : TASK_HEADING}\\b`, 'im').test(prompt ?? '')) return prompt ?? '';
   const brief = review ? REVIEW_FORM : `${instructions.trim()}\n\n${reportForm(taskIds)}`;
   return prompt?.trim() ? `${prompt.trimEnd()}\n\n${brief}` : brief;
 }

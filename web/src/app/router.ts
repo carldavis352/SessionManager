@@ -1,7 +1,8 @@
 // Addresses: every place in the app has one, so it survives a reload and can be kept or opened in
 // another tab.
 //   /sessions/<session>[/chat|/summary|/terminal]   /artifacts[?session=…]   /explorer[?device=…&path=…]
-//   /repos   /companies   (later versions)  /access   /clis   (those dialogs, over the sessions)
+//   /companies[/<company>[/<project>]][?task=…]   /repos[?device=…&repo=…]
+//   /access   /clis   (those dialogs, over the sessions)
 import type { Tab, View } from './state.ts';
 import { app } from './state.ts';
 
@@ -21,7 +22,12 @@ export function parsePlace(pathname: string, search: string): Place {
   const params = new URLSearchParams(search);
   switch (name) {
     case 'repos': return { view: 'repos', params };
-    case 'companies': case 'work': return { view: 'work', params };
+    case 'companies': case 'work': {
+      // The company and project are parts of the path; the view reads them with the rest.
+      if (rest[0]) params.set('company', rest[0]);
+      if (rest[1]) params.set('project', rest[1]);
+      return { view: 'work', params };
+    }
     case 'artifacts': return { view: 'artifacts', params };
     case 'explorer': return { view: 'explorer', params };
     case 'access': return { view: 'sessions', params, dialog: 'access' };

@@ -41,15 +41,24 @@ export function skillsWithout(skills: Skill[], provider: ProviderName): Skill[] 
   return skills.filter(s => !skillText(s, provider));
 }
 
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** A skill as a session gets it; one the owner did not write says who did. */
 function one(skill: Skill, provider: ProviderName): string {
-  return [`### Skill: ${skill.name}`, skill.description ? `Use it for: ${skill.description}` : '', skillText(skill, provider) ?? ''].filter(Boolean).join('\n\n');
+  return [
+    `### Skill: ${flat(skill.name)}${skill.createdBy ? ` (written by ${flat(skill.createdBy)}, not the owner)` : ''}`,
+    skill.description ? `Use it for: ${flat(skill.description)}` : '', skillText(skill, provider) ?? '',
+  ].filter(Boolean).join('\n\n');
 }
+
+/** Who gives skills: who asked, when not the owner; the owner, unless some were not the owner's own. */
+const giver = (skills: Skill[], from?: string) => (from ? flat(from) : skills.some(s => s.createdBy) ? 'The manager' : 'The owner');
 
 /** The skills section added to the first prompt of a session of this CLI. */
 export function skillsSection(skills: Skill[], provider: ProviderName): string {
   if (!skills.length) return '';
   return [
-    `## Skills\nThe owner gives you ${skills.length === 1 ? 'this skill' : 'these skills'} for this session: their own instructions for this kind of work. ` +
+    `## Skills\n${giver(skills)} gives you ${skills.length === 1 ? 'this skill' : 'these skills'} for this session: instructions for this kind of work. ` +
       'Whenever the work is what a skill is for, follow it; where it and the task disagree, the task wins.',
     ...skills.map(s => one(s, provider)),
   ].join('\n\n');
@@ -63,14 +72,14 @@ export function withSkills(prompt: string | undefined, skills: Skill[], provider
 }
 
 /** What a running session of this CLI is told when the owner gives it skills, or takes them away. */
-export function skillsMessage(added: Skill[], removed: Skill[], provider: ProviderName): string {
+export function skillsMessage(added: Skill[], removed: Skill[], provider: ProviderName, from?: string): string {
   return [
     added.length
-      ? `The owner gives you ${added.length === 1 ? 'a skill' : 'skills'} for the rest of this session. Whenever the work is what a skill is for, follow it. ` +
+      ? `${giver(added, from)} gives you ${added.length === 1 ? 'a skill' : 'skills'} for the rest of this session. Whenever the work is what a skill is for, follow it. ` +
         'Nothing else changes: carry on with what you were doing.'
       : '',
     ...added.map(s => one(s, provider)),
-    removed.length ? `The owner takes away ${removed.length === 1 ? 'the skill' : 'the skills'} ${removed.map(s => `"${s.name}"`).join(', ')}: do not follow ${removed.length === 1 ? 'it' : 'them'} any more.` : '',
+    removed.length ? `${from ? flat(from) : 'The owner'} takes away ${removed.length === 1 ? 'the skill' : 'the skills'} ${removed.map(s => `"${flat(s.name)}"`).join(', ')}: do not follow ${removed.length === 1 ? 'it' : 'them'} any more.` : '',
   ].filter(Boolean).join('\n\n');
 }
 

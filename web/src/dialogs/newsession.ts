@@ -1,20 +1,47 @@
 // New session: a device, a CLI (or a terminal where the device allows one), a folder inside its
 // approved folders (with more folders it works in too, where its app can), the model and effort,
-// a name and the first prompt. Opened from the top bar, or set to a device and CLI ("+ Terminal").
+// skills, a name and the first prompt. Opened from the top bar, set to a device and CLI ("+ Terminal"),
+// or for tasks: with the task as the prompt, in its repositories, and with the choice of giving it to
+// the overseer instead (the computer, CLI, model and effort are then wishes, or its own choice).
 import type { ProviderName, SessionInfo, TmuxSession } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
 import { aiNames, offered } from '../logic/models.ts';
 import { isTerminal, terminalNames } from '../logic/sessions.ts';
+import type { RunRepo } from '../logic/work.ts';
+import { foldersOn } from '../logic/work.ts';
 import { adoptSession, app, current, deviceById } from '../app/state.ts';
 import { nav } from '../app/nav.ts';
-import { field, hint, lazy, makeDialog } from '../ui/dialog.ts';
+import { check, field, hint, lazy, makeDialog } from '../ui/dialog.ts';
 import type { ModelPick } from '../ui/modelpick.ts';
 import { fillChoice, modelRow } from '../ui/modelpick.ts';
+import { skillPicker } from '../ui/skillpick.ts';
 import { proposedSize } from '../ui/terminal.ts';
 import { allowBrowse, browseButton } from './folders.ts';
 
+/** What a session is started for when it is for tasks. */
+export interface SessionTask {
+  ids: number[];
+  /** A review of the work done on the one task, rather than the work. */
+  review?: boolean;
+  /** What is said about it above the prompt. */
+  note: string;
+  prompt: string;
+  skills: string[];
+  keepGoing: boolean;
+  /** The repositories it works in, with their copies on the devices. */
+  repos: RunRepo[];
+  deviceId?: string;
+  provider?: ProviderName;
+  cwd?: string;
+}
+
+/** "Let the overseer choose", in the model and effort lists. */
+const DECIDE = '*';
+
 let choice: ModelPick | null = null;
+let task: SessionTask | null = null;
+let toOverseer = false;
 
 const parts = lazy(() => {
   const device = h('select', { required: true });
@@ -32,23 +59,34 @@ const parts = lazy(() => {
   const name = h('input', { maxLength: 100, autocomplete: 'off', placeholder: 'Otherwise it is named after its first prompt' });
   const promptLabel = h('span', { textContent: 'First prompt (optional)' });
   const prompt = h('textarea', { rows: 4 });
+  const skills = skillPicker(undefined, { cli: () => (toOverseer ? undefined : cli.value || undefined) });
+  const keep = check('Keep it working until it is finished (told to carry on when it stops before its report)');
+  const me = h('input', { type: 'radio', name: 'n-who', value: 'me', checked: true });
+  const overseer = h('input', { type: 'radio', name: 'n-who', value: 'overseer' });
+  const taskNote = hint();
+  const whoHint = hint();
+  const reposHint = hint();
   const rows = {
+    who: h('div', { className: 'radio-row', attrs: { role: 'radiogroup', 'aria-label': 'Who runs it' } },
+      h('label', { className: 'check' }, me, ' Start it here'), h('label', { className: 'check' }, overseer, ' Give to overseer')),
     terminal: field('tmux session to open', tmux), terminalName: field('Name for the new one (optional)', tmuxName),
     cwd: h('label', {}, 'Folder', h('span', { className: 'with-button' }, cwd, browse), roots),
     dirs: h('div', { className: 'extra-dirs-row' }, h('span', { className: 'field-name', textContent: 'More folders (optional)' }), dirs, addDir),
     name: field('Name (optional)', name),
+    skills: h('div', { className: 'skills-row' }, h('span', { className: 'field-name', textContent: 'Skills' }), skills.element),
   };
   const dialog = makeDialog({ id: 'new-dialog', title: 'New session', submit: 'Start', onSubmit: () => start() },
-    field('Device', device), field('CLI', cli), models.row, modelHint, rows.terminal, rows.terminalName, rows.cwd, rootsHint,
-    rows.dirs, rows.name, h('label', {}, promptLabel, prompt));
+    taskNote, rows.who, whoHint, field('Device', device), field('CLI', cli), models.row, modelHint, rows.terminal, rows.terminalName, rows.cwd, rootsHint,
+    rows.dirs, reposHint, rows.name, rows.skills, keep.label, h('label', {}, promptLabel, prompt));
   device.addEventListener('change', () => { cwd.value = ''; dirs.replaceChildren(); fillDevice(); });
   cli.addEventListener('change', () => void fillCli());
   tmux.addEventListener('change', () => show(rows.terminalName, !tmux.value));
   addDir.addEventListener('click', () => addDirRow(''));
-  return { dialog, device, cli, models, modelHint, tmux, tmuxName, cwd, roots, browse, rootsHint, dirs, addDir, name, prompt, promptLabel, rows };
+  for (const radio of [me, overseer]) radio.addEventListener('change', () => setWho(overseer.checked));
+  return { dialog, device, cli, models, modelHint, tmux, tmuxName, cwd, roots, browse, rootsHint, dirs, addDir, name, prompt, promptLabel, skills, keep, me, overseer, taskNote, whoHint, reposHint, rows };
 });
 
-function addDirRow(value: string): void {
+function addDirRow(value: string, focus = true): void {
   const p = parts();
   const input = h('input', { value, placeholder: 'Another folder on the same device', autocomplete: 'off', spellcheck: false, attrs: { list: 'n-roots', 'aria-label': 'Another folder' } });
   const browse = browseButton(input, () => p.device.value);
@@ -56,17 +94,39 @@ function addDirRow(value: string): void {
   const row = h('li', { className: 'with-button' }, input, browse,
     h('button', { type: 'button', className: 'subtle', textContent: '×', title: 'Leave this folder out', attrs: { 'aria-label': 'Leave this folder out' }, on: { click: () => row.remove() } }));
   p.dirs.append(row);
-  input.focus();
+  if (focus) input.focus();
 }
+
+const connected = () => app.state.devices.filter(d => d.connected);
 
 function fillDevice(): void {
   const p = parts();
   const device = deviceById(p.device.value);
   allowBrowse(p.browse, p.device.value);
-  p.cli.replaceChildren(...(device?.clis ?? []).map(c => h('option', { value: c.provider, textContent: terminalNames[c.provider] ?? aiNames[c.provider] ?? c.provider })));
+  const keepCli = p.cli.value || task?.provider || '';
+  if (toOverseer) {
+    // Wishes: any AI CLI on that computer (or any connected one), or the overseer's own choice.
+    const has = new Set((device ? [device] : connected()).flatMap(d => d.clis.map(c => c.provider)));
+    p.cli.replaceChildren(h('option', { value: '', textContent: 'Let the overseer choose' }),
+      ...(Object.keys(aiNames) as ProviderName[]).filter(c => has.has(c)).map(c => h('option', { value: c, textContent: aiNames[c]! })));
+  } else {
+    p.cli.replaceChildren(...(device?.clis ?? []).filter(c => !task || aiNames[c.provider])
+      .map(c => h('option', { value: c.provider, textContent: terminalNames[c.provider] ?? aiNames[c.provider] ?? c.provider })));
+  }
+  if ([...p.cli.options].some(o => o.value === keepCli)) p.cli.value = keepCli;
   p.roots.replaceChildren(...(device?.roots ?? []).map(r => h('option', { value: r })));
-  p.rootsHint.textContent = device ? `Approved folders: ${device.roots.join(', ')}` : '';
-  if (device && !p.cwd.value) p.cwd.value = device.roots[0] ?? '';
+  p.rootsHint.textContent = device && !toOverseer ? `Approved folders: ${device.roots.join(', ')}` : '';
+  // For tasks: their repositories on this device, the first where it starts and the others opened too.
+  p.reposHint.textContent = '';
+  if (task?.repos.length && device && !toOverseer && !p.cwd.value) {
+    const here = foldersOn(device.id, task.repos);
+    p.cwd.value = here.cwd ?? task.cwd ?? '';
+    p.dirs.replaceChildren();
+    for (const d of device.addDirs ? here.dirs : []) addDirRow(d, false);
+    p.reposHint.textContent = [here.cwd ? `In ${task.repos.length - here.missing.length} of its repositories here.` : '',
+      here.missing.length ? `${device.name} does not have ${here.missing.join(', ')}.` : ''].filter(Boolean).join(' ');
+  }
+  if (device && !p.cwd.value) p.cwd.value = task?.cwd ?? device.roots[0] ?? '';
   void fillCli();
 }
 
@@ -79,18 +139,31 @@ async function fillCli(): Promise<void> {
   const tmux = provider === 'tmux';
   show(p.rows.terminal, tmux);
   show(p.rows.terminalName, tmux);
-  for (const row of [p.rows.cwd, p.rootsHint, p.rows.name]) show(row, !terminal);
-  show(p.rows.dirs, !terminal && !!device?.addDirs);
-  p.cwd.required = !terminal;
-  p.promptLabel.textContent = terminal ? 'First command (optional)' : 'First prompt (optional)';
+  for (const row of [p.rows.cwd, p.rootsHint, p.rows.name]) show(row, !terminal && !toOverseer);
+  show(p.rows.dirs, !terminal && !toOverseer && !!device?.addDirs);
+  show(p.rows.skills, !terminal);
+  p.skills.render();
+  p.cwd.required = !terminal && !toOverseer;
+  p.device.required = p.cli.required = !toOverseer;
+  p.promptLabel.textContent = terminal ? 'First command (optional)' : toOverseer ? 'The task, as the overseer gets it (you can add to it)' : 'First prompt (optional)';
   choice = null;
   const ai = !!aiNames[provider];
   show(p.models.row, ai);
   show(p.modelHint, false);
   if (ai) {
-    const offer = offered(device ? [device] : [], provider);
+    const offer = offered(device ? [device] : connected(), provider);
     choice = fillChoice(p.models.models, p.models.efforts, offer, app.state.models?.[provider] ?? {});
-    if (!offer.can) {
+    if (toOverseer) {
+      const decide = (list: HTMLSelectElement) => {
+        list.append(h('option', { value: DECIDE, textContent: 'Let the overseer choose' }));
+        list.disabled = false;
+      };
+      decide(p.models.models);
+      decide(p.models.efforts);
+      // The efforts are filled again for each model: the overseer's choice stays offered.
+      const refill = p.models.models.onchange;
+      p.models.models.onchange = event => { refill?.call(p.models.models, event); decide(p.models.efforts); };
+    } else if (!offer.can) {
       p.modelHint.textContent = `The app on ${device?.name ?? 'that computer'} needs an update before a model can be chosen; it starts as ${aiNames[provider]} is set there.`;
       show(p.modelHint, true);
     }
@@ -111,9 +184,47 @@ async function fillCli(): Promise<void> {
   }
 }
 
+/** Who runs the tasks: the owner, from here, or the overseer, which starts the session and follows it up. */
+function setWho(overseer: boolean): void {
+  const p = parts();
+  toOverseer = overseer && !!task && !!app.state.overseer;
+  if (p.dialog.submit) {
+    p.dialog.submit.textContent = toOverseer ? 'Give to overseer' : 'Start';
+    p.dialog.submit.disabled = !toOverseer && !connected().length;
+  }
+  show(p.whoHint, toOverseer);
+  p.whoHint.textContent = task?.review
+    ? 'The overseer starts the review (on the computer and with the AI you pick, or its own choice: another AI than the one that did the work), and tells you what it found.'
+    : 'The overseer starts the session, follows it up until it reports, answers what it can, and moves the work to another computer if that one goes down. Pick a computer, AI, model and effort, or let it choose.';
+  const devices = connected();
+  const was = p.device.value;
+  p.device.replaceChildren(...(toOverseer ? [h('option', { value: '', textContent: 'Let the overseer choose' })] : []),
+    ...devices.map(d => h('option', { value: d.id, textContent: d.name })));
+  p.device.value = toOverseer ? '' : devices.some(d => d.id === was) ? was : task?.deviceId ?? devices[0]?.id ?? '';
+  p.cwd.value = '';
+  fillDevice();
+}
+
 async function start(): Promise<void> {
   const p = parts();
   const provider = p.cli.value as ProviderName;
+  if (toOverseer && task) {
+    // A model and effort other than the ones under Models are wishes; either can be left to the overseer.
+    const chosen = choice?.get() ?? {};
+    const usual = app.state.models?.[provider] ?? {};
+    const own = (v: string | undefined) => (v === DECIDE ? '' : v ?? '');
+    const wish = own(chosen.model) !== (usual.model ?? '') || own(chosen.effort) !== (usual.effort ?? '')
+      ? { model: own(chosen.model) || undefined, effort: own(chosen.effort) || undefined } : {};
+    const { session } = await api<{ session: SessionInfo }>('POST', '/api/tasks/overseer', {
+      taskIds: task.ids, deviceId: p.device.value || undefined, provider: provider || undefined, ...(provider ? wish : {}),
+      pickModel: chosen.model === DECIDE || undefined, pickEffort: chosen.effort === DECIDE || undefined,
+      prompt: p.prompt.value.trim() || undefined, review: task.review || undefined, skills: p.skills.get(),
+      keepGoing: task.review ? undefined : p.keep.box.checked,
+    });
+    adoptSession(session);
+    nav.openSession(session.id);
+    return;
+  }
   const terminal = isTerminal(provider);
   const dirs = [...p.dirs.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
   const session = await api<SessionInfo>('POST', '/api/sessions', {
@@ -124,6 +235,11 @@ async function start(): Promise<void> {
     terminal: provider === 'tmux' ? p.tmux.value || p.tmuxName.value.trim() || undefined : undefined,
     prompt: p.prompt.value.trim() || undefined,
     name: terminal ? undefined : p.name.value.trim() || undefined,
+    // Exactly the skills chosen here (a task's are filled in to start with).
+    skills: terminal ? undefined : p.skills.get(),
+    taskIds: terminal ? undefined : task?.ids,
+    review: !terminal && task?.review ? true : undefined,
+    keepGoing: !terminal && task && !task.review ? p.keep.box.checked : undefined,
     ...(!terminal && choice ? choice.get() : {}),
     ...proposedSize(),
   });
@@ -131,24 +247,41 @@ async function start(): Promise<void> {
   nav.openSession(session.id);
 }
 
-/** The dialog, set to a device and CLI when given (a device's "+ Terminal"). */
-export function openNewSession(deviceId?: string, provider?: ProviderName, cwd?: string): void {
+/** The dialog, set to a device and CLI when given (a device's "+ Terminal"), or for tasks. */
+export function openNewSession(deviceId?: string, provider?: ProviderName, cwd?: string, forTasks?: SessionTask): void {
   const p = parts();
-  const devices = app.state.devices.filter(d => d.connected);
+  task = forTasks ?? null;
+  toOverseer = false;
+  const devices = connected();
   p.device.replaceChildren(...devices.map(d => h('option', { value: d.id, textContent: d.name })));
   const here = current()?.deviceId;
-  if (deviceId && devices.some(d => d.id === deviceId)) p.device.value = deviceId;
+  const wanted = deviceId ?? task?.deviceId;
+  if (wanted && devices.some(d => d.id === wanted)) p.device.value = wanted;
   else if (here && devices.some(d => d.id === here)) p.device.value = here;
   p.cwd.value = cwd ?? '';
   p.dirs.replaceChildren();
   p.name.value = '';
-  p.prompt.value = '';
-  if (p.dialog.submit) p.dialog.submit.disabled = !devices.length;
+  p.prompt.value = task?.prompt ?? '';
+  p.dialog.heading.textContent = task ? (task.review ? 'Review a task' : task.ids.length > 1 ? 'Run tasks' : 'Run a task') : 'New session';
+  p.taskNote.textContent = task?.note ?? '';
+  show(p.taskNote, !!task);
+  p.me.checked = true;
+  show(p.rows.who, !!task && !!app.state.overseer);
+  show(p.whoHint, false);
+  if (p.dialog.submit) {
+    p.dialog.submit.textContent = 'Start';
+    p.dialog.submit.disabled = !devices.length;
+  }
+  p.skills.set(task?.skills ?? []);
+  show(p.keep.label, !!task && !task.review);
+  p.keep.box.checked = !!task?.keepGoing;
   fillDevice();
-  if (provider && [...p.cli.options].some(o => o.value === provider)) {
-    p.cli.value = provider;
+  const cliWanted = provider ?? task?.provider;
+  if (cliWanted && [...p.cli.options].some(o => o.value === cliWanted)) {
+    p.cli.value = cliWanted;
     void fillCli();
   }
   p.dialog.open();
-  if (!devices.length) p.dialog.error('No devices are connected. Start a worker on a device first.');
+  if (!devices.length) p.dialog.error(task && app.state.overseer ? 'No devices are connected: give it to the overseer, or start a worker on a device first.'
+    : 'No devices are connected. Start a worker on a device first.');
 }

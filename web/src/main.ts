@@ -27,7 +27,7 @@ import { moreMenu, renderTopbar } from './ui/topbar.ts';
 import { renderPendingBar } from './ui/pending.ts';
 import { openNewSession } from './dialogs/newsession.ts';
 import { openOverseer } from './dialogs/overseer.ts';
-import { openSoon, showSoonView } from './dialogs/soon.ts';
+import { openSkills } from './dialogs/skills.ts';
 import { openAccess } from './dialogs/access.ts';
 import { openAsk } from './dialogs/ask.ts';
 import { openModels } from './dialogs/models.ts';
@@ -36,6 +36,7 @@ import { artifactsView } from './views/artifacts.ts';
 import { explorerView } from './views/explorer.ts';
 import { reposView } from './views/repos/index.ts';
 import { sessionFilesChanged } from './ui/filespanel.ts';
+import { workView } from './views/work/index.ts';
 import { api, path } from './lib/api.ts';
 
 // ---- Replies seen in this browser ----
@@ -126,10 +127,11 @@ function showView(view: View, step = true, params = new URLSearchParams()): void
   if (was === 'artifacts' && view !== 'artifacts') artifactsView.hide();
   if (was === 'explorer' && view !== 'explorer') explorerView.hide();
   if (was === 'repos' && view !== 'repos') reposView.hide();
+  if (was === 'work' && view !== 'work') workView.hide();
   if (view === 'artifacts') artifactsView.show(params);
   if (view === 'explorer') explorerView.show(params);
   if (view === 'repos') reposView.show(params, address);
-  if (view === 'work') showSoonView(view);
+  if (view === 'work') workView.show(params);
   if (view === 'sessions') fitSoon();
   renderSide();
   save('view', view);
@@ -152,13 +154,13 @@ function currentAddress(): string {
   if (app.view === 'artifacts') return artifactsView.address();
   if (app.view === 'explorer') return explorerView.address();
   if (app.view === 'repos') return reposView.address();
-  if (app.view === 'work') return '/companies';
+  if (app.view === 'work') return workView.address();
   return sessionsAddress(tabFor(app.selected));
 }
 
 function currentTitle(): string {
   const what = app.view === 'artifacts' ? artifactsView.title() : app.view === 'explorer' ? explorerView.title()
-    : app.view === 'repos' ? reposView.title() : app.view === 'work' ? 'Companies' : sessionTitle();
+    : app.view === 'repos' ? reposView.title() : app.view === 'work' ? workView.title() : sessionTitle();
   return pageTitle(needingYou().length, what);
 }
 
@@ -169,7 +171,7 @@ function goTo(first = false): void {
   const place = parsePlace(location.pathname, location.search);
   if (first && location.pathname === '/') {
     const last = load('view');
-    if (last === 'artifacts' || last === 'explorer' || last === 'repos') return showView(last, false);
+    if (last === 'artifacts' || last === 'explorer' || last === 'repos' || last === 'work') return showView(last, false);
   }
   // Back or Forward within Repos: to the copy and file the address names (or the list).
   if (place.view === 'repos' && app.view === 'repos' && !first) return void reposView.goTo(place.params);
@@ -274,7 +276,7 @@ $('needs-chip').addEventListener('click', event => {
 $('more-open').addEventListener('click', () => moreMenu(view => showView(view as View)));
 $('new-session').addEventListener('click', () => openNewSession());
 $('overseer-open').addEventListener('click', openOverseer);
-$('skills-open').addEventListener('click', () => openSoon('skills'));
+$('skills-open').addEventListener('click', () => void openSkills());
 $('ask-open').addEventListener('click', openAsk);
 $('models-open').addEventListener('click', openModels);
 $('clis-open').addEventListener('click', openClis);
