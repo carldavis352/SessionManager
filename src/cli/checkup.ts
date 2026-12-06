@@ -62,6 +62,10 @@ export async function systemDoctor(args: Args, ctx: CliContext): Promise<number>
       try {
         const config = await loadManagerConfig(managerConfigPath(env), env);
         say('ok', `manager.json: port ${config.port} on ${config.host}`);
+        if (config.trustedProxies?.length) say('ok', `Believes the forwarding headers of the proxies at ${config.trustedProxies.join(', ')}`);
+        else if (config.publicNames?.length && !['127.0.0.1', '::1', 'localhost'].includes(config.host)) {
+          say('warn', 'Browsers behind an HTTPS reverse proxy on another computer cannot sign in ("Not from this page") until the proxy\'s address is in "trustedProxies"; ignore this if there is none.');
+        }
         const url = managerAddress(await readConfigFile(managerConfigPath(env)));
         try {
           await ctx.fetch(`${url}/manifest.webmanifest`, { signal: AbortSignal.timeout(5_000) });

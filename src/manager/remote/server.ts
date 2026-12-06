@@ -213,7 +213,7 @@ export function createRemoteServer(remote: RemoteAccess, oauth: OAuth, config: R
   }
 
   const listener = (req: IncomingMessage, res: ServerResponse) => {
-    const address = addressKey(clientAddress(req, proxyMode));
+    const address = addressKey(clientAddress(req, proxyMode, false));
     // Requests at once from one address: a client cannot hold every connection with slow calls.
     const now = (atOnce.get(address) ?? 0) + 1;
     if (now > REQUESTS_AT_ONCE) return sendJson(res, 429, { ...BASE, 'retry-after': '5' }, { error: 'Too many requests at once' });

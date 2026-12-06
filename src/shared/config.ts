@@ -8,6 +8,7 @@ import { delimiter, join } from 'node:path';
 import { isFullPath } from './executables.ts';
 import { ensurePrivateDir, writeJsonAtomic } from './files.ts';
 import type { OverseerInfo } from './protocol/index.ts';
+import { proxyRange } from './proxies.ts';
 import type { RemoteConfig } from './remoteconfig.ts';
 import { remoteSettings } from './remoteconfig.ts';
 
@@ -98,6 +99,22 @@ class Settings {
       return fallback;
     }
     return n as number;
+  }
+  /** Addresses or ranges (proxies.ts); from the environment, separated by commas or spaces (IPv6 has colons). */
+  addresses(key: string, envName: string): string[] {
+    const { value, from } = this.raw(key, envName);
+    if (value === undefined) return [];
+    const list = typeof value === 'string' && from === envName ? value.split(/[\s,]+/).filter(Boolean)
+      : Array.isArray(value) && value.every(v => typeof v === 'string') ? value.map(v => v.trim()).filter(Boolean) : undefined;
+    if (!list) {
+      this.problems.push(`${from} must be a list of addresses or ranges, like ["192.168.1.5", "10.0.10.0/24"]`);
+      return [];
+    }
+    const bad = list.filter(a => !proxyRange(a));
+    if (bad.length) {
+      this.problems.push(`${from}: ${bad.map(b => JSON.stringify(b.slice(0, 60))).join(', ')} is not a proxy address or range to believe (like 192.168.1.5 or 10.0.10.0/24; not loopback, not wider than /8 or IPv6 /16)`);
+    }
+    return list.filter(a => proxyRange(a));
   }
   oneOf<T extends string>(key: string, envName: string, values: readonly T[], fallback: T): T {
     const value = this.string(key, envName);
@@ -197,6 +214,11 @@ export interface ManagerConfig {
    * waiting computer). Only for a proxy that sets it itself; `tailscale serve --tcp` does not.
    */
   trustProxy: boolean;
+  /**
+   * Reverse proxies on other computers (addresses or ranges) whose X-Forwarded-Proto, -Host and -For
+   * are believed, as a proxy's on this machine are. None: only a proxy on this machine is.
+   */
+  trustedProxies?: string[];
   /** Remote access for cloud AI apps (experimental, off by default): see remoteconfig.ts. Its problems keep it off, not the manager. */
   remote?: RemoteConfig;
 }
@@ -221,6 +243,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
   s.require(o === undefined || (typeof o?.deviceId === 'string' && typeof o?.folder === 'string'), '"overseer" must have "deviceId" and "folder"');
   const artifactsFolder = s.string('artifactsFolder', 'SM_ARTIFACTS_FOLDER');
   const publicNames = s.list('publicNames', 'SM_PUBLIC_NAMES');
+  const trustedProxies = s.addresses('trustedProxies', 'SM_TRUSTED_PROXIES');
   const config: ManagerConfig = {
     host: s.string('host', 'SM_HOST') ?? '127.0.0.1',
     port: s.int('port', 'SM_PORT', DEFAULT_PORT, 1, 65_535),
@@ -231,6 +254,7 @@ export async function loadManagerConfig(path = managerConfigPath(), env: Env = p
     ...(artifactsFolder ? { artifactsFolder } : {}),
     ...(publicNames.length ? { publicNames } : {}),
     trustProxy: s.bool('trustProxy', 'SM_TRUST_PROXY', false),
+    ...(trustedProxies.length ? { trustedProxies } : {}),
     remote: remoteSettings(file.remote),
   };
   s.done(path, 'Run `session-manager manager init` to make a manager.json with fresh tokens.');
