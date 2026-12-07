@@ -6,7 +6,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { bearer, grantOf, sameOrigin, secure, signInCookie, signInOf } from './auth/grant.ts';
-import { Hosts } from './auth/hosts.ts';
+import { forwardedHostAllowed, Hosts } from './auth/hosts.ts';
 import { BROWSER_DAYS } from './auth/tokens.ts';
 import type { Grant } from './auth/tokens.ts';
 import { HubError } from './hub/errors.ts';
@@ -113,7 +113,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
     let url: URL;
     try { url = new URL(req.url ?? '/', 'http://x'); } catch { return void json(req, res, 400, { error: 'Bad address' }).catch(() => res.destroy()); }
     // A name this manager does not answer to (DNS rebinding): refused before anything else.
-    if (!hosts.allows(req.headers.host)) return void json(req, res, 421, { error: 'Not a name this manager answers to' }).catch(() => res.destroy());
+    if (!hosts.allows(req.headers.host) || !forwardedHostAllowed(req, hosts)) return void json(req, res, 421, { error: 'Not a name this manager answers to' }).catch(() => res.destroy());
     const path = url.pathname;
     try {
       if (path === '/login' && req.method === 'POST') return await login(hub, options.dashboardToken, req, res);

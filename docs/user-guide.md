@@ -486,6 +486,7 @@ settings, whether the manager answers, Tailscale, the AI programs and the servic
 | Problem | What to try |
 | --- | --- |
 | The dashboard does not open. | Is Tailscale connected on this computer? Is `tailscale serve status` on the manager listing the port? Use the address as the installer printed it. A name the manager does not know is refused: add it to `publicNames` in `manager.json`. |
+| Signing in says `{"error":"Not from this page"}`. | The dashboard is behind an HTTPS reverse proxy on another computer: list its address in `trustedProxies` in `manager.json` (see [Behind a reverse proxy on another computer](install/manager.md#behind-a-reverse-proxy-on-another-computer)). |
 | The password is refused. | Passwords are case sensitive. After a few wrong tries it makes you wait; the dashboard token (in `manager.json` on the manager) always works, and you can set a new password under **Access**. |
 | A computer does not appear. | Run `session-manager doctor` there. Is the worker's service running (`session-manager service status`)? Is it on the same tailnet? A pairing code works once, for 15 minutes: make a new one under **Access → Computers**. |
 | A computer shows "waiting to join". | Click **Approve** if it is yours. A computer the manager already knows that brings a plain code waits for approval too. |

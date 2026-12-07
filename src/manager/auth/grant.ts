@@ -3,7 +3,7 @@
 // browser request comes from the dashboard's own page (CSRF), as the browser itself says.
 import type { IncomingMessage } from 'node:http';
 import { safeEqual } from './compare.ts';
-import { fromLoopback } from './hosts.ts';
+import { fromLoopback, fromProxy } from './hosts.ts';
 import type { Grant, Tokens } from './tokens.ts';
 
 /** The sign-in cookie: `__Host-` over HTTPS (the browser keeps it to this exact site, secure only); plain over HTTP. */
@@ -30,16 +30,16 @@ export function grantOf(req: IncomingMessage, dashboardToken: string, tokens: To
   return tokens.verify(token);
 }
 
-/** The host the browser asked for: Host, or X-Forwarded-Host when a proxy on this machine (`tailscale serve`) sent it. */
+/** The host the browser asked for: Host, or X-Forwarded-Host when a proxy on this machine (`tailscale serve`) or a listed one sent it. */
 export function requestedHost(req: IncomingMessage): string {
-  const forwarded = fromLoopback(req) ? String(req.headers['x-forwarded-host'] ?? '').split(',')[0]?.trim() : '';
+  const forwarded = fromProxy(req) ? String(req.headers['x-forwarded-host'] ?? '').split(',')[0]?.trim() : '';
   return (forwarded || req.headers.host || '').toLowerCase();
 }
 
-/** Whether the request came over HTTPS (directly, or through a proxy on this machine that says so). */
+/** Whether the request came over HTTPS (directly, or through a proxy on this machine or a listed one that says so). */
 export function secure(req: IncomingMessage): boolean {
   if ((req.socket as { encrypted?: boolean }).encrypted === true) return true;
-  return fromLoopback(req) && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim() === 'https';
+  return fromProxy(req) && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim() === 'https';
 }
 
 /** No Origin (a program, not a browser page) is fine; a browser's must be this very site: scheme, host and port. */

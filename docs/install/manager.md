@@ -77,6 +77,43 @@ nothing. To write the unit yourself, start from `deploy/systemd/session-manager.
 
 `session-manager doctor` checks the setup line by line.
 
+## Behind a reverse proxy on another computer
+
+`tailscale serve` (above) is a proxy on the manager's own computer, and needs nothing more. If
+instead an HTTPS reverse proxy on **another** computer sits in front of the manager (Traefik,
+nginx or Caddy on a home server, a Kubernetes ingress, a proxy VM), the browser reaches the proxy
+over https and the proxy talks plain http to the manager. The manager only believes a proxy's
+`X-Forwarded-Proto: https` (and `X-Forwarded-Host` and `X-Forwarded-For`) when it knows the proxy,
+so until then it takes the page for an http one and refuses every sign-in with
+`{"error":"Not from this page"}`.
+
+List the proxy's address in `manager.json`, with the name browsers use in `publicNames`:
+
+```json
+{
+  "host": "192.168.1.20",
+  "publicNames": ["manager.example.com"],
+  "trustedProxies": ["192.168.1.5"]
+}
+```
+
+(or `SM_TRUSTED_PROXIES=192.168.1.5`, several separated by commas), and restart the manager.
+
+- Give the proxy's own address where you can. A range (`"10.0.10.0/24"`) works, but every computer
+  in it can then claim a browser came over https. Behind Docker or NAT the manager sees the
+  gateway's address, and listing it believes everything behind it. Loopback (a proxy on this
+  computer is believed already) and ranges wider than `/8` (IPv6: `/16`) are refused.
+- The proxy must set `X-Forwarded-Proto` itself and pass the `Host` the browser used, or set
+  `X-Forwarded-Host` to a name in `publicNames`. Traefik, nginx
+  (`proxy_set_header X-Forwarded-Proto $scheme;`) and Caddy do.
+- Limits on wrong passwords count each address separately. To count each browser rather than all
+  of them as the proxy, also set `"trustProxy": true`, but only if the proxy **replaces** any
+  `X-Forwarded-For` the browser sent rather than passing it on (nginx:
+  `proxy_set_header X-Forwarded-For $remote_addr;`). Otherwise anyone could name a new address
+  with each guess and never be slowed down.
+- Keep the manager's port reachable only from the proxy (a firewall rule, or a network only they
+  share).
+
 ## Upgrading
 
 `session-manager update` says what to run for your copy. For a git copy:

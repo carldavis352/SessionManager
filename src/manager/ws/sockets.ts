@@ -12,7 +12,7 @@ import { encodeOutputFrame } from '../../shared/protocol/frames.ts';
 import { safeEqual } from '../auth/compare.ts';
 import { PairingCodes } from '../auth/pairing.ts';
 import { bearer, grantOf, sameOrigin } from '../auth/grant.ts';
-import { clientAddress } from '../auth/hosts.ts';
+import { clientAddress, forwardedHostAllowed } from '../auth/hosts.ts';
 import type { Hosts } from '../auth/hosts.ts';
 import type { Hub } from '../hub/index.ts';
 import type { BrowserLink, WorkerLink } from '../hub/types.ts';
@@ -54,7 +54,7 @@ export function attachSockets(server: Server, hub: Hub, tokens: { workerToken: s
     };
     let path: string;
     try { path = new URL(req.url ?? '/', 'http://x').pathname; } catch { return refuse(400); }
-    if (!hosts.allows(req.headers.host)) return refuse(421);
+    if (!hosts.allows(req.headers.host) || !forwardedHostAllowed(req, hosts)) return refuse(421);
     if (path === '/worker') {
       const token = bearer(req) ?? '';
       let credential: WorkerLink['credential'];

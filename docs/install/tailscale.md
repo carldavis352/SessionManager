@@ -59,7 +59,9 @@ believe an `X-Forwarded-For` header unless `"trustProxy": true` is in `manager.j
 `tailscale serve --tcp` passes connections on without one, so any client could write its own. Set it
 only when every way in is a proxy on this computer that sets the header itself. Without it, limits
 on wrong passwords and pairing codes count all clients together; a right pairing code is still
-taken, only more slowly while someone is guessing.
+taken, only more slowly while someone is guessing. The same setting decides it for a proxy on
+another computer listed in `"trustedProxies"` ([Installing the
+manager](manager.md#behind-a-reverse-proxy-on-another-computer)).
 
 ## Starting before Tailscale
 
