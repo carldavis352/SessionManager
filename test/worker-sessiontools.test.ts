@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import { providers } from '../src/worker/cli/index.ts';
 import type { SessionTools } from '../src/worker/cli/types.ts';
 import { SessionToolsFiles, managerHttpUrl } from '../src/worker/sessiontools.ts';
+import type { WorkerMessage } from '../src/shared/protocol/index.ts';
+import { createHandler } from '../src/worker/handlers.ts';
+import type { SessionManager } from '../src/worker/sessions/manager.ts';
+import { until } from './helpers.ts';
 
 const tools: SessionTools = {
   command: '/usr/bin/node',
@@ -161,5 +165,43 @@ test('a token that could not be written still takes back every token not sent ag
     // One that failed does not keep the ones after it from their tools.
     assert.ok(f.files.current('s-3'));
     assert.equal(readFileSync(join(f.data, 'session-tools', 's-3', 'token'), 'utf8'), 'jjj.kkk.lll');
+  } finally { f.cleanup(); }
+});
+
+test('a session started with the tools (a role\'s) has its token before its CLI starts, and loses it if it cannot start', async () => {
+  const f = setup();
+  try {
+    const id = '00000000-0000-4000-8000-000000000042';
+    const sent: WorkerMessage[] = [];
+    const seen: (SessionTools | undefined)[] = [];
+    let fail = false;
+    const known = new Set<string>();
+    const sessions = {
+      has: (s: string) => known.has(s),
+      start: async (request: { provider: string }, given?: string) => {
+        // The manager tells the worker its tokens again while this one starts (it does not know it yet): it is kept.
+        handle({ type: 'sessionTools', tokens: {} });
+        await f.files.add('00000000-0000-4000-8000-000000000099', 'ddd.eee.fff'); // after the set, in turn
+        seen.push(f.files.current(given!));
+        if (fail) throw new Error('claude is not installed on this device');
+        known.add(given!);
+        return { id: given!, deviceId: 'dev-1', provider: request.provider, cwd: '/home/alex/projects/app', status: 'running', createdAt: 'x', startedBy: 'dashboard' };
+      },
+    } as unknown as SessionManager;
+    const handle = createHandler({
+      home: f.base, roots: [f.base], uploadFolder: f.base, sessionTools: true, sessions, tools: f.files, clis: () => [],
+      send: m => sent.push(m), checkNow: async () => {}, log: () => {},
+    });
+    const start = (requestId: string) => handle({ type: 'start', requestId, provider: 'claude', cwd: '/home/alex/projects/app', startedBy: 'dashboard', id, tools: 'aaa.bbb.ccc' });
+    fail = true;
+    start('r-1');
+    await until(() => sent.length === 1);
+    assert.ok(seen[0], 'its tools were there as it started');
+    assert.equal(f.files.current(id), undefined, 'gone again: it did not start');
+    fail = false;
+    start('r-2');
+    await until(() => sent.length === 2);
+    assert.equal((sent[1] as { ok: boolean }).ok, true);
+    assert.equal(readFileSync(join(f.data, 'session-tools', id, 'token'), 'utf8'), 'aaa.bbb.ccc');
   } finally { f.cleanup(); }
 });
