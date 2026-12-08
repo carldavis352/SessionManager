@@ -1,5 +1,6 @@
 // Sessions: an AI CLI or a terminal running on a device, as the manager, workers and pages see it.
 import type { DocInfo } from './files.ts';
+import type { ToolAccess } from './roles.ts';
 
 /**
  * claude, codex, grok, hermes and agy (Google's Antigravity CLI) are AI CLIs. tmux and powershell
@@ -82,6 +83,10 @@ export interface SessionInfo {
   asking?: string;
   /** Set by the manager: the owner gave this session the session tools (it gets them on each start and resume). */
   tools?: boolean;
+  /** Set by the manager: what its tools reach, when the owner gave them less than everything. */
+  toolAccess?: ToolAccess;
+  /** Set by the manager: the role (id) the owner gave it, at its start or since. */
+  role?: string;
 }
 
 export interface MovedTo {

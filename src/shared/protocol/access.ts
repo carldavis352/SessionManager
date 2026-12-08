@@ -1,4 +1,5 @@
 // Access tokens the manager makes, and claude.ai artifacts it keeps track of.
+import type { ToolAccess } from './roles.ts';
 
 /**
  * A browser's sign-in (by the owner's password or the dashboard token), an AI app's connection to
@@ -20,6 +21,8 @@ export interface AccessToken {
   /** Browsers' sign-ins run out; AI connections last until taken back. */
   expiresAt?: string;
   lastUsedAt?: string;
+  /** A session's: what its tools reach, when less than everything. */
+  access?: ToolAccess;
 }
 
 /** A computer's own worker token, as Access lists it: when it was made and last used, never the token. */
