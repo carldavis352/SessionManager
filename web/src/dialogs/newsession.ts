@@ -17,7 +17,7 @@ import type { ModelPick } from '../ui/modelpick.ts';
 import { fillChoice, modelRow } from '../ui/modelpick.ts';
 import { skillPicker } from '../ui/skillpick.ts';
 import { loadRoles } from '../app/roles.ts';
-import { accessSummary } from '../logic/access.ts';
+import { accessSummary, sentence } from '../logic/access.ts';
 import { work } from '../app/work.ts';
 import { proposedSize } from '../ui/terminal.ts';
 import { allowBrowse, browseButton } from './folders.ts';
@@ -146,7 +146,7 @@ function showRole(): void {
   const role = roles.find(r => r.id === p.role.value);
   const companyName = (id: string) => work.now.companies.find(c => c.id === id)?.name ?? 'a deleted company';
   show(p.roleHint, !!role && !p.rows.role.hidden);
-  p.roleHint.textContent = role ? [role.description, role.instructions ? 'Its instructions go first in the first prompt.' : '',
+  p.roleHint.textContent = role ? [sentence(role.description), role.instructions ? 'Its instructions go first in the first prompt.' : '',
     role.skills.length ? `It gives ${role.skills.length} skill${role.skills.length === 1 ? '' : 's'}.` : '',
     role.tools ? `Session tools: ${accessSummary(role.tools, companyName)}.` : ''].filter(Boolean).join(' ') : '';
 }

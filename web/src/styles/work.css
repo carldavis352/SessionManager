@@ -140,4 +140,5 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .access-what summary { cursor: pointer; font-weight: 500; }
 .access-tools { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
 .s-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.s-badges .badge { text-transform: none; }
 .badge { font-size: 12px; padding: 1px 9px; border-radius: 999px; border-color: var(--accent); color: var(--accent); background: none; text-align: left; }

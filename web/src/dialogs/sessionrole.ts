@@ -4,7 +4,7 @@
 import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
-import { accessSummary } from '../logic/access.ts';
+import { accessSummary, sentence } from '../logic/access.ts';
 import { sessionName } from '../logic/sessions.ts';
 import { adoptSession, sessionById } from '../app/state.ts';
 import { loadRoles, roleName } from '../app/roles.ts';
@@ -43,7 +43,7 @@ function render(): void {
   const s = sessionById(sessionId);
   const role = roles.find(r => r.id === p.select.value);
   p.what.textContent = !role ? 'Choose a role to give.' : [
-    role.description,
+    sentence(role.description),
     role.skills.length ? `Skills: ${role.skills.map(skillName).join(', ')}.` : '',
     role.tools ? `Session tools: ${accessSummary(role.tools, companyName)}.` : 'No session tools.',
   ].filter(Boolean).join(' ');

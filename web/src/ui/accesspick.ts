@@ -3,7 +3,7 @@
 import type { ToolAccess, ToolArea } from '../../../src/shared/protocol/index.ts';
 import { ACCESS_PRESETS, TOOL_AREAS, TOOL_AREA_WORDS } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
-import { TOOLS_OF, presetOf, withBrought } from '../logic/access.ts';
+import { presetOf, toolsGiven, withBrought } from '../logic/access.ts';
 import { onWork, work } from '../app/work.ts';
 import { check, hint } from './dialog.ts';
 
@@ -74,8 +74,8 @@ export function accessPicker(options: { computer?: () => string | undefined; onC
     }) : [hint('No companies yet (add them under Companies).')]));
     const computer = options.computer?.();
     own.label.lastChild!.textContent = ` Only sessions on ${computer ?? 'its own computer'}`;
-    const given = withBrought(areas);
-    listing.replaceChildren(...(given.length ? given.flatMap(a => TOOLS_OF[a].map(t => h('li', { textContent: `${TOOL_AREA_WORDS[a].label}: ${t}` })))
+    const given = toolsGiven({ areas, ...(companies?.length ? { companies } : {}) });
+    listing.replaceChildren(...(given.length ? given.map(t => h('li', { textContent: `${TOOL_AREA_WORDS[t.area].label}: ${t.what}` }))
       : [h('li', { className: 'hint', textContent: 'Nothing: choose at least one part.' })]),
     h('li', { className: 'hint', textContent: 'It can always read the skills.' }));
   }
