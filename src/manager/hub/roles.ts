@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Role, SessionInfo, StartRequest, ToolAccess } from '../../shared/protocol/index.ts';
 import { FULL_ACCESS, MAX_ROLES, MAX_ROLE_DESCRIPTION, MAX_ROLE_INSTRUCTIONS, MAX_ROLE_NAME, isTerminal, skillText } from '../../shared/protocol/index.ts';
 import { roleText } from '../text/roletext.ts';
+import { MAX_SKILLS } from '../text/skilltext.ts';
 import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError, fields, line, words } from './errors.ts';
@@ -122,22 +123,38 @@ export class Roles {
       return this.view(session.id);
     }
     const role = this.get(f.roleId);
+    // Everything checked before anything changes: its state, its skills, whether it can take the tools.
     const waiting = this.parts.asking.waitsForKey(session.id);
     if (waiting) throw new HubError(`It is waiting in its terminal for ${waiting}. Answer that first (in its Terminal tab), then give it a role.`, 409);
     const has = this.ctx.given.get(session.id) ?? [];
     const skills = this.parts.skills.named(role.skills).filter(s => !has.includes(s.id) && skillText(s, session.provider)).map(s => s.id);
+    if (has.length + skills.length > MAX_SKILLS) throw new HubError(`A session can have ${MAX_SKILLS} skills at most: take some back before giving it this role.`, 409);
+    if (role.tools) {
+      this.parts.tools.check(session);
+      this.parts.tools.access(role.tools);
+    }
+    const tokenBefore = this.ctx.tokens.ofSession(session.id);
+    const before = tokenBefore ? { id: tokenBefore.id, ...(tokenBefore.access ? { access: tokenBefore.access } : {}) } : undefined;
+    const roleBefore = this.ctx.roles.get(session.id);
     const restart = !!role.tools && f.restart === true && session.status === 'running';
-    if (role.tools) await this.parts.tools.set(session.id, true, false, role.tools);
-    this.ctx.setRole(session.id, role.id);
     const text = roleText(role);
-    if (restart) {
-      // Started again to take the tools: what it is told waits until it is up and asks nothing.
-      await this.parts.sessions.restart(session.id);
-      if (text) this.parts.prompts.sendWhenFree(session.id, text);
-      if (skills.length) await this.parts.skills.give(session.id, { add: skills }, OWNER, true);
-    } else {
-      if (text) await this.parts.prompts.send(session.id, text, OWNER);
-      if (skills.length) await this.parts.skills.give(session.id, { add: skills }, OWNER);
+    try {
+      if (role.tools) await this.parts.tools.set(session.id, true, false, role.tools);
+      this.ctx.setRole(session.id, role.id);
+      if (restart) {
+        // Started again to take the tools: what it is told waits until it is up and asks nothing.
+        await this.parts.sessions.restart(session.id);
+        if (text) this.parts.prompts.sendWhenFree(session.id, text);
+        if (skills.length) await this.parts.skills.give(session.id, { add: skills }, OWNER, true);
+      } else {
+        if (text) await this.parts.prompts.send(session.id, text, OWNER);
+        if (skills.length) await this.parts.skills.give(session.id, { add: skills }, OWNER);
+      }
+    } catch (e) {
+      // Not left half given: its tools and role as they were.
+      if (role.tools) this.parts.tools.restore(session.id, before);
+      this.ctx.setRole(session.id, roleBefore);
+      throw e;
     }
     return this.view(session.id);
   }

@@ -21,7 +21,7 @@ async function setup() {
   w.hello(device(), [session(), session({ id: sid(2), provider: 'tmux', providerSessionId: 'work', cwd: '' })]);
   const acme = (await s.send('POST', '/api/companies', 'master', { name: 'Acme Co' })).json;
   const skill = (await s.send('POST', '/api/skills', 'master', { name: 'Reviewing', body: 'Read every change twice.' })).json;
-  const role = (body: Record<string, unknown>) => s.send('POST', '/api/roles', 'master', { name: 'Project lead', instructions: LEAD, ...body });
+  const role = (body: Record<string, unknown>) => s.send('POST', '/api/roles', 'page', { name: 'Project lead', instructions: LEAD, ...body });
   return { s, w, acme, skill, role };
 }
 
@@ -55,6 +55,11 @@ test('roles are the owner\'s: made, listed, changed and deleted, each checked', 
     for (const [method, path] of [['GET', '/api/roles'], ['POST', '/api/roles'], ['PATCH', `/api/roles/${writer.json.id}`], ['DELETE', `/api/roles/${writer.json.id}`]]) {
       assert.equal((await s.send(method!, path!, s.as(app), method === 'GET' || method === 'DELETE' ? undefined : { name: 'Mine' })).status, 403, `${method} ${path}`);
     }
+    // The dashboard token reads them, but a role can give the tools: written only from the page.
+    assert.equal((await s.send('GET', '/api/roles', 'master')).status, 200);
+    assert.equal((await s.send('POST', '/api/roles', 'master', { name: 'By token' })).status, 403);
+    assert.equal((await s.send('PATCH', `/api/roles/${writer.json.id}`, 'master', { name: 'By token' })).status, 403);
+    assert.equal((await s.send('DELETE', `/api/roles/${writer.json.id}`, 'master')).status, 403);
     assert.equal((await s.send('DELETE', `/api/roles/${writer.json.id}`, 'page')).status, 200);
     assert.equal((await s.send('DELETE', `/api/roles/${writer.json.id}`, 'page')).status, 404);
   } finally { await s.close(); }
@@ -155,7 +160,7 @@ test('a worker too old to take the id: its session gets the tools from its next 
   try {
     const w = worker(s.hub, 'dev-1', { takesIds: false });
     w.hello(device(), [session()]);
-    const lead = (await s.send('POST', '/api/roles', 'master', { name: 'Lead', instructions: LEAD, tools: { areas: ['sessions:read'] } })).json;
+    const lead = (await s.send('POST', '/api/roles', 'page', { name: 'Lead', instructions: LEAD, tools: { areas: ['sessions:read'] } })).json;
     const started = await s.send('POST', '/api/sessions', 'page', { deviceId: 'dev-1', provider: 'claude', cwd: '/home/alex/projects/app', roleId: lead.id });
     assert.equal(started.status, 201, started.text);
     assert.notEqual(started.json.id, w.of('start')[0]!.id);

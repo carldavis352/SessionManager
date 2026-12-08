@@ -142,11 +142,14 @@ export class SessionToolsFiles {
     });
   }
 
-  /** One session's token and files go (it could not be started). */
+  /** One session's token and files go (it could not be started), whether or not it was kept here. */
   remove(sessionId: string): Promise<void> {
     return this.serial(async () => {
-      if (!this.tools.delete(sessionId)) return;
-      await this.removeOthers();
+      if (!isSafeId(sessionId)) return;
+      this.tools.delete(sessionId);
+      const folder = join(this.folder, sessionId);
+      this.restricted.delete(folder);
+      await rm(folder, { recursive: true, force: true });
     });
   }
 

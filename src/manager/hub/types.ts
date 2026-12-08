@@ -75,6 +75,8 @@ export interface Caller {
    * attach skills an AI app wrote, give notes to sessions, edit others' notes, or link sessions.
    */
   ownerScope?: boolean;
+  /** A session's tools the owner gave less than everything (toolaccess.ts): never starts the overseer. */
+  limited?: boolean;
 }
 
 /** Whether a caller acts with the owner's authority. A name alone (the hub called directly, as tests do) is the owner's. */
