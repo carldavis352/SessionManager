@@ -5,14 +5,32 @@
 // SM_TOKEN_FILE, SM_CLIENT); docs/mcp.md says how each app is set up.
 //
 // When the app closes stdin, calls still in progress finish and the process ends by itself.
+import { offeredTools } from './areas.ts';
 import { createApi, toolSettings } from './client.ts';
-import { handleMessage } from './server.ts';
+import type { Tool } from './server.ts';
+import { handleMessage, tools } from './server.ts';
 import { LineReader } from './lines.ts';
 
-const api = createApi(await toolSettings());
+const settings = await toolSettings();
+const api = createApi(settings);
 const write = (reply: unknown) => process.stdout.write(`${JSON.stringify(reply)}\n`);
 /** Calls in progress, by request id, so the app can cancel one (notifications/cancelled). */
 const running = new Map<unknown, AbortController>();
+
+/**
+ * The tools offered: for a session the owner gave only some parts of them, those parts' (asked of
+ * the manager once; asked again while it cannot say). Every tool otherwise. Only a session's own
+ * token (a token file its worker keeps, in a session it started) can have parts.
+ */
+let offered: Promise<Tool[]> | undefined;
+function offer(): Promise<Tool[]> {
+  if (!settings.tokenFile || !settings.session) return Promise.resolve(tools);
+  offered ??= offeredTools(api, tools).then(({ tools: list, known }) => {
+    if (!known) offered = undefined;
+    return list;
+  });
+  return offered;
+}
 
 function onLine(line: string): void {
   if (!line.trim()) return;
@@ -30,7 +48,8 @@ function onLine(line: string): void {
   const id = message?.id;
   const controller = new AbortController();
   if (id !== undefined && id !== null) running.set(id, controller);
-  void handleMessage(message, api, controller.signal).then(reply => {
+  const needsTools = message?.method === 'tools/list' || message?.method === 'tools/call';
+  void (needsTools ? offer() : Promise.resolve(tools)).then(list => handleMessage(message, api, controller.signal, list)).then(reply => {
     // A cancelled request gets no answer.
     if (reply && !controller.signal.aborted) write(reply);
   }, (e: unknown) => {

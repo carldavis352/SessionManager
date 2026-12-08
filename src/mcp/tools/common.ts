@@ -164,13 +164,14 @@ const NO_REPOS: RepoBoard = { companies: [], devices: [] };
 
 /**
  * The repositories, where they only help name things (list_companies, read_task): a manager that
- * cannot list them yet (503) leaves their keys in place of names rather than failing the tool.
+ * cannot list them yet (503), or a token that does not reach them (403), leaves their keys in place of names rather than failing the tool.
  */
 export async function reposIfAny(api: Api): Promise<RepoBoard> {
   try {
     return await api('GET', '/api/repos');
   } catch (e) {
-    if (e instanceof ApiError && e.status === 503) return NO_REPOS;
+    // 403: a session's tools not given sessions:read see no repositories.
+    if (e instanceof ApiError && (e.status === 503 || e.status === 403)) return NO_REPOS;
     throw e;
   }
 }
