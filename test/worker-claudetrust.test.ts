@@ -61,7 +61,7 @@ test('Claude Code\'s settings are never made or overwritten when they are not th
 });
 
 test('the folder is named as Claude Code names it, and its settings are where it keeps them', () => {
-  assert.equal(claudeFolderKey('C:\\Users\\alex\\.session-manager\\docs', 'win32').replace(/^[a-z]:/i, d => d.toUpperCase()).endsWith('/Users/alex/.session-manager/docs'), process.platform === 'win32');
+  assert.equal(claudeFolderKey('C:\\Users\\alex\\.session-manager\\docs', 'win32'), 'C:/Users/alex/.session-manager/docs');
   assert.equal(claudeFolderKey('/home/alex/.session-manager/docs', 'linux'), '/home/alex/.session-manager/docs');
   assert.equal(claudeSettingsFile('/home/alex', {}), join('/home/alex', '.claude.json'));
   assert.equal(claudeSettingsFile('/home/alex', { CLAUDE_CONFIG_DIR: '/etc/claude-alex' }), join('/etc/claude-alex', '.claude.json'));
