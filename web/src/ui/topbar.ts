@@ -12,7 +12,7 @@ import { asItem, openMenu } from './menu.ts';
 import { overseerDevice } from '../dialogs/overseer.ts';
 
 const bar = $('topbar');
-const FOLDABLE = ['overseer-open', 'skills-open', 'models-open', 'clis-open', 'access-open', 'ask-open'];
+const FOLDABLE = ['overseer-open', 'skills-open', 'roles-open', 'models-open', 'clis-open', 'access-open', 'ask-open'];
 let badgeShown = -1;
 let foldKey = '';
 
