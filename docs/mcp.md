@@ -18,6 +18,7 @@ and is described under each app.
 - [Checking it works](#checking-it-works)
 - [The overseer](#the-overseer)
 - [Session tools for one session](#session-tools-for-one-session)
+  - [What a session's tools reach](#what-a-sessions-tools-reach)
 - [Security notes](#security-notes)
 
 ## What the tools can and cannot do
@@ -328,9 +329,41 @@ session. An older Codex that ignores a project's `.codex/config.toml` can be giv
 
 ## Session tools for one session
 
-To give one session the tools: open it, click **Session tools** in its header, and choose whether to
-restart it now (the CLI starts again on the same conversation) or give them from its next start.
-To take them back, click it again. Access lists every session that has them.
+To give one session the tools: open it, click **Session tools** in its header, choose what they
+reach (below), and whether to restart it now (the CLI starts again on the same conversation) or give
+them from its next start. Once given, the header shows what they reach ("Session tools: Tasks only ·
+Acme Co"); click that to change it or to take them back. Access lists every session that has them.
+
+### What a session's tools reach
+
+Choose **Everything** (what the tools always gave), **Tasks and sessions**, **Tasks only**, **Look
+only**, or **Custom** with any of these parts:
+
+| Part | Tools |
+| --- | --- |
+| See sessions | `list_devices`, `find_folders`, `list_repos`, `list_sessions`, `read_session` |
+| Run sessions (brings See sessions) | `start_session`, `send_prompt`, `stop_session`, `restart_session`, `resume_session`, `move_session`, `give_skills` |
+| See tasks | `list_companies`, `list_tasks`, `read_task` |
+| Change tasks (brings See tasks) | `add_task`, `update_task`, `add_company`, `add_project`; with See sessions `file_repos`; with Run sessions `continue_task` |
+| Write skills | `save_skill` |
+
+Reading skills comes with any part. Two limits narrow them further:
+
+- **Chosen companies**: only those companies' projects and tasks, and only sessions working on
+  them (or on no task). It cannot add companies.
+- **Only sessions on its own computer**: only the sessions, folders and repositories of the
+  computer it runs on.
+
+The manager checks every call against what the session was given, whatever the session sends, so
+a session calling the manager directly with its token gets the same answers as through the tools.
+A limited session cannot reach further through another one: it cannot prompt, restart, resume,
+move or give skills to the overseer or a session whose tools reach more than its own, or start a
+session in the overseer's folder. Calls it was refused are written in Access under the latest
+changes. A change of limits counts at once; the list of tools the session sees changes the next
+time it starts. Sessions given the tools before the limits existed keep **Everything**.
+
+An older version of the app does not know the limits: going back to one gives every session that
+has the tools all of them. Take the tools back from limited sessions before going back.
 
 ![Access: the sessions given the session tools](images/access-session-tools.png)
 

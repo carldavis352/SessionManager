@@ -22,6 +22,7 @@ company called Acme Co, and a user called `alex`.
 - [Companies, projects and tasks](#companies-projects-and-tasks)
 - [Give a task to the overseer](#give-a-task-to-the-overseer)
 - [Skills](#skills)
+- [Roles](#roles)
 - [Models](#models) and [CLIs](#clis)
 - [Explorer and Artifacts](#explorer-and-artifacts)
 - [Access](#access): [password](#password) · [AI apps](#ai-apps) · [sessions given the tools](#sessions-given-the-session-tools) · [browsers](#browsers-signed-in) · [computers](#computers-and-pairing) · [remote AI](#remote-ai-connections)
@@ -186,6 +187,7 @@ The buttons in a session's header, left to right:
 | **Move** | Continues its work on another computer. See below. |
 | **Session tools** | Gives this one session the [session tools](mcp.md#session-tools-for-one-session). |
 | **Skills** | Gives it [skills](#skills). |
+| **Role** | Gives it a [role](#roles), or forgets the one it has. |
 | **Rename**, **Copy ID** | Your own name for it; its ID, to give to an AI app or the overseer. |
 | **Groups**, **Files** | Put it in groups; show the files it changed where it works. |
 | **Remove** | Deletes it from the list (only a session that is not running). |
@@ -348,6 +350,26 @@ A skill is instructions you keep for a kind of work, given to a session in its p
 Give skills to a session when you start it, with **Skills** in its header, on a task (every session
 for it gets them), or to the overseer ("Skills it always has"). Skills an AI app wrote through the
 tools are marked with its name; only you can change or delete a skill.
+
+## Roles
+
+A role is how a session works: your standing instructions ("you lead the project: plan, split the
+work into tasks, hand them to other sessions, review what comes back"), with the skills and the
+[session tools](mcp.md#what-a-sessions-tools-reach) that work needs.
+
+1. Click **Roles** (top bar, or **⋯** on a phone), then **New role**.
+2. Give it a **Name**, **What it is for** and the **Instructions**, and choose the **Skills it
+   gives**.
+3. Tick **Give it the session tools** to choose what they reach, or leave it unticked for
+   instructions only.
+4. **Add role**.
+
+Give a role when you start a session (**Role** in New session: its instructions go first in the
+first prompt, and the session starts with its tools), or to a running one with **Role** in its
+header: the instructions are sent in a prompt of their own, its skills and tools are given, and the
+session carries on with what it was doing. A role that gives the tools works only for Claude and
+Codex sessions. Moving a session takes its role along. Only you, signed in on the dashboard, can
+write roles or give them.
 
 ## Models
 
