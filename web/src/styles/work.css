@@ -92,7 +92,7 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .report-form { margin: 0; padding: 8px; border-radius: 6px; background: var(--surface-2); white-space: pre-wrap; font: 12px/1.45 var(--mono); }
 
 /* Skills: the list on the left, the one chosen on the right. */
-#skills-dialog { width: min(980px, calc(100vw - 32px)); }
+#skills-dialog, #roles-dialog { width: min(980px, calc(100vw - 32px)); }
 .skills-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; }
 .skill-side { display: flex; flex-direction: column; gap: 8px; }
 .skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow-y: auto; }
@@ -126,3 +126,18 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .task-summary { flex-basis: 100%; border-top: 1px solid var(--border); padding-top: 6px; margin-top: 2px; }
 .task-summary .summary-text { font-size: 13px; max-height: 18em; overflow-y: auto; }
 .task-summary p { margin: 4px 0 0; }
+
+/* Choosing what a session tools reach, and roles. */
+.access-pick { display: flex; flex-direction: column; gap: 8px; }
+.access-presets, .access-parts, .access-companies { display: flex; flex-direction: column; gap: 6px; }
+.access-parts, .access-companies { padding-left: 24px; }
+.access-choice { align-items: flex-start; }
+.access-choice input { flex: none; margin-top: 3px; }
+.access-choice > span { display: flex; flex-direction: column; }
+.access-parts label.check { flex-wrap: wrap; }
+.access-parts small { flex-basis: 100%; padding-left: 24px; }
+.access-companies { max-height: 20vh; overflow-y: auto; }
+.access-what summary { cursor: pointer; font-weight: 500; }
+.access-tools { margin: 6px 0 0; padding-left: 20px; font-size: 13px; }
+.s-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge { font-size: 12px; padding: 1px 9px; border-radius: 999px; border-color: var(--accent); color: var(--accent); background: none; text-align: left; }

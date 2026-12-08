@@ -3,7 +3,7 @@
 // skills, a name and the first prompt. Opened from the top bar, set to a device and CLI ("+ Terminal"),
 // or for tasks: with the task as the prompt, in its repositories, and with the choice of giving it to
 // the overseer instead (the computer, CLI, model and effort are then wishes, or its own choice).
-import type { ProviderName, SessionInfo, TmuxSession } from '../../../src/shared/protocol/index.ts';
+import type { ProviderName, Role, SessionInfo, TmuxSession } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
 import { aiNames, offered } from '../logic/models.ts';
@@ -16,6 +16,9 @@ import { check, field, hint, lazy, makeDialog } from '../ui/dialog.ts';
 import type { ModelPick } from '../ui/modelpick.ts';
 import { fillChoice, modelRow } from '../ui/modelpick.ts';
 import { skillPicker } from '../ui/skillpick.ts';
+import { loadRoles } from '../app/roles.ts';
+import { accessSummary } from '../logic/access.ts';
+import { work } from '../app/work.ts';
 import { proposedSize } from '../ui/terminal.ts';
 import { allowBrowse, browseButton } from './folders.ts';
 
@@ -60,6 +63,8 @@ const parts = lazy(() => {
   const promptLabel = h('span', { textContent: 'First prompt (optional)' });
   const prompt = h('textarea', { rows: 4 });
   const skills = skillPicker(undefined, { cli: () => (toOverseer ? undefined : cli.value || undefined) });
+  const role = h('select', { attrs: { 'aria-label': 'Role' } });
+  const roleHint = hint();
   const keep = check('Keep it working until it is finished (told to carry on when it stops before its report)');
   const me = h('input', { type: 'radio', name: 'n-who', value: 'me', checked: true });
   const overseer = h('input', { type: 'radio', name: 'n-who', value: 'overseer' });
@@ -74,16 +79,18 @@ const parts = lazy(() => {
     dirs: h('div', { className: 'extra-dirs-row' }, h('span', { className: 'field-name', textContent: 'More folders (optional)' }), dirs, addDir),
     name: field('Name (optional)', name),
     skills: h('div', { className: 'skills-row' }, h('span', { className: 'field-name', textContent: 'Skills' }), skills.element),
+    role: field('Role (optional)', role),
   };
   const dialog = makeDialog({ id: 'new-dialog', title: 'New session', submit: 'Start', onSubmit: () => start() },
     taskNote, rows.who, whoHint, field('Device', device), field('CLI', cli), models.row, modelHint, rows.terminal, rows.terminalName, rows.cwd, rootsHint,
-    rows.dirs, reposHint, rows.name, rows.skills, keep.label, h('label', {}, promptLabel, prompt));
+    rows.dirs, reposHint, rows.name, rows.skills, rows.role, roleHint, keep.label, h('label', {}, promptLabel, prompt));
   device.addEventListener('change', () => { cwd.value = ''; dirs.replaceChildren(); fillDevice(); });
   cli.addEventListener('change', () => void fillCli());
   tmux.addEventListener('change', () => show(rows.terminalName, !tmux.value));
+  role.addEventListener('change', () => showRole());
   addDir.addEventListener('click', () => addDirRow(''));
   for (const radio of [me, overseer]) radio.addEventListener('change', () => setWho(overseer.checked));
-  return { dialog, device, cli, models, modelHint, tmux, tmuxName, cwd, roots, browse, rootsHint, dirs, addDir, name, prompt, promptLabel, skills, keep, me, overseer, taskNote, whoHint, reposHint, rows };
+  return { dialog, device, cli, models, modelHint, tmux, tmuxName, cwd, roots, browse, rootsHint, dirs, addDir, name, prompt, promptLabel, skills, role, roleHint, keep, me, overseer, taskNote, whoHint, reposHint, rows };
 });
 
 function addDirRow(value: string, focus = true): void {
@@ -131,6 +138,29 @@ function fillDevice(): void {
   void fillCli();
 }
 
+let roles: Role[] = [];
+
+/** What the role chosen gives, said under the choice. */
+function showRole(): void {
+  const p = parts();
+  const role = roles.find(r => r.id === p.role.value);
+  const companyName = (id: string) => work.now.companies.find(c => c.id === id)?.name ?? 'a deleted company';
+  show(p.roleHint, !!role && !p.rows.role.hidden);
+  p.roleHint.textContent = role ? [role.description, role.instructions ? 'Its instructions go first in the first prompt.' : '',
+    role.skills.length ? `It gives ${role.skills.length} skill${role.skills.length === 1 ? '' : 's'}.` : '',
+    role.tools ? `Session tools: ${accessSummary(role.tools, companyName)}.` : ''].filter(Boolean).join(' ') : '';
+}
+
+/** The roles, asked for each time the dialog opens; the choice kept where the role is still there. */
+async function fillRoles(): Promise<void> {
+  const p = parts();
+  const was = p.role.value;
+  try { roles = await loadRoles(true); } catch { roles = []; }
+  p.role.replaceChildren(h('option', { value: '', textContent: 'No role' }), ...roles.map(r => h('option', { value: r.id, textContent: r.name, title: r.description })));
+  p.role.value = roles.some(r => r.id === was) ? was : '';
+  showRole();
+}
+
 /** A terminal asks which tmux session to open instead of a folder, and takes a first command instead of a prompt. */
 async function fillCli(): Promise<void> {
   const p = parts();
@@ -143,6 +173,8 @@ async function fillCli(): Promise<void> {
   for (const row of [p.rows.cwd, p.rootsHint, p.rows.name]) show(row, !terminal && !toOverseer);
   show(p.rows.dirs, !terminal && !toOverseer && !!device?.addDirs);
   show(p.rows.skills, !terminal);
+  show(p.rows.role, !terminal && !toOverseer);
+  showRole();
   p.skills.render();
   p.cwd.required = !terminal && !toOverseer;
   p.device.required = p.cli.required = !toOverseer;
@@ -238,6 +270,7 @@ async function start(): Promise<void> {
     name: terminal ? undefined : p.name.value.trim() || undefined,
     // Exactly the skills chosen here (a task's are filled in to start with).
     skills: terminal ? undefined : p.skills.get(),
+    roleId: terminal || toOverseer || !p.role.value ? undefined : p.role.value,
     taskIds: terminal ? undefined : task?.ids,
     review: !terminal && task?.review ? true : undefined,
     keepGoing: !terminal && task && !task.review ? p.keep.box.checked : undefined,
@@ -274,6 +307,8 @@ export function openNewSession(deviceId?: string, provider?: ProviderName, cwd?:
     p.dialog.submit.disabled = !devices.length;
   }
   p.skills.set(task?.skills ?? []);
+  p.role.value = '';
+  void fillRoles();
   show(p.keep.label, !!task && !task.review);
   p.keep.box.checked = !!task?.keepGoing;
   fillDevice();

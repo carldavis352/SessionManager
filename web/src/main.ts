@@ -31,6 +31,7 @@ import { renderPendingBar } from './ui/pending.ts';
 import { openNewSession } from './dialogs/newsession.ts';
 import { openOverseer } from './dialogs/overseer.ts';
 import { openSkills } from './dialogs/skills.ts';
+import { openRoles } from './dialogs/roles.ts';
 import { openAccess } from './dialogs/access.ts';
 import { openAsk } from './dialogs/ask.ts';
 import { openModels } from './dialogs/models.ts';
@@ -287,6 +288,7 @@ $('more-open').addEventListener('click', () => moreMenu(view => showView(view as
 $('new-session').addEventListener('click', () => openNewSession());
 $('overseer-open').addEventListener('click', openOverseer);
 $('skills-open').addEventListener('click', () => void openSkills());
+$('roles-open').addEventListener('click', () => void openRoles());
 $('ask-open').addEventListener('click', openAsk);
 $('models-open').addEventListener('click', openModels);
 $('clis-open').addEventListener('click', openClis);
