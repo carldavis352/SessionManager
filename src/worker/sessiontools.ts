@@ -133,6 +133,23 @@ export class SessionToolsFiles {
     });
   }
 
+  /** One session's token, the others kept as they are (a session about to start with the tools). */
+  add(sessionId: string, token: string): Promise<void> {
+    return this.serial(async () => {
+      if (!isSafeId(sessionId) || typeof token !== 'string' || !TOKEN.test(token)) throw new Error('Not a session tools token');
+      await mkdir(this.folder, { recursive: true, mode: 0o700 });
+      this.tools.set(sessionId, await this.write(sessionId, token));
+    });
+  }
+
+  /** One session's token and files go (it could not be started). */
+  remove(sessionId: string): Promise<void> {
+    return this.serial(async () => {
+      if (!this.tools.delete(sessionId)) return;
+      await this.removeOthers();
+    });
+  }
+
   /** None: no session keeps a token here (the worker has them switched off). */
   clear(): Promise<void> {
     return this.serial(async () => {

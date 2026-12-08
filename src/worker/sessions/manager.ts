@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChatMessage, CliInfo, DocFile, PromptSource, ProviderName, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
-import { isTerminal } from '../../shared/protocol/index.ts';
+import { isAppSessionId, isTerminal } from '../../shared/protocol/index.ts';
 import { promptTitle } from '../../shared/transcripts/index.ts';
 import { wholeChat } from '../chat.ts';
 import { providers as defaultProviders } from '../cli/index.ts';
@@ -161,7 +161,9 @@ export class SessionManager {
     return terminal ? this.options.home : approvedFolder(this.options.roots, request.cwd);
   }
 
-  async start(request: StartRequest): Promise<SessionInfo> {
+  /** `given`: the id the manager chose for it (to have made its session tools' token first); else a new one. */
+  async start(request: StartRequest, given?: string): Promise<SessionInfo> {
+    if (given !== undefined && (!isAppSessionId(given) || this.sessions.has(given))) throw new Error('That session id is not one a new session can have');
     const cwd = await this.check(request);
     const provider = this.providers[request.provider];
     const cli = this.options.clis.find(c => c.provider === request.provider)!;
@@ -170,7 +172,7 @@ export class SessionManager {
     // Text only (prompt.ts), and from a tool never a shell command.
     const asked = request.prompt ? promptText(request.prompt) : undefined;
     if (asked && !terminal) checkPromptSource(asked, request.source ?? 'tool');
-    const id = randomUUID();
+    const id = given ?? randomUUID();
     const { home, roots, docsRoot } = this.options;
     const { dirs, choice, plan, args, firstPrompt, promptViaArgs } = await startArgs(request, cwd, asked, id, { provider, cli, home, roots, docsRoot });
     const info: SessionInfo = {

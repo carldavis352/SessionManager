@@ -1,9 +1,10 @@
 // Starting, stopping, resuming, restarting, forking and removing sessions.
-import type { SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
-import { isProviderName, isTerminal } from '../../shared/protocol/index.ts';
+import type { Role, SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
+import { isProviderName, isTerminal, skillText } from '../../shared/protocol/index.ts';
 import { normPath } from '../../shared/transcripts/paths.ts';
 import { forkPrompt } from '../text/handoff.ts';
 import { promptText, toolPromptText } from '../text/prompttext.ts';
+import { roleText } from '../text/roletext.ts';
 import { skillsWithout, withSkills } from '../text/skilltext.ts';
 import type { FolderEmail } from '../text/commitemails.ts';
 import { withCommitEmail } from '../text/commitemails.ts';
@@ -41,6 +42,10 @@ export interface StartOptions {
   name?: unknown;
   /** Skills the session this carries on from had (moved work): given again, whoever asks. Never from a request. */
   had?: string[];
+  /** The role it starts in: its instructions go first in the first prompt, its skills are given, and it is noted. Never from a request. */
+  role?: Role;
+  /** The id the worker is to give it, with its session tools' token, so its CLI has them from its first run (tools.ts plan). */
+  planned?: { id: string; token: string };
 }
 
 
@@ -107,12 +112,19 @@ export class Sessions {
     // A skill an AI app wrote goes to a session the owner starts, or one for a task that has it.
     let skills = chosen ? this.skills.attachable(this.skills.listOf(options.skills), caller, [...tasks.flatMap(t => t.skills), ...(options.had ?? [])])
       : this.skills.named([...new Set([...tasks.flatMap(t => t.skills), ...(overseer ? this.skills.overseerSkills() : [])])]);
+    if (options.role && isTerminal(request.provider)) throw new HubError('A role is for an AI session, not a terminal.');
     if (skills.length && isTerminal(request.provider)) throw new HubError('Skills are for an AI session, not a terminal.');
     const without = skillsWithout(skills, request.provider);
     if (without.length && chosen) throw new HubError(this.skills.noVersion(without, request.provider));
     skills = skills.filter(s => !without.includes(s));
+    // A role's skills too, those written for this CLI (the owner chose them for the role, not for it).
+    if (options.role) skills = [...skills, ...this.skills.named(options.role.skills).filter(s => !skills.some(x => x.id === s.id) && skillText(s, request.provider))];
     if (tasks.length) request = { ...request, prompt: withContext(request.prompt, this.contextFor(ids)) };
     if (skills.length) request = { ...request, prompt: withSkills(request.prompt, skills, request.provider) };
+    const role = options.role ? roleText(options.role) : '';
+    if (role) request = { ...request, prompt: request.prompt?.trim() ? `${role}
+
+${request.prompt.trimEnd()}` : role };
     // The email to commit with where it works, when the company of a repository there has one.
     if (!isTerminal(request.provider) && request.prompt?.trim() && typeof request.cwd === 'string' && request.cwd.trim()) {
       const others = Array.isArray(request.dirs) ? request.dirs.filter((d): d is string => typeof d === 'string') : [];
@@ -125,7 +137,7 @@ export class Sessions {
     // The whole first prompt as composed (the caller's words, notes, skills, the task's brief) is
     // text only. A tool's cannot start as a command, and nor can one the manager put together: a
     // task's title or a skill an AI wrote is not the owner typing.
-    const composed = tasks.length > 0 || skills.length > 0;
+    const composed = tasks.length > 0 || skills.length > 0 || !!role;
     if (request.prompt !== undefined) {
       const clean = promptText(request.prompt);
       request = { ...request, prompt: !clean.trim() ? undefined : caller.owner && !composed ? clean : toolPromptText(clean) };
@@ -147,7 +159,8 @@ export class Sessions {
     request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by, ...(request.prompt ? { source: caller.owner && !composed ? 'owner' as const : 'tool' as const } : {}) };
     const typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
     if (typed) request = { ...request, prompt: undefined };
-    const started = await this.ctx.request(deviceId, { type: 'start', ...request });
+    const planned = options.planned && !isTerminal(request.provider) ? { id: options.planned.id, tools: options.planned.token } : {};
+    const started = await this.ctx.request(deviceId, { type: 'start', ...request, ...planned });
     if (!started) throw new HubError('Worker did not return a session', 502);
     const asked = (request.cols ?? 0) > 1 && (request.rows ?? 0) > 1;
     this.ctx.terminal(started.id).size = asked ? { cols: request.cols!, rows: request.rows! } : DEFAULT_SIZE;
@@ -155,6 +168,7 @@ export class Sessions {
     if (typed) this.prompts.sendWhenFree(started.id, typed);
     if (skills.length) this.skills.setGiven(started.id, skills.map(s => s.id));
     if (name) this.nameSession(started.id, name);
+    if (options.role) this.ctx.setRole(started.id, options.role.id);
     this.noteOrigin(started, caller);
     if (skills.length || name) this.ctx.refresh(started.id);
     const runner = caller.from && caller.from !== started.id ? this.ctx.sessions.get(caller.from) : undefined;

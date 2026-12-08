@@ -80,7 +80,11 @@ export type WorkerMessage =
 
 /** Manager to worker. */
 export type ManagerMessage =
-  | ({ type: 'start'; requestId: string } & StartRequest)
+  /**
+   * id: the id the new session is to have (the manager's, so a token can be made for it first);
+   * tools: its session tools' token, kept for it before its CLI starts. Older workers ignore both.
+   */
+  | ({ type: 'start'; requestId: string; id?: string; tools?: string } & StartRequest)
   | { type: 'input'; sessionId: string; data: string }
   /** source: who typed it (see PromptSource); a worker treats a prompt without one as from a tool. */
   | { type: 'prompt'; requestId: string; sessionId: string; text: string; source?: PromptSource }

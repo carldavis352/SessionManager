@@ -39,6 +39,8 @@ export class HubContext {
   readonly names: Map<string, string>;
   readonly given: Map<string, string[]>;
   readonly uploadsTo: Map<string, string>;
+  /** The role (id) each session was given. */
+  readonly roles: Map<string, string>;
   /** Sessions whose work was moved elsewhere. */
   readonly moved = new Map<string, MovedTo>();
   overseer?: OverseerInfo;
@@ -66,6 +68,7 @@ export class HubContext {
     this.names = store.sessions.names();
     this.given = store.sessions.skills();
     this.uploadsTo = store.sessions.uploads();
+    this.roles = store.roles.sessionRoles();
     const said = store.chat.lastMessageTimes();
     for (const { info, heads } of store.sessions.sessions()) {
       if (info.movedTo) this.moved.set(info.id, info.movedTo);
@@ -162,7 +165,7 @@ export class HubContext {
 
   /** A session as reported, with what the manager keeps about it on top (workers report none of it). */
   private withOwn(info: SessionInfo, lastMessageAt: string | undefined): SessionInfo {
-    const { name: _n, uploadsTo: _u, skills: _s, asking: _a, tools: _t, movedTo: _m, lastMessageAt: _l, ...rest } = info;
+    const { name: _n, uploadsTo: _u, skills: _s, asking: _a, tools: _t, toolAccess: _ta, role: _r, movedTo: _m, lastMessageAt: _l, ...rest } = info;
     const name = this.names.get(info.id);
     const uploadsTo = this.uploadsTo.get(info.id);
     const skills = this.given.get(info.id);
@@ -194,6 +197,14 @@ export class HubContext {
   refresh(sessionId: string): void {
     const s = this.sessions.get(sessionId);
     if (s) this.upsertSession(s);
+  }
+
+  /** Notes the role a session was given (none: forgotten), and shows it. */
+  setRole(sessionId: string, roleId: string | undefined): void {
+    if (roleId) this.roles.set(sessionId, roleId);
+    else this.roles.delete(sessionId);
+    this.store.roles.setSessionRole(sessionId, roleId);
+    this.changes.session(sessionId);
   }
 
   /** Activity: memory only, saved with the next batch at most every half a minute. */
@@ -239,6 +250,7 @@ export class HubContext {
     this.names.delete(sessionId);
     this.given.delete(sessionId);
     this.uploadsTo.delete(sessionId);
+    this.roles.delete(sessionId);
     this.moved.delete(sessionId);
     this.unsaved.delete(sessionId);
     this.activityUnsaved.delete(sessionId);

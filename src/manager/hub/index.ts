@@ -21,6 +21,7 @@ import { Move } from './move.ts';
 import { Prompts } from './prompts.ts';
 import { Readers } from './readers.ts';
 import { Repos } from './repos.ts';
+import { Roles } from './roles.ts';
 import { Sessions } from './sessions.ts';
 import { Skills } from './skills.ts';
 import { StateParts } from './state.ts';
@@ -63,6 +64,7 @@ export class Hub {
   readonly repos: Repos;
   readonly commitEmails: CommitEmails;
   readonly tools: SessionTools;
+  readonly roles: Roles;
   readonly chat: Chat;
   readonly artifacts: Artifacts;
   readonly readers: Readers;
@@ -99,6 +101,9 @@ export class Hub {
     this.repos.ownEmail = (deviceId, path) => this.commitEmails.isOwn(deviceId, path);
     ctx.changes.onWork.push(() => this.commitEmails.workChanged());
     this.tools = new SessionTools(ctx, this.sessions);
+    this.roles = new Roles(ctx, { prompts: this.prompts, asking: this.asking, skills: this.skills, sessions: this.sessions, tools: this.tools });
+    this.skills.onDelete.push(id => this.roles.skillDeleted(id));
+    this.tasks.onCompanyDelete.push(id => this.roles.companyDeleted(id));
     this.chat = new Chat(ctx);
     this.artifacts = new Artifacts(ctx, this.parts);
     this.readers = new Readers(ctx, this.parts, this.ai);

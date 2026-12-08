@@ -9,6 +9,7 @@ import { textOf } from './db.ts';
 const SESSION_TABLES = [
   'messages', 'steps', 'summaries', 'queue', 'task_sessions', 'session_skills', 'session_group_members',
   'pinned_sessions', 'session_names', 'session_uploads', 'session_origins', 'artifacts',
+  'session_roles',
 ];
 
 const parse = <T>(text: unknown): T | undefined => {

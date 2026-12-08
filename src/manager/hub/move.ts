@@ -71,11 +71,14 @@ export class Move {
     const cli = target.chooseModel && provider === source.provider ? target.clis.find(c => c.provider === provider) : undefined;
     const sameModel = !!source.model && !!cli?.models?.some(m => m.id === source.model);
     const place = this.groups.of(sessionId);
+    // Its role goes with it (its instructions first in the hand-over); tools are not carried, as before.
+    const roleId = this.ctx.roles.get(sessionId);
+    const role = roleId ? this.ctx.store.roles.get(roleId) : undefined;
     const session = await this.sessions.start(target.id, {
       provider, cwd, ...(dirs.length ? { dirs } : {}), prompt, startedBy: caller.by,
       ...(Number(f.cols) > 1 && Number(f.rows) > 1 ? { cols: Math.min(Number(f.cols), 500), rows: Math.min(Number(f.rows), 200) } : {}),
       ...(sameModel ? { model: source.model, ...(source.effort ? { effort: source.effort } : {}) } : {}),
-    }, { taskIds: tasks, ...(skills.length ? { skills, had: skills } : {}), name: this.ctx.names.get(sessionId) }, caller);
+    }, { taskIds: tasks, ...(skills.length ? { skills, had: skills } : {}), name: this.ctx.names.get(sessionId), ...(role ? { role } : {}) }, caller);
 
     this.groups.takePlace(place, sessionId, session.id);
     // A found session belongs to its own window: only sessions the app runs are stopped.
