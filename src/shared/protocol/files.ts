@@ -19,6 +19,17 @@ export interface DocFile {
   tooBig?: boolean;
 }
 
+/** A document a moved session wrote, carried to the new session's Docs folder: its text, or its bytes (base64). */
+export interface CarriedDoc {
+  path: string;
+  text?: string;
+  data?: string;
+}
+
+/** The most documents carried on a move, and the most bytes of them in all. */
+export const MAX_CARRIED_DOCS = 50;
+export const MAX_CARRIED_BYTES = 8 * 1024 * 1024;
+
 export interface FolderEntry {
   path: string;
   /** What to show: the folder's name, or for a search result its path below the approved folder. */

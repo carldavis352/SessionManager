@@ -1,10 +1,10 @@
 // Documents a session writes for the owner: listed and read only from inside its own folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { docsFolder, docsNote, docsPath, listDocs, readDoc, removeDocs } from '../src/worker/files/docs.ts';
+import { carryDocs, docsFolder, docsNote, docsPath, listDocs, readDoc, removeDocs } from '../src/worker/files/docs.ts';
 
 const ID = '0a1b2c3d-1111-4222-8333-444455556666';
 
@@ -78,6 +78,35 @@ test('a folder that is not there has no documents', async () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-docs-none-')));
   try {
     assert.deepEqual(await listDocs(join(base, 'missing'), ID), []);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a moved session\'s documents are written into the new folder, only as plain names inside it', async () => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-docs-carry-')));
+  try {
+    const folder = await docsFolder(join(base, 'docs'), ID);
+    writeFileSync(join(folder, 'kept.md'), 'mine');
+    const written = await carryDocs(folder, [
+      { path: 'plan.md', text: '# Plan' },
+      { path: 'parts/chart.png', data: Buffer.from([1, 2, 3]).toString('base64') },
+      { path: 'kept.md', text: 'not over it' },
+      { path: '../outside.md', text: 'x' },
+      { path: '.hidden', text: 'x' },
+      { path: 'a/../../b.md', text: 'x' },
+      { path: join(base, 'abs.md'), text: 'x' },
+      { path: 'C:/abs.md', text: 'x' },
+      { path: 'one/two/three/four.md', text: 'too deep' },
+      { path: 'empty.md' },
+    ]);
+    assert.deepEqual(written, ['plan.md', 'parts/chart.png']);
+    assert.equal(readFileSync(join(folder, 'plan.md'), 'utf8'), '# Plan');
+    assert.deepEqual([...readFileSync(join(folder, 'parts', 'chart.png'))], [1, 2, 3]);
+    assert.equal(readFileSync(join(folder, 'kept.md'), 'utf8'), 'mine');
+    assert.equal(existsSync(join(base, 'docs', 'outside.md')), false);
+    assert.equal(existsSync(join(base, 'b.md')), false);
+    assert.equal(existsSync(join(base, 'abs.md')), false);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

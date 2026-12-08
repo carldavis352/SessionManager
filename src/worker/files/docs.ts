@@ -2,10 +2,10 @@
 // Docs tab) to read, copy and download, instead of somewhere in a project to go and find. The
 // folder is the session's only (removed with it), and nothing outside it is listed or read. Its name
 // is the session's ID, which must be one this app gives (a UUID), so no ID can name a folder elsewhere.
-import { mkdir, opendir, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { mkdir, opendir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { DocFile, DocInfo } from '../../shared/protocol/index.ts';
-import { isAppSessionId } from '../../shared/protocol/index.ts';
+import type { CarriedDoc, DocFile, DocInfo } from '../../shared/protocol/index.ts';
+import { MAX_CARRIED_BYTES, MAX_CARRIED_DOCS, isAppSessionId } from '../../shared/protocol/index.ts';
 import { insideOrEqual } from '../../shared/transcripts/index.ts';
 
 /** The most documents listed for one session, and how deep in its folder. */
@@ -104,6 +104,31 @@ export async function readDoc(root: string, sessionId: string, path: unknown): P
   const bytes = await readFile(real);
   const text = asText(bytes);
   return text !== undefined ? { path, size: s.size, text } : { path, size: s.size, data: bytes.toString('base64') };
+}
+
+/**
+ * Writes the documents a moved session wrote into the new session's folder, as they were named
+ * there: only plain names inside it (no "..", no hidden ones, at most a few folders deep), never over
+ * a file already there, and no more than MAX_CARRIED_* in all. Returns the paths written.
+ */
+export async function carryDocs(folder: string, docs: readonly CarriedDoc[]): Promise<string[]> {
+  const written: string[] = [];
+  let bytes = 0;
+  for (const doc of docs.slice(0, MAX_CARRIED_DOCS)) {
+    const parts = typeof doc.path === 'string' ? doc.path.split(/[\\/]/) : [];
+    if (!parts.length || parts.length > MAX_DEPTH || parts.some(p => !p || p === '..' || p === '.' || p.startsWith('.') || p.includes('\0') || /^[a-z]:/i.test(p))) continue;
+    const body = doc.text !== undefined ? Buffer.from(doc.text, 'utf8') : doc.data !== undefined ? Buffer.from(doc.data, 'base64') : undefined;
+    if (!body || (bytes += body.length) > MAX_CARRIED_BYTES) continue;
+    const target = resolve(folder, ...parts);
+    if (dirname(target) !== resolve(folder, ...parts.slice(0, -1)) || !insideOrEqual(folder, target) || target === resolve(folder)) continue;
+    try {
+      await mkdir(dirname(target), { recursive: true });
+      // wx: never over a file (or a link) already there.
+      await writeFile(target, body, { flag: 'wx' });
+      written.push(parts.join('/'));
+    } catch { /* one that cannot be written is left out */ }
+  }
+  return written;
 }
 
 /** Removes a session's folder, with what is in it; only ever one inside the documents root. */

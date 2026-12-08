@@ -5,7 +5,7 @@ import { isTerminal, isTmuxName } from '../../../shared/protocol/index.ts';
 import { HubError } from '../../hub/errors.ts';
 import type { Grant } from '../../auth/tokens.ts';
 import type { Hub } from '../../hub/index.ts';
-import type { Router } from '../router.ts';
+import type { Request, Router } from '../router.ts';
 import { SCOPE_REFUSED, allowed } from '../router.ts';
 
 const TOOLS_REFUSED = 'That role gives the session tools: only the owner, signed in on the dashboard, starts a session in it.';
@@ -37,6 +37,13 @@ export function guardTerminals(path: string, grant: Grant, hub: Hub): void {
   if (s && isTerminal(s.provider)) throw new HubError(SCOPE_REFUSED, 403);
 }
 
+/** The model and effort asked for in a body, when there are any: only the owner chooses them. */
+function ownersModel(r: Request, body: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (body.model === undefined && body.effort === undefined) return undefined;
+  if (!allowed('owner', r.grant)) throw new HubError(SCOPE_REFUSED, 403);
+  return { model: body.model, effort: body.effort };
+}
+
 export function sessionRoutes(router: Router): void {
   router.post('/api/sessions', async r => {
     const body = await r.body();
@@ -63,8 +70,9 @@ export function sessionRoutes(router: Router): void {
 
   router.post('/api/sessions/:id/prompt', async r => r.hub.prompts.send(r.params[0]!, (await r.body(256 * 1024)).text, r.caller));
   router.post('/api/sessions/:id/stop', async r => { await r.body(); return r.hub.sessions.stop(r.params[0]!); });
-  router.post('/api/sessions/:id/resume', async r => { await r.body(); return r.hub.sessions.resume(r.params[0]!); });
-  router.post('/api/sessions/:id/restart', async r => { await r.body(); return r.hub.sessions.restart(r.params[0]!); });
+  // With { model, effort }: it goes on with those from now on. That is the owner's choice only.
+  router.post('/api/sessions/:id/resume', async r => r.hub.sessions.resume(r.params[0]!, ownersModel(r, await r.body())));
+  router.post('/api/sessions/:id/restart', async r => r.hub.sessions.restart(r.params[0]!, ownersModel(r, await r.body())));
   router.post('/api/sessions/:id/takeover', async r => r.hub.move.takeOver(r.params[0]!, (await r.body()).endOriginal === true, r.caller), { scope: 'owner' });
   router.post('/api/sessions/:id/move', async r => r.hub.move.move(r.params[0]!, await r.body(), r.caller), { status: 201 });
   router.post('/api/sessions/:id/fork', async r => r.hub.sessions.fork(r.params[0]!, await r.body(), r.caller), { status: 201 });

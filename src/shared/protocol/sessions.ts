@@ -1,5 +1,5 @@
 // Sessions: an AI CLI or a terminal running on a device, as the manager, workers and pages see it.
-import type { DocInfo } from './files.ts';
+import type { CarriedDoc, DocInfo } from './files.ts';
 import type { ToolAccess } from './roles.ts';
 
 /**
@@ -135,6 +135,8 @@ export interface StartRequest {
   cols?: number;
   rows?: number;
   startedBy: string;
+  /** Set by the manager on a move: the documents the old session wrote, for the new one's Docs folder. */
+  docs?: CarriedDoc[];
 }
 
 export interface QueuedPrompt {

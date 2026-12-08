@@ -1,5 +1,6 @@
-// Move to another device: a new session there that continues this one from its conversation, in
-// the same folder there (or one chosen), and this one stopped once the new one has started.
+// Move or switch: a new session that continues this one from its conversation, on another device or
+// this one, with the same CLI or another (Claude to Codex or Grok), in the same folder there (or one
+// chosen), with the documents it wrote; this one stopped once the new one has started.
 import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
@@ -26,7 +27,7 @@ const parts = lazy(() => {
   const note = h('textarea', { rows: 3 });
   const stop = check('', true);
   const dialog = makeDialog({
-    id: 'move-dialog', title: 'Move to another device', submit: 'Move',
+    id: 'move-dialog', title: 'Move or switch CLI', submit: 'Move',
     onSubmit: async () => {
       const s = moved();
       if (!s) return;
@@ -62,10 +63,11 @@ export function openMove(id: string | null = app.selected): void {
   if (!s) return;
   const p = parts();
   const from = deviceOf(s)?.name ?? 'its device';
-  // Other devices first: staying on the same one is only for another folder or CLI.
+  // Other devices first: staying on the same one is for another folder or CLI.
   const devices = app.state.devices.filter(d => d.connected).sort((a, b) => Number(a.id === s.deviceId) - Number(b.id === s.deviceId));
   p.device.replaceChildren(...devices.map(d => h('option', { value: d.id, textContent: d.id === s.deviceId ? `${d.name} (where it is now)` : d.name })));
-  p.what.textContent = `Starts a new session that continues "${sessionName(s)}" from its last messages. The conversation itself stays on ${from}.` +
+  p.what.textContent = `Starts a new session that continues "${sessionName(s)}" from its last messages, on another device or this one, with the same CLI or another (choose Codex or Grok under CLI). The conversation itself stays on ${from}.` +
+    (s.docs?.length ? ` Its documents (${s.docs.length}) are copied to the new session.` : '') +
     (s.dirs?.length ? ` The other folders it works in (${s.dirs.map(folderName).join(', ')}) go along where the device has them.` : '');
   p.cwd.value = '';
   p.note.value = '';

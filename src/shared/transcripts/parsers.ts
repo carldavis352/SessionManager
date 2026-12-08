@@ -24,6 +24,9 @@ export const parseClaude: Parser = r => {
   // The tools it called, and their results (recorded as user turns).
   const steps = claudeSteps(r);
   let text = textParts(r.message?.content);
+  // What /effort printed: the effort it runs with from now on, for a Claude Code that does not note its requests.
+  const effortSet = role === 'user' ? /<local-command-stdout>Set effort level to (\w+)/.exec(text) : null;
+  if (effortSet) return ranRecord(undefined, effortSet[1]);
   // Notices Claude Code inserts itself (background task results, reminders, slash-command echoes)
   // are recorded as user turns but were not typed by anyone.
   if (role === 'user' && /^\s*<(task-notification|system-reminder|local-command-\w+|command-name)\b/.test(text)) text = '';

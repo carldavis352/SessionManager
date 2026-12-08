@@ -28,6 +28,10 @@ export interface DeviceInfo {
   addDirs?: boolean;
   /** Start an AI session with a chosen model and effort, and list its CLIs' models. */
   chooseModel?: boolean;
+  /** Can resume a session with another model and effort (the resume message's choice). */
+  switchModel?: boolean;
+  /** Takes a moved session's documents into the new session's Docs folder (start's docs). */
+  carryDocs?: boolean;
   /** Make new files and folders in a repository, and take files uploaded to it. */
   createFiles?: boolean;
   /** Put uncommitted changes back as in the last commit; opens files up to MAX_TEXT_BYTES. */

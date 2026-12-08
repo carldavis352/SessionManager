@@ -183,8 +183,9 @@ The buttons in a session's header, left to right:
 | --- | --- |
 | **Resume** | Starts a stopped or exited session again, on the same conversation. |
 | **Stop** | Ends it (after asking). What it was doing is cut off. |
-| **Restart** | Stops it and starts it again on the same conversation (for a new model, or new tools). |
-| **Move** | Continues its work on another computer. See below. |
+| **Restart** | Stops it and starts it again on the same conversation (for a new CLI version, or new tools). |
+| **Model** | Chooses the model and effort it goes on with, and restarts (or resumes) it on the same conversation with them. See below. |
+| **Move** | Continues its work on another computer, or with another CLI (Claude to Codex or Grok). See below. |
 | **Session tools** | Gives this one session the [session tools](mcp.md#session-tools-for-one-session). |
 | **Skills** | Gives it [skills](#skills). |
 | **Role** | Gives it a [role](#roles), or forgets the one it has. |
@@ -194,14 +195,21 @@ The buttons in a session's header, left to right:
 
 ![A session's header buttons](images/session-actions.png)
 
-**Move a session to another computer**:
+**Its model and effort**: the header shows what it runs with, as its conversation last says; changing
+it in its terminal (`/model`, `/effort` in Claude Code) shows there too, and a restart or resume
+goes on with that rather than what it was started with. To choose others, click **Model**, pick the
+**Model** and **Effort**, and **Restart with it** (or **Resume with it** for a stopped session).
+
+**Move a session to another computer, or to another CLI**:
 
 1. Open the session and click **Move**.
-2. Choose the **Device** and the **CLI**, and a **Folder** there (leave it empty for the same folder).
+2. Choose the **Device** (its own, to stay on this computer) and the **CLI** (Codex or Grok to
+   switch from Claude), and a **Folder** there (leave it empty for the same folder).
 3. Optionally write a **note for the new session**, and leave **Stop it on …** ticked to end the old
    one.
-4. Click **Move**. A new session starts there, given the last messages of the old one, and the
-   conversation itself stays where it was.
+4. Click **Move**. A new session starts there, given the last messages of the old one, its role and
+   skills, and a copy of the documents it wrote (in its own **Docs**); the conversation itself stays
+   where it was.
 
 ![Moving a session to another device](images/move-session.png)
 

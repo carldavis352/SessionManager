@@ -97,8 +97,11 @@ export type ManagerMessage =
    */
   | { type: 'resend'; sessionId: string; messagesAfter?: number; snapshot?: boolean }
   | { type: 'stop'; requestId: string; sessionId: string }
-  /** session lets a worker that lost its state file adopt the session again. */
-  | { type: 'resume'; requestId: string; sessionId: string; session?: SessionInfo }
+  /**
+   * session lets a worker that lost its state file adopt the session again. choice: the model and
+   * effort the owner chose for it from now on (absent: what its conversation last ran with).
+   */
+  | { type: 'resume'; requestId: string; sessionId: string; session?: SessionInfo; choice?: { model?: string; effort?: string } }
   | { type: 'forget'; requestId: string; sessionId: string }
   /** List the approved folders (no path), the folders inside one, or those matching a search by name. */
   | { type: 'folders'; requestId: string; path?: string; query?: string }

@@ -18,7 +18,7 @@ import type { ChatUpdate } from './chatlog.ts';
 import { scanDocs, watchDocs } from './docswatch.ts';
 import { forkConversation, runCli as defaultRunCli } from './fork.ts';
 import type { ForkRequest, RunCli } from './fork.ts';
-import { MAX_PROMPT, NO_TERMINALS, checkConversationId, restartArgs, startArgs } from './launch.ts';
+import { MAX_PROMPT, NO_TERMINALS, checkConversationId, chooseModel, restartArgs, startArgs } from './launch.ts';
 import { blank } from './live.ts';
 import type { Live } from './live.ts';
 import { checkPromptSource, promptText, promptTiming, typePrompt } from './prompt.ts';
@@ -282,7 +282,8 @@ export class SessionManager {
   }
 
   /** Starts a session again. `known`: the manager's record of one this worker lost (adopt.ts). */
-  async resume(sessionId: string, known?: SessionInfo): Promise<SessionInfo> {
+  /** choice: the owner's new model and effort, from now on. */
+  async resume(sessionId: string, known?: SessionInfo, choice?: { model?: string; effort?: string }): Promise<SessionInfo> {
     let adopted = false;
     if (!this.sessions.has(sessionId) && known?.id === sessionId) {
       if (this.sessions.size >= MAX_SESSIONS) throw new Error('This device keeps too many sessions to take another back.');
@@ -295,6 +296,7 @@ export class SessionManager {
     }
     const live = this.require(sessionId);
     if (live.pty || live.starting) throw new Error('Session is already running');
+    if (choice && !isTerminal(live.info.provider)) chooseModel(live.info, choice);
     live.starting = true;
     try {
       return await this.restart(live);

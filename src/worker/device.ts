@@ -54,6 +54,8 @@ export function deviceInfoBuilder(source: DeviceSource): () => Promise<DeviceInf
       uploads: true,
       addDirs: true,
       chooseModel: true,
+      switchModel: true,
+      carryDocs: true,
       attachFiles: true,
       uploadFolder: source.uploadFolder,
       uploadFolders: true,
