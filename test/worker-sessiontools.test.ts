@@ -205,3 +205,18 @@ test('a session started with the tools (a role\'s) has its token before its CLI 
     assert.equal(readFileSync(join(f.data, 'session-tools', id, 'token'), 'utf8'), 'aaa.bbb.ccc');
   } finally { f.cleanup(); }
 });
+
+test('removing one session\'s tools deletes its folder, kept here or not', async () => {
+  const f = setup();
+  try {
+    const folder = join(f.data, 'session-tools', 's-7');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'token'), 'aaa.bbb.ccc');
+    await f.files.remove('s-7');
+    assert.ok(!existsSync(folder));
+    await f.files.add('s-8', 'ddd.eee.fff');
+    await f.files.remove('s-8');
+    assert.equal(f.files.current('s-8'), undefined);
+    assert.ok(!existsSync(join(f.data, 'session-tools', 's-8')));
+  } finally { f.cleanup(); }
+});

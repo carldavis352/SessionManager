@@ -40,9 +40,9 @@ export class SessionTools {
   }
 
   /** Who is asking through a session's tools: that session, whatever the request says. */
-  caller(token: { name: string; sessionId?: string }): Caller {
+  caller(token: { name: string; sessionId?: string; access?: ToolAccess }): Caller {
     const s = token.sessionId ? this.ctx.sessions.get(token.sessionId) : undefined;
-    return s ? { by: this.name(s), from: s.id } : { by: token.name };
+    return { ...(s ? { by: this.name(s), from: s.id } : { by: token.name }), ...(token.access ? { limited: true } : {}) };
   }
 
   /**
@@ -58,7 +58,7 @@ export class SessionTools {
   }
 
   /** Why a session of this CLI, on this device, in this folder cannot be given the tools; nothing when it can. */
-  private check(s: Pick<SessionInfo, 'provider' | 'deviceId' | 'cwd'>): void {
+  check(s: Pick<SessionInfo, 'provider' | 'deviceId' | 'cwd'>): void {
     if (isTerminal(s.provider)) throw new HubError('A terminal is a command line, not an AI session: it has no session tools.', 409);
     const device = this.ctx.device(s.deviceId);
     if (!device?.sessionTools) throw new HubError(`The app on ${device?.name ?? 'its computer'} cannot give sessions the tools: it needs an update, or has them switched off in its worker.json.`, 409);
@@ -70,7 +70,8 @@ export class SessionTools {
   /**
    * Gives a session the tools reaching `access`, or takes them back; `restart` starts a running one
    * again now to take them. Given already, what they reach changes at once (the list of tools its
-   * CLI sees, at its next start).
+   * CLI sees, at its next start); with no `access` said at all, it stays as it was (only null or
+   * everything, said, makes it everything).
    */
   async set(sessionId: string, on: unknown, restart: unknown, accessGiven?: unknown): Promise<SessionInfo> {
     if (typeof on !== 'boolean') throw new HubError('on is true or false');
@@ -80,7 +81,9 @@ export class SessionTools {
       const access = this.access(accessGiven);
       this.check(session);
       const given = this.ctx.tokens.ofSession(session.id);
-      if (given) this.ctx.tokens.setAccess(given.id, access);
+      if (given) {
+        if (accessGiven !== undefined) this.ctx.tokens.setAccess(given.id, access);
+      }
       else this.ctx.tokens.forSession(session.id, session.deviceId, this.name(session), access);
     } else {
       const given = this.ctx.tokens.ofSession(session.id);
@@ -117,6 +120,21 @@ export class SessionTools {
     if (started) {
       this.send(started.deviceId);
       this.ctx.changes.session(started.id);
+    }
+  }
+
+  /**
+   * Puts a session's tools back as they were (`before`: its token's listing then, or none): a change
+   * that could not be finished is not left half done. A token made since is taken back.
+   */
+  restore(sessionId: string, before: { id: string; access?: ToolAccess } | undefined): void {
+    const now = this.ctx.tokens.ofSession(sessionId);
+    if (!before && now) this.ctx.tokens.revoke(now.id);
+    else if (before && now?.id === before.id) this.ctx.tokens.setAccess(before.id, before.access);
+    const s = this.ctx.sessions.get(sessionId);
+    if (s) {
+      this.send(s.deviceId);
+      this.ctx.changes.session(s.id);
     }
   }
 

@@ -202,6 +202,18 @@ export class WorkStore {
   }
 
   /** The tasks a session works on (an index lookup: called for every batch of messages). */
+  /** The companies of the tasks each session works on, by session (sessions on no task are not listed). */
+  sessionCompanies(): Map<string, Set<string>> {
+    const by = new Map<string, Set<string>>();
+    for (const r of this.db.all('SELECT ts.session_id AS s, t.company_id AS c FROM task_sessions ts JOIN tasks t ON t.id = ts.task_id')) {
+      const id = String(r.s);
+      let set = by.get(id);
+      if (!set) by.set(id, set = new Set());
+      set.add(String(r.c));
+    }
+    return by;
+  }
+
   taskIdsOf(sessionId: string): number[] {
     return this.db.all('SELECT task_id FROM task_sessions WHERE session_id = ? ORDER BY task_id', sessionId).map(r => Number(r.task_id));
   }

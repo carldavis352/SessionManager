@@ -4,7 +4,7 @@
 // computer. What it may read is cut down to that. A token without access is not limited here at
 // all (as before parts could be chosen). Like remote/inprocess.ts, anything not listed is refused.
 import type { DashboardState, DeviceView, QueuedPrompt, RepoBoard, SessionInfo, ToolAccess, ToolArea, Work } from '../../shared/protocol/index.ts';
-import { TOOL_AREA_WORDS } from '../../shared/protocol/index.ts';
+import { TOOL_AREAS, TOOL_AREA_WORDS } from '../../shared/protocol/index.ts';
 import type { Grant } from '../auth/tokens.ts';
 import { HubError } from '../hub/errors.ts';
 import type { Hub } from '../hub/index.ts';
@@ -54,10 +54,48 @@ function needDevice(reach: Reach, id: unknown): void {
   if (!deviceOk(reach, id)) throw new HubError(otherComputer(reach), 403);
 }
 
-/** A session named in the path: on its own computer when that is all it reaches (an unknown one is the route's 404). */
+/**
+ * With a companies limit, a session working only on tasks of other companies is out of reach (one
+ * on no task, or on one of its companies, is not). `linked`: the companies of each session's tasks.
+ */
+function sessionCompanyOk(reach: Reach, sessionId: string, linked?: Map<string, Set<string>>): boolean {
+  if (!reach.access.companies || sessionId === reach.self) return true;
+  const companies = linked ? linked.get(sessionId) : reach.hub.ctx.store.work.sessionCompanies().get(sessionId);
+  return !companies || [...companies].some(c => companyOk(reach, c));
+}
+
+/**
+ * A session named in the path: on its own computer when that is all it reaches, and not working only
+ * for companies it does not reach (an unknown one is the route's 404).
+ */
 function sessionOnDevice(reach: Reach, sessionId: unknown): void {
   const s = typeof sessionId === 'string' ? reach.hub.ctx.sessions.get(sessionId) : undefined;
-  if (s) needDevice(reach, s.deviceId);
+  if (!s) return;
+  needDevice(reach, s.deviceId);
+  if (!sessionCompanyOk(reach, s.id)) throw new HubError(OTHER_COMPANY, 403);
+}
+
+/** Whether access `a` reaches no more than `b`: its parts, companies and computer within b's. Absent: everything. */
+export function within(a: ToolAccess | undefined, b: ToolAccess): boolean {
+  const areas = a?.areas ?? [...TOOL_AREAS];
+  if (!areas.every(x => b.areas.includes(x))) return false;
+  if (b.companies && (!a?.companies || !a.companies.every(c => b.companies!.includes(c)))) return false;
+  return !b.ownComputer || !!a?.ownComputer;
+}
+
+const WIDER = 'That session can do more than the owner gave this session\'s tools (it is the overseer, or its own tools reach further), so these tools cannot drive it.';
+
+/**
+ * A session it is to drive (prompt, give skills, restart, resume, move, continue): never one that
+ * can do more than it can, the overseer (the dashboard token) or one whose own tools reach further.
+ */
+function drivable(reach: Reach, sessionId: unknown): void {
+  sessionOnDevice(reach, sessionId);
+  const s = typeof sessionId === 'string' ? reach.hub.ctx.sessions.get(sessionId) : undefined;
+  if (!s || s.id === reach.self) return;
+  if (reach.hub.ctx.isOverseerSession(s)) throw new HubError(WIDER, 403);
+  const token = reach.hub.ctx.tokens.ofSession(s.id);
+  if (token && !within(token.access, reach.access)) throw new HubError(WIDER, 403);
 }
 
 const taskCompany = (reach: Reach, id: unknown) => {
@@ -87,7 +125,8 @@ function placeInReach(reach: Reach, body: Record<string, unknown>): void {
 /** Its own session always; others' with sessions:read, of its own computer when that is all. */
 function cutState(value: unknown, reach: Reach): DashboardState {
   const state = value as DashboardState;
-  const seen = (s: SessionInfo) => s.id === reach.self || (has(reach, 'sessions:read') && deviceOk(reach, s.deviceId));
+  const linked = reach.access.companies ? reach.hub.ctx.store.work.sessionCompanies() : undefined;
+  const seen = (s: SessionInfo) => s.id === reach.self || (has(reach, 'sessions:read') && deviceOk(reach, s.deviceId) && sessionCompanyOk(reach, s.id, linked));
   const sessions = state.sessions.filter(seen);
   const ids = new Set(sessions.map(s => s.id));
   const devices: DeviceView[] = has(reach, 'sessions:read') ? state.devices.filter(d => deviceOk(reach, d.id)) : [];
@@ -135,7 +174,8 @@ const RULES: Rule[] = [
   { method: 'GET', path: re('/api/state'), areas: [], cut: cutState },
   { method: 'GET', path: re('/api/work'), areas: [], cut: cutWork },
   { method: 'GET', path: re('/api/skills'), areas: [] },
-  { method: 'GET', path: re('/api/repos'), areas: [R], cut: cutRepos },
+  // Asked afresh, every device lists its repositories again: not for a limited token.
+  { method: 'GET', path: re('/api/repos'), areas: [R], check: r => { r.url.searchParams.delete('fresh'); }, cut: cutRepos },
   { method: 'GET', path: re(`/api/devices/${ID}/folders`), areas: [R], check: (r, reach) => needDevice(reach, r.params[0]) },
   // Reading a session: itself always; others with sessions:read.
   {
@@ -157,14 +197,22 @@ const RULES: Rule[] = [
     },
   },
   {
-    method: 'POST', path: re(`/api/sessions/${ID}/(?:prompt|stop|resume|restart|skills)`), areas: [C],
+    method: 'POST', path: re(`/api/sessions/${ID}/stop`), areas: [C],
     check: (r, reach) => sessionOnDevice(reach, r.params[0]),
+  },
+  {
+    method: 'POST', path: re(`/api/sessions/${ID}/(?:prompt|resume|restart|skills)`), areas: [C],
+    check: (r, reach) => drivable(reach, r.params[0]),
   },
   {
     method: 'POST', path: re(`/api/sessions/${ID}/move`), areas: [C],
     check: async (r, reach) => {
-      sessionOnDevice(reach, r.params[0]);
+      drivable(reach, r.params[0]);
       needDevice(reach, (await r.body()).deviceId);
+      // Its tasks go with it: they have to be ones it may change.
+      const tasks = reach.hub.ctx.store.work.taskIdsOf(r.params[0]!);
+      if (tasks.length && !has(reach, TW)) throw missing(TW);
+      for (const id of tasks) taskInReach(reach, id);
     },
   },
   {
@@ -187,7 +235,7 @@ const RULES: Rule[] = [
     method: 'POST', path: re(`/api/tasks/${ID}/continue`), areas: [TW, C],
     check: async (r, reach) => {
       taskInReach(reach, r.params[0]);
-      sessionOnDevice(reach, (await r.body(64 * 1024)).sessionId);
+      drivable(reach, (await r.body(64 * 1024)).sessionId);
     },
   },
   {
@@ -212,11 +260,33 @@ const RULES: Rule[] = [
  */
 export async function limitTo(r: Request, grant: Grant): Promise<((value: unknown) => unknown) | undefined> {
   if (grant.kind !== 'session' || !grant.access) return undefined;
+  try {
+    return await limit(r, grant, grant.access);
+  } catch (e) {
+    if (e instanceof HubError && e.status === 403) noteRefused(r, grant.id);
+    throw e;
+  }
+}
+
+/** Refusals noted in the audit log, per token, in the current minute: at most REFUSALS_NOTED a minute. */
+const refusals = new Map<string, { minute: number; count: number }>();
+const REFUSALS_NOTED = 20;
+
+function noteRefused(r: Request, tokenId: string): void {
+  const minute = Math.floor(Date.now() / 60_000);
+  const seen = refusals.get(tokenId);
+  const count = seen?.minute === minute ? seen.count + 1 : 1;
+  if (refusals.size > 1000 && !seen) refusals.clear();
+  refusals.set(tokenId, { minute, count });
+  if (count <= REFUSALS_NOTED) r.hub.ctx.store.audit.note(r.caller.by, `${r.req.method ?? 'GET'} refused`, r.url.pathname);
+}
+
+async function limit(r: Request, grant: { sessionId?: string; deviceId?: string }, access: ToolAccess): Promise<(value: unknown) => unknown> {
   const method = r.req.method ?? 'GET';
   const rule = RULES.find(x => x.method === method && x.path.test(r.url.pathname));
   if (!rule) throw new HubError('The session tools do not reach that.', 403);
   const self = grant.sessionId;
-  const reach: Reach = { hub: r.hub, access: grant.access, ...(self ? { self } : {}), device: (self ? r.hub.ctx.sessions.get(self)?.deviceId : undefined) ?? grant.deviceId };
+  const reach: Reach = { hub: r.hub, access, ...(self ? { self } : {}), device: (self ? r.hub.ctx.sessions.get(self)?.deviceId : undefined) ?? grant.deviceId };
   for (const area of rule.areas) if (!has(reach, area)) throw missing(area);
   await rule.check?.(r, reach);
   return value => (rule.cut ? rule.cut(value, reach) : value);

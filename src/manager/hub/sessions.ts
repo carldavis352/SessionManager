@@ -108,6 +108,8 @@ export class Sessions {
     const overseer = !!this.ctx.overseer && deviceId === this.ctx.overseer.deviceId && !isTerminal(request.provider)
       && typeof request.cwd === 'string' && normPath(request.cwd) === normPath(this.ctx.overseer.folder);
     if (overseer && request.provider === 'agy') throw new HubError(AGY_NOT_OVERSEER, 403);
+    // The overseer runs with the owner's own token: tools given less than everything do not start it.
+    if (overseer && caller.limited) throw new HubError('The overseer\'s folder is the owner\'s: these session tools cannot start a session there.', 403);
     const chosen = options.skills !== undefined && options.skills !== null;
     // A skill an AI app wrote goes to a session the owner starts, or one for a task that has it.
     let skills = chosen ? this.skills.attachable(this.skills.listOf(options.skills), caller, [...tasks.flatMap(t => t.skills), ...(options.had ?? [])])

@@ -74,6 +74,8 @@ export class Hub {
     this.tokens = new Tokens(store.tokens, store.settings);
     this.password = new Password(store.settings, Date.now, options.passwordDelayMs);
     const ctx = this.ctx = new HubContext(store, this.tokens, options);
+    // A session's tools' token whose session is gone (removed while the manager was down) is taken back.
+    for (const t of this.tokens.list()) if (t.kind === 'session' && (!t.sessionId || !ctx.sessions.has(t.sessionId))) this.tokens.revoke(t.id);
     this.parts = new StateParts(ctx);
     this.dashboards = new Dashboards(ctx, this.parts);
     this.tokens.onRevoke.push(id => this.dashboards.closeGrant(id));
