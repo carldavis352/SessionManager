@@ -16,6 +16,11 @@ import { openGroups, groupsOf } from '../dialogs/groups.ts';
 import { openMove } from '../dialogs/move.ts';
 import { openUploadsFolder } from '../dialogs/uploads.ts';
 import { openSessionSkills } from '../dialogs/sessionskills.ts';
+import { openSessionTools } from '../dialogs/sessiontools.ts';
+import { openSessionRole } from '../dialogs/sessionrole.ts';
+import { loadRoles, roleName } from '../app/roles.ts';
+import { accessSummary } from '../logic/access.ts';
+import { work } from '../app/work.ts';
 import { skillName } from './skillpick.ts';
 import { showNotice } from './composer.ts';
 import { hasDocs } from './docs.ts';
@@ -52,11 +57,12 @@ const rename = button('s-rename', 'Rename', () => { const s = current(); if (s) 
 const copyId = button('s-copy-id', 'Copy ID', () => void copyId_());
 const groups = button('s-groups', 'Groups', () => { const s = current(); if (s) openGroups(s.id); });
 const skills = button('s-skills', 'Skills', () => { const s = current(); if (s) openSessionSkills(s); });
+const role = button('s-role', 'Role', () => { const s = current(); if (s) void openSessionRole(s); }, 'Give this session one of your roles: instructions, skills and session tools in one go');
 const files = button('s-files', 'Files', () => { const s = current(); if (s) nav.openExplorer(s.deviceId, s.cwd); }, 'Its folder in the Explorer');
 const end = button('s-end', 'End', () => { const s = current(); if (s) openEnd(s); });
 const remove = sureButton('Remove', 'Confirm remove', () => act('DELETE', path`/api/sessions/${sel()}`), 'subtle');
 remove.id = 's-forget';
-$('s-actions').replaceChildren(takeover, resume, stop, restart, move, tools, skills, rename, copyId, groups, files, end, remove);
+$('s-actions').replaceChildren(takeover, resume, stop, restart, move, tools, skills, role, rename, copyId, groups, files, end, remove);
 
 /** The ID Copy ID gives: the AI's own for the conversation (what --resume takes), or the app's. */
 const copiedIdOf = (s: SessionInfo) => (aiNames[s.provider] && s.providerSessionId ? s.providerSessionId : s.id);
@@ -78,28 +84,9 @@ async function startTakeover(s: SessionInfo): Promise<void> {
   if (error) showNotice(error);
 }
 
-async function setTools(s: SessionInfo, on: boolean, restartIt: boolean): Promise<void> {
-  tools.disabled = true;
-  try {
-    adoptSession({ ...(await api<SessionInfo>('PUT', path`/api/sessions/${s.id}/tools`, { on, restart: restartIt })), ...(on ? { tools: true } : {}) });
-    showNotice(on ? (restartIt ? 'Given: it was started again with the session tools.' : 'Given: it gets the session tools when it is next restarted or resumed.')
-      : 'Taken back: its token for the session tools no longer works.');
-  } catch (e) {
-    showNotice((e as Error).message);
-  } finally {
-    tools.disabled = false;
-  }
-}
-
 function toggleTools(): void {
   const s = current();
-  if (!s) return;
-  if (s.tools) return void setTools(s, false, false);
-  const what = 'It can then start, prompt and stop sessions on all your computers, and add and change tasks, without asking you each time.';
-  openMenu('Give it the session tools?', s.status === 'running' ? [
-    { label: 'Give them and restart it', hint: `${what} Its CLI starts again on the same conversation; what it is doing now is cut off.`, act: () => void setTools(s, true, true) },
-    { label: 'Give them from its next start', hint: 'It keeps running as it is, and gets them when it is next restarted or resumed.', act: () => void setTools(s, true, false) },
-  ] : [{ label: 'Give them', hint: `${what} It gets them when you resume it.`, act: () => void setTools(s, true, false) }]);
+  if (s) openSessionTools(s);
 }
 
 const pin = $<HTMLButtonElement>('s-pin');
@@ -107,6 +94,28 @@ pin.append(pinIcon());
 pin.addEventListener('click', () => { const s = current(); if (s) void placeSession(s.id, { pinned: !isPinned(s.id) }); });
 $('s-title').addEventListener('dblclick', () => { const s = current(); if (s) openRename(s); });
 $('back').addEventListener('click', () => nav.closeSession());
+
+const companyName = (id: string) => work.now.companies.find(c => c.id === id)?.name ?? 'a deleted company';
+let rolesAsked = false;
+
+/** Under the name: what its session tools reach and its role, each opening its dialog. */
+function renderBadges(s: SessionInfo): void {
+  const badges = $('s-badges');
+  const items: HTMLElement[] = [];
+  if (s.tools) {
+    items.push(h('button', {
+      type: 'button', className: 'badge', textContent: `Session tools: ${accessSummary(s.toolAccess, companyName)}`,
+      title: 'What its session tools reach. Click to change it, or take them back.', on: { click: () => openSessionTools(s) },
+    }));
+  }
+  if (s.role) {
+    // The roles are asked for once, the first time one is shown.
+    if (!rolesAsked) { rolesAsked = true; void loadRoles().then(() => renderSession(), () => {}); }
+    items.push(h('button', { type: 'button', className: 'badge', textContent: `Role: ${roleName(s.role)}`, title: 'Its role. Click to change it.', on: { click: () => void openSessionRole(s) } }));
+  }
+  badges.replaceChildren(...items);
+  show(badges, items.length > 0);
+}
 
 /** The header and buttons for the session open, as it is now. */
 export function renderSession(): void {
@@ -151,15 +160,18 @@ export function renderSession(): void {
   tools.setAttribute('aria-pressed', String(!!s.tools));
   setText(tools, s.tools ? 'Session tools: on' : 'Session tools');
   tools.disabled = !s.tools && !device?.sessionTools;
-  tools.title = s.tools ? 'It can start, prompt and stop sessions on all your computers and keep tasks. Click to take them back.'
+  tools.title = s.tools ? 'It has the session tools; what they reach is under its name. Click to change what they reach, or take them back.'
     : !device?.sessionTools ? `The app on ${device?.name ?? 'its computer'} cannot give sessions the tools (it needs an update, or has them switched off).`
       : 'Give it the session tools, so it can start, prompt and stop sessions and keep tasks. Off until you give them.';
+  renderBadges(s);
   const pinned = isPinned(s.id);
   pin.setAttribute('aria-pressed', String(pinned));
   pin.title = pinned ? 'Pinned at the top of the list. Click to unpin it.' : 'Pin it at the top of the list';
   pin.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin');
   // Skills are given to an AI session the app runs, in a prompt of their own.
   show(skills, !viewOnly && !terminal);
+  show(role, !viewOnly && !terminal);
+  setText(role, s.role ? 'Role: ' + roleName(s.role) : 'Role');
   setText(skills, s.skills?.length ? `Skills (${s.skills.length})` : 'Skills');
   skills.title = s.skills?.length ? `It has: ${s.skills.map(skillName).join(', ')}. Give it more, or take some away.` : 'Give this session skills';
   const inGroups = groupsOf(s.id).length;
@@ -184,7 +196,7 @@ function sessionMenu(): void {
     if (button === remove) return asItem(button, { danger: true, label: 'Remove…', act: () => openMenu('Remove this session?', [{ label: 'Remove it', danger: true, act: () => void act('DELETE', path`/api/sessions/${s.id}`) }]) });
     if (button === stop) return asItem(button, { label: 'Stop…', act: () => openMenu('Stop it?', [{ label: 'Stop it', hint: 'Whatever it is doing is cut off.', danger: true, act: () => void act('POST', path`/api/sessions/${s.id}/stop`) }]) });
     if (button === restart) return asItem(button, { label: 'Restart…', act: () => openMenu('Restart it?', [{ label: 'Restart it', hint: restart.title, danger: true, act: () => void act('POST', path`/api/sessions/${s.id}/restart`) }]) });
-    if (button === tools) return asItem(button, { label: s.tools ? 'Take back the session tools' : 'Give it the session tools…' });
+    if (button === tools) return asItem(button, { label: s.tools ? 'Session tools…' : 'Give it the session tools…' });
     return asItem(button);
   });
   openMenu(sessionName(s), [

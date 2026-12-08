@@ -21,6 +21,7 @@ import { aiRoutes } from './http/routes/ai.ts';
 import { pairingRoutes } from './http/routes/pairing.ts';
 import { readingRoutes } from './http/routes/reading.ts';
 import { repoRoutes } from './http/routes/repos.ts';
+import { roleRoutes } from './http/routes/roles.ts';
 import { guardTerminals, sessionRoutes } from './http/routes/sessions.ts';
 import { workRoutes } from './http/routes/work.ts';
 import type { RemoteAccess } from './remote/index.ts';
@@ -65,6 +66,7 @@ export function createManagerServer(hub: Hub, options: ServerOptions): { server:
   repoRoutes(router);
   sessionRoutes(router);
   workRoutes(router);
+  roleRoutes(router);
   accessRoutes(router, options.dashboardToken);
   pairingRoutes(router);
   options.remote?.mount(router);

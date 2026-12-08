@@ -1,7 +1,7 @@
 // The state pages hold, built part by part: a patch builds only the parts that changed, and a
 // session only when it changed. The whole of it is built only for a page that has none yet.
 import type {
-  AssistantInfo, DashboardState, DeviceView, ModelChoice, PendingDevice, ProviderName, PublishedVersions, ReaderStatus, SessionInfo, TailnetDevice,
+  AccessToken, AssistantInfo, DashboardState, DeviceView, ModelChoice, PendingDevice, ProviderName, PublishedVersions, ReaderStatus, SessionInfo, TailnetDevice,
 } from '../../shared/protocol/index.ts';
 import type { Part } from './changes.ts';
 import type { HubContext } from './context.ts';
@@ -23,11 +23,18 @@ export class StateParts {
     this.ctx = ctx;
   }
 
-  /** A session as pages see it: with whether it waits for a key, and whether it has the session tools. */
-  sessionView(s: SessionInfo, tools = this.ctx.tokens.sessionsWithTools()): SessionInfo {
+  /**
+   * A session as pages see it: with whether it waits for a key, whether it has the session tools
+   * (and what they reach, when less than everything), and its role.
+   */
+  sessionView(s: SessionInfo, tools: Map<string, AccessToken> = this.ctx.tokens.toolsBySession()): SessionInfo {
     const asking = this.ctx.asking.get(s.id) ?? (this.ctx.waitingForScreen.has(s.id) ? 'its screen to be shown (prompts wait for it)' : undefined);
-    const has = tools.has(s.id);
-    return asking || has ? { ...s, ...(asking ? { asking } : {}), ...(has ? { tools: true } : {}) } : s;
+    const token = tools.get(s.id);
+    const role = this.ctx.roles.get(s.id);
+    if (!asking && !token && !role) return s;
+    return {
+      ...s, ...(asking ? { asking } : {}), ...(token ? { tools: true } : {}), ...(token?.access ? { toolAccess: token.access } : {}), ...(role ? { role } : {}),
+    };
   }
 
   /** The owner's folder for each device's pictures and files, where one is chosen. */
@@ -96,7 +103,7 @@ export class StateParts {
   ];
 
   full(): DashboardState {
-    const tools = this.ctx.tokens.sessionsWithTools();
+    const tools = this.ctx.tokens.toolsBySession();
     const state: Record<string, unknown> = { sessions: [...this.ctx.sessions.values()].map(s => this.sessionView(s, tools)) };
     for (const p of StateParts.PARTS) {
       const v = this.part(p);

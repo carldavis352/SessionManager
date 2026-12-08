@@ -9,6 +9,8 @@ import { api, path } from '../lib/api.ts';
 import { copyButton } from '../lib/copy.ts';
 import { h } from '../lib/dom.ts';
 import { ago, sessionName } from '../logic/sessions.ts';
+import { accessSummary } from '../logic/access.ts';
+import { work } from '../app/work.ts';
 import { app, onChange, sessionById } from '../app/state.ts';
 import { pendingRow } from '../ui/pending.ts';
 import { field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
@@ -156,7 +158,7 @@ function tokenRow(t: AccessToken, now: number): HTMLLIElement {
   const session = t.kind === 'session' ? sessionById(t.sessionId) : undefined;
   const name = session ? `${sessionName(session)} (${t.name})` : t.name;
   const when = t.kind === 'browser' ? `Signed in ${ago(t.createdAt, now)}, ${used}`
-    : t.kind === 'session' ? `Given ${ago(t.createdAt, now)}, ${used}` : `Made ${ago(t.createdAt, now)}, ${used}`;
+    : t.kind === 'session' ? `Given ${ago(t.createdAt, now)}, ${used}; tools reach: ${accessSummary(t.access, id => work.now.companies.find(c => c.id === id)?.name ?? 'a deleted company')}` : `Made ${ago(t.createdAt, now)}, ${used}`;
   return h('li', { className: 'ac-row' },
     h('div', { className: 'ac-what' },
       h('span', { className: 'ac-name', textContent: here ? `${name} (this one)` : name }),

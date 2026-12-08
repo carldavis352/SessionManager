@@ -34,6 +34,7 @@
     <button type="button" class="more-button" id="more-open" aria-label="More" title="More" hidden>⋯<span class="count-badge" id="more-count" hidden></span></button>
     <button type="button" id="overseer-open" data-fold="5" hidden>Overseer</button>
     <button type="button" id="skills-open" data-fold="1" title="Your instructions for kinds of work, to give to sessions">Skills</button>
+    <button type="button" id="roles-open" data-fold="1" title="Your standing instructions for how a session works, with its skills and session tools">Roles</button>
     <button type="button" id="models-open" data-fold="4" title="The model and effort each AI starts with">Models</button>
     <button type="button" id="clis-open" data-fold="3" title="Each AI CLI's version and sign-in on each computer">CLIs<span class="count-badge" id="clis-count" hidden></span></button>
     <button type="button" id="access-open" data-fold="2" title="Your password, the browsers signed in, and tokens for AI apps">Access</button>
@@ -87,6 +88,7 @@
           <div class="session-meta">
             <h1 id="s-title"></h1>
             <p id="s-sub"></p>
+            <p class="s-badges" id="s-badges" hidden></p>
           </div>
           <button type="button" class="pin-toggle subtle" id="s-pin" aria-pressed="false" aria-label="Pin"></button>
           <span class="pill" id="s-status"></span>

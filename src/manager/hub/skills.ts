@@ -17,6 +17,8 @@ export class Skills {
   private ctx: HubContext;
   private prompts: Prompts;
   private asking: Asking;
+  /** Told the id of each skill deleted (roles drop it). */
+  readonly onDelete: ((id: string) => void)[] = [];
 
   constructor(ctx: HubContext, prompts: Prompts, asking: Asking) {
     this.ctx = ctx;
@@ -132,6 +134,7 @@ export class Skills {
   delete(id: unknown): void {
     const skill = this.get(id);
     this.ctx.store.skills.delete(skill.id);
+    for (const hook of this.onDelete) hook(skill.id);
     this.ctx.store.settings.set('overseerSkills', JSON.stringify(this.overseerSkills()));
     for (const [sessionId, ids] of this.ctx.given) {
       if (!ids.includes(skill.id)) continue;

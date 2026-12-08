@@ -102,6 +102,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   start: both(request({
     provider, cwd: text, dirs: opt(list(text, 100)), prompt: optText, model: opt(model), effort: opt(effort),
     resume: opt(str(128)), cols: opt(cols), rows: opt(rows), startedBy: text, source: opt(oneOf(promptSources)),
+    id: opt(id), tools: opt(str(4096)),
   }), resumeFor),
   input: shape({ sessionId: id, data: text }),
   prompt: request({ sessionId: id, text, source: opt(oneOf(promptSources)) }),

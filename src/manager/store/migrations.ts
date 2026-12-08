@@ -89,4 +89,14 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE skills ADD COLUMN created_by TEXT;
   ALTER TABLE task_notes ADD COLUMN edited_by TEXT;
   `,
+  // 4: what a session's tools reach (JSON ToolAccess; NULL: everything, as before), and roles: the
+  // owner's standing instructions with the skills and tools they give, and which session has which.
+  `
+  ALTER TABLE access_tokens ADD COLUMN access TEXT;
+  CREATE TABLE roles (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '',
+    tools TEXT, skills TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE session_roles (session_id TEXT PRIMARY KEY, role_id TEXT NOT NULL, given_at TEXT NOT NULL);
+  CREATE INDEX session_roles_role ON session_roles (role_id);
+  `,
 ];

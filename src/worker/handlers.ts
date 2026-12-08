@@ -67,6 +67,8 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
     if (found?.has(sessionId)) throw new Error(READ_ONLY);
   };
   const tmuxPath = () => ctx.clis().find(c => c.provider === 'tmux')?.path;
+  /** Sessions being started with the tools, and their tokens: kept while the manager does not know them yet. */
+  const starting = new Map<string, string>();
 
   return message => {
     kind = message.type;
@@ -78,8 +80,23 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
         if (found?.has(message.sessionId)) return found.resend(message.sessionId, message.messagesAfter ?? 0);
         return sessions.resend(message.sessionId, message.messagesAfter, message.snapshot === true);
       case 'start': {
-        const { type: _type, requestId, ...request } = message;
-        return answer(requestId, async () => ({ session: await sessions.start(request) }));
+        const { type: _type, requestId, id, tools, ...request } = message;
+        return answer(requestId, async () => {
+          // A session started with the tools (a role's) has its token before its CLI starts.
+          const given = id && tools && ctx.sessionTools && !sessions.has(id) ? id : undefined;
+          if (given) {
+            starting.set(given, tools!);
+            await ctx.tools.add(given, tools!).catch(e => ctx.log(`The session tools could not be given to a new session: ${(e as Error).message}`));
+          }
+          try {
+            return { session: await sessions.start(request, id) };
+          } catch (e) {
+            if (given) await ctx.tools.remove(given).catch(() => {});
+            throw e;
+          } finally {
+            if (given) starting.delete(given);
+          }
+        });
       }
       case 'prompt': return answer(message.requestId, async () => {
         own(message.sessionId);
@@ -163,7 +180,7 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
       case 'enrolled': return ctx.enrolled?.(message.token, message.deviceId);
       case 'sessionTools':
         if (!ctx.sessionTools) return;
-        return void ctx.tools.set(message.tokens, id => sessions.has(id))
+        return void ctx.tools.set({ ...message.tokens, ...Object.fromEntries(starting) }, id => sessions.has(id) || starting.has(id))
           .catch(e => ctx.log(`The session tools' tokens could not be kept: ${(e as Error).message}`));
       case 'readerMaps':
         if (setAgyMap(message.maps?.agy)) ctx.log('Reading agy conversations with a map the manager worked out after an agy update.');

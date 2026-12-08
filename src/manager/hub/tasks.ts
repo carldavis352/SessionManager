@@ -28,6 +28,9 @@ export class Tasks {
   /** When each AI app or session's tools last added notes, for the limit on how many. */
   private noted = new Map<string, number[]>();
 
+  /** Told the id of each company deleted (roles drop it). */
+  readonly onCompanyDelete: ((id: string) => void)[] = [];
+
   constructor(ctx: HubContext, skills: Skills) {
     this.ctx = ctx;
     this.skills = skills;
@@ -131,7 +134,9 @@ export class Tasks {
   }
 
   deleteCompany(id: unknown): void {
-    this.store.deleteCompany(this.company(id).id);
+    const company = this.company(id);
+    this.store.deleteCompany(company.id);
+    for (const hook of this.onCompanyDelete) hook(company.id);
     this.changed();
   }
 

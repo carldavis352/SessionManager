@@ -8,6 +8,8 @@ import type { Hub } from '../../hub/index.ts';
 import type { Router } from '../router.ts';
 import { SCOPE_REFUSED, allowed } from '../router.ts';
 
+const TOOLS_REFUSED = 'That role gives the session tools: only the owner, signed in on the dashboard, starts a session in it.';
+
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : undefined);
 const opt = (v: unknown) => (v === null ? undefined : v);
 
@@ -43,9 +45,13 @@ export function sessionRoutes(router: Router): void {
     if (body.review !== undefined && typeof body.review !== 'boolean') throw new HubError('review is true or false');
     const request = startRequest(body);
     if (isTerminal(request.provider) && !allowed('owner', r.grant)) throw new HubError(SCOPE_REFUSED, 403);
-    return r.hub.sessions.start(String(body.deviceId), request, {
-      taskIds, review: body.review === true, skills: opt(body.skills), keepGoing: opt(body.keepGoing), name: opt(body.name),
-    }, r.caller);
+    const options = { taskIds, review: body.review === true, skills: opt(body.skills), keepGoing: opt(body.keepGoing), name: opt(body.name) };
+    const roleId = opt(body.roleId);
+    if (roleId === undefined) return r.hub.sessions.start(String(body.deviceId), request, options, r.caller);
+    // A role is the owner's to give; one that gives the tools only from the page, signed in (as /tools).
+    if (!allowed('owner', r.grant)) throw new HubError(SCOPE_REFUSED, 403);
+    if (r.hub.roles.get(roleId).tools && !allowed('browser', r.grant)) throw new HubError(TOOLS_REFUSED, 403);
+    return r.hub.roles.start(roleId, String(body.deviceId), request, options, r.caller);
   }, { status: 201 });
 
   router.post('/api/sessions/remove', async r => r.hub.sessions.remove(await r.body()), { scope: 'owner' });
@@ -69,9 +75,16 @@ export function sessionRoutes(router: Router): void {
   }, { scope: 'owner' });
   router.post('/api/sessions/:id/skills', async r => r.hub.skills.give(r.params[0]!, await r.body(), r.caller));
   // Only the owner, on the page, signed in there: no AI with the tools (or the dashboard token) gives them out.
+  // `access`: what they reach (absent, null or everything: no limit).
   router.put('/api/sessions/:id/tools', async r => {
     const body = await r.body();
-    return r.hub.tools.set(r.params[0]!, body.on, body.restart);
+    await r.hub.tools.set(r.params[0]!, body.on, body.restart, body.access);
+    return r.hub.parts.sessionView(r.hub.ctx.session(r.params[0]!));
+  }, { scope: 'browser' });
+  // A role gives the tools too: only from the page, signed in.
+  router.put('/api/sessions/:id/role', async r => {
+    await r.hub.roles.give(r.params[0]!, await r.body());
+    return r.hub.parts.sessionView(r.hub.ctx.session(r.params[0]!));
   }, { scope: 'browser' });
 
   router.post('/api/groups', async r => r.hub.groups.add(await r.body()), { status: 201 });

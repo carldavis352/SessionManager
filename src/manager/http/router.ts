@@ -10,6 +10,7 @@ import type { Hub } from '../hub/index.ts';
 import { HubError } from '../hub/errors.ts';
 import type { Caller } from '../hub/types.ts';
 import { BODY_LIMIT, readJson } from './respond.ts';
+import { limitTo } from './toolaccess.ts';
 
 export type Scope = 'any' | 'owner' | 'browser';
 
@@ -97,8 +98,10 @@ export class Router {
       query: name => url.searchParams.get(name) ?? undefined,
     };
     // What an AI app or a session's tools change is written down with who did it.
+    // A session's tools given less than everything: only what they reach (toolaccess.ts).
+    const cut = await limitTo(r, grant);
     if (method(req) !== 'GET' && (grant.kind === 'ai' || grant.kind === 'session')) hub.ctx.store.audit.note(caller.by, method(req), url.pathname);
     const value = await route.handler(r);
-    return { status: route.status, value };
+    return { status: route.status, value: cut ? cut(value) : value };
   }
 }

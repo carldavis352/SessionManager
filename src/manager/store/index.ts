@@ -2,6 +2,7 @@
 import { ChatStore } from './chat.ts';
 import { Db } from './db.ts';
 import { ArtifactStore, AuditStore, SettingsStore, SkillStore, TokenStore } from './misc.ts';
+import { RoleStore } from './roles.ts';
 import { SessionStore } from './sessions.ts';
 import { WorkStore } from './work.ts';
 
@@ -18,6 +19,7 @@ export class Store {
   readonly skills: SkillStore;
   readonly artifacts: ArtifactStore;
   readonly audit: AuditStore;
+  readonly roles: RoleStore;
 
   /** `:memory:` for tests. */
   constructor(path: string) {
@@ -30,6 +32,7 @@ export class Store {
     this.skills = new SkillStore(this.db);
     this.artifacts = new ArtifactStore(this.db);
     this.audit = new AuditStore(this.db);
+    this.roles = new RoleStore(this.db);
   }
 
   close(): void {

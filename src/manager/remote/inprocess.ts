@@ -34,6 +34,7 @@ const re = (pattern: string) => new RegExp(`^${pattern}$`);
 
 /** Every route the tools call, and the scopes it needs. Anything else is refused. */
 const ROUTES: [method: string, path: RegExp, scopes: RemoteScope[]][] = [
+  ['GET', re('/api/me'), []],
   ['GET', re('/api/(state|repos|work|skills)'), [R]],
   ['GET', re(`/api/sessions/${ID}/(messages|summary|screen|chat)`), [R]],
   ['GET', re(`/api/devices/${ID}/folders`), [R]],
@@ -81,7 +82,7 @@ function bounded<T>(work: Promise<T>, signal: AbortSignal | undefined, timeoutMs
 
 /** The tools' API for one remote principal, run against the manager's own router. */
 export function inProcessApi(hub: Hub, router: Router, principal: Principal, address: string, timeoutMs = 120_000): Api {
-  const grant: Grant = { kind: 'ai', id: principal.id, name: principal.name };
+  const grant: Grant = { kind: 'ai', id: principal.id, name: principal.name, remote: true };
   const caller: Caller = { by: principal.name };
   return async (method, path, body, options) => {
     const url = new URL(path, 'http://in-process');

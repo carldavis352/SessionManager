@@ -6,14 +6,18 @@
 // listing is kept in the database so the owner sees them and can take any one back: a token whose
 // listing is gone is refused, however well it is signed.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import type { AccessToken, AccessTokenKind } from '../../shared/protocol/index.ts';
+import type { AccessToken, AccessTokenKind, ToolAccess } from '../../shared/protocol/index.ts';
+import { isFullAccess } from '../../shared/protocol/index.ts';
 import type { SettingsStore, TokenStore } from '../store/misc.ts';
 import { safeEqual } from './compare.ts';
 
-/** What a request was let in with. */
+/**
+ * What a request was let in with. A session's tools may reach less than everything (`access`);
+ * `remote`: an AI app over remote access, calling the routes in-process.
+ */
 export type Grant =
   | { kind: 'master' }
-  | { kind: AccessTokenKind; id: string; name: string; sessionId?: string; deviceId?: string };
+  | { kind: AccessTokenKind; id: string; name: string; sessionId?: string; deviceId?: string; access?: ToolAccess; remote?: boolean };
 
 export const NAME_MAX = 40;
 /** How long a browser stays signed in (the cookie lasts as long). AI tokens last until taken back. */
@@ -85,15 +89,38 @@ export class Tokens {
     return ids;
   }
 
-  /** The token a session's tools use: the one it has, else a new one (only its listing is kept). */
-  forSession(sessionId: string, deviceId: string, name: string): string {
+  /** The sessions given the tools, each with its token's listing (what they reach is its `access`). */
+  toolsBySession(): Map<string, AccessToken> {
+    const by = new Map<string, AccessToken>();
+    for (const t of this.listings.values()) if (t.kind === 'session' && t.sessionId) by.set(t.sessionId, t);
+    return by;
+  }
+
+  /**
+   * The token a session's tools use: the one it has, else a new one reaching `access` (only its
+   * listing is kept). The access of one it has already is changed only by setAccess.
+   */
+  forSession(sessionId: string, deviceId: string, name: string, access?: ToolAccess): string {
     let info = this.ofSession(sessionId);
     if (!info) {
-      info = { id: randomUUID(), kind: 'session', name: name.slice(0, NAME_MAX), createdAt: new Date().toISOString(), sessionId, deviceId };
+      info = {
+        id: randomUUID(), kind: 'session', name: name.slice(0, NAME_MAX), createdAt: new Date().toISOString(), sessionId, deviceId,
+        ...(isFullAccess(access) ? {} : { access }),
+      };
       this.store.add(info);
       this.listings.set(info.id, info);
     }
     return this.tokenOf(info);
+  }
+
+  /** What a session's token reaches from its next call on; everything (or undefined) is kept as no limit. */
+  setAccess(id: string, access: ToolAccess | undefined): boolean {
+    const info = this.listings.get(id);
+    if (!info || info.kind !== 'session') return false;
+    if (isFullAccess(access)) delete info.access;
+    else info.access = access;
+    this.store.setAccess(id, info.access);
+    return true;
   }
 
   private tokenOf(info: AccessToken): string {
@@ -120,7 +147,10 @@ export class Tokens {
       return undefined;
     }
     this.noteUse(info);
-    return { kind: info.kind, id: info.id, name: info.name, ...(info.sessionId ? { sessionId: info.sessionId } : {}), ...(info.deviceId ? { deviceId: info.deviceId } : {}) };
+    return {
+      kind: info.kind, id: info.id, name: info.name, ...(info.sessionId ? { sessionId: info.sessionId } : {}), ...(info.deviceId ? { deviceId: info.deviceId } : {}),
+      ...(info.kind === 'session' && info.access ? { access: info.access } : {}),
+    };
   }
 
   /** A browser's sign-in in use runs BROWSER_DAYS from now again (at most once a day). Returns whether it was extended. */

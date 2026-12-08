@@ -1,6 +1,20 @@
 // Settings, access tokens' listings, skills, and claude.ai artifacts the sessions mentioned.
-import type { AccessToken, AccessTokenKind, ArtifactLink, Skill } from '../../shared/protocol/index.ts';
+import type { AccessToken, AccessTokenKind, ArtifactLink, Skill, ToolAccess } from '../../shared/protocol/index.ts';
+import { checkToolAccess } from '../../shared/protocol/index.ts';
 import type { Db } from './db.ts';
+
+/**
+ * A session's tools' access as kept (JSON), or undefined for NULL (everything). Anything that does
+ * not read as access reaches nothing: a damaged row never widens what a token reaches.
+ */
+export function storedAccess(text: unknown): ToolAccess | undefined {
+  if (text === null || text === undefined) return undefined;
+  try {
+    return checkToolAccess(JSON.parse(String(text)));
+  } catch {
+    return { areas: [] };
+  }
+}
 
 export class SettingsStore {
   private db: Db;
@@ -38,12 +52,18 @@ export class TokenStore {
       id: String(r.id), kind: String(r.kind) as AccessTokenKind, name: String(r.name), createdAt: String(r.created_at),
       ...(r.expires_at ? { expiresAt: String(r.expires_at) } : {}), ...(r.last_used_at ? { lastUsedAt: String(r.last_used_at) } : {}),
       ...(r.session_id ? { sessionId: String(r.session_id) } : {}), ...(r.device_id ? { deviceId: String(r.device_id) } : {}),
+      ...(r.access !== null && r.access !== undefined ? { access: storedAccess(r.access) } : {}),
     }));
   }
 
   add(t: AccessToken): void {
-    this.db.run('INSERT INTO access_tokens (id, kind, name, created_at, expires_at, last_used_at, device_id, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      t.id, t.kind, t.name, t.createdAt, t.expiresAt ?? null, t.lastUsedAt ?? null, t.deviceId ?? null, t.sessionId ?? null);
+    this.db.run('INSERT INTO access_tokens (id, kind, name, created_at, expires_at, last_used_at, device_id, session_id, access) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      t.id, t.kind, t.name, t.createdAt, t.expiresAt ?? null, t.lastUsedAt ?? null, t.deviceId ?? null, t.sessionId ?? null, t.access ? JSON.stringify(t.access) : null);
+  }
+
+  /** What a session's token reaches; undefined: everything. */
+  setAccess(id: string, access: ToolAccess | undefined): void {
+    this.db.run('UPDATE access_tokens SET access = ? WHERE id = ?', access ? JSON.stringify(access) : null, id);
   }
 
   remove(id: string): void {

@@ -89,7 +89,7 @@ export class Dashboards {
     if (this.ctx.changes.empty) return;
     const changed = this.ctx.changes.take();
     if (!this.views.size) return;
-    const tools = this.ctx.tokens.sessionsWithTools();
+    const tools = this.ctx.tokens.toolsBySession();
     const set: Record<string, unknown> = {};
     const unset: string[] = [];
     for (const p of changed.parts) {
