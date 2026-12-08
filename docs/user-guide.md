@@ -514,6 +514,7 @@ settings, whether the manager answers, Tailscale, the AI programs and the servic
 | A computer shows "waiting to join". | Click **Approve** if it is yours. A computer the manager already knows that brings a plain code waits for approval too. |
 | A computer's token was lost or taken back. | **Access → Computers → Re-pair**, and run the join command there again. |
 | "Device offline". | The computer is off, asleep, or lost Tailscale. Prompts you send are kept and delivered when it returns; sessions that were running resume by themselves. |
+| A Claude session asks "Adding a new directory … Is this a directory you created or one you trust?" for a folder in `.session-manager/docs`. | That is its Docs folder. The worker marks the folder holding them as trusted in Claude Code's settings (`~/.claude.json`) before each start, so this should not show; it can when that file could not be read or was being written just then. Choose **Yes, add it**; the next start finds it trusted. Update the worker if it keeps asking. |
 | A session says Needs you but I answered. | Open its Terminal tab, check the question is gone, and press a key if not. It clears when the screen no longer asks. |
 | A prompt is "held". | The session waits for a key: answer it ([Needs you](#needs-you)) and the prompt goes. **Cancel** drops it. |
 | The terminal is blank or garbled. | Click in it; resize the window; or **Restart** the session. The chat tab shows the conversation either way. |
