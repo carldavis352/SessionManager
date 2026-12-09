@@ -32,8 +32,6 @@ export interface CliHealth {
   account?: string;
   /** When its sign-in runs out, where it says (Claude). */
   signedInUntil?: string;
-  /** Claude: whether this version can start a session with Remote Control (its --remote-control). */
-  remoteControl?: boolean;
   /** Asking it failed. */
   error?: string;
 }

@@ -6,7 +6,7 @@ import { isTerminal } from '../../shared/protocol/index.ts';
 import type { Provider, SessionTools } from '../cli/types.ts';
 import { runningChoice, sessionEnv, withTools } from './launch.ts';
 import type { Live } from './live.ts';
-import { RemoteUrlWatch } from './remote.ts';
+import { RemoteUrlWatch, withoutRemoteControl } from './remote.ts';
 import type { SpawnPty } from './pty.ts';
 import { resolveCommand } from './shim.ts';
 
@@ -89,6 +89,15 @@ export class Runner {
       markReady();
       if (live.pty !== pty) return;
       // Started again once without the folders it would not take (its Docs folder, other repositories).
+      // A Claude Code without Remote Control quits over the option: started again without it, the session keeping it for later.
+      const noRemote = exitCode !== 0 && live.info.status === 'running' ? withoutRemoteControl(said, args) : undefined;
+      if (noRemote) {
+        live.out.write('\r\n(This Claude Code has no Remote Control, so it was started again without it. Update Claude Code on this computer to have it.)\r\n');
+        live.out.flush();
+        live.pty = undefined;
+        void this.run(live, cliPath, noRemote).catch(e => this.failed(live, e));
+        return;
+      }
       const without = exitCode !== 0 && live.info.status === 'running' ? provider.withoutDirs?.(said, args) : undefined;
       if (without) {
         live.out.write('\r\n(It is read-only in this folder, so it would not take extra folders to write in. Started again without them.)\r\n');

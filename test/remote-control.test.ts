@@ -13,14 +13,14 @@ import { claude } from '../src/worker/cli/claude.ts';
 import { codex } from '../src/worker/cli/codex.ts';
 import { restartArgs, startArgs } from '../src/worker/sessions/launch.ts';
 import { SessionManager } from '../src/worker/sessions/manager.ts';
-import { RemoteUrlWatch, remoteArgs, remoteControlOf } from '../src/worker/sessions/remote.ts';
+import { RemoteUrlWatch, remoteArgs, remoteControlOf, withoutRemoteControl } from '../src/worker/sessions/remote.ts';
 import { fakeSpawner, until } from './helpers.ts';
 import { device as base, makeHub, session, sid, worker } from './manager-helpers.ts';
 import { socketWorker, startServer } from './manager-server-helpers.ts';
 
 const ID = '0a1b2c3d-1111-4222-8333-444455556666';
 const CLAUDE = { provider: 'claude', path: 'claude' } as CliInfo;
-const URL_SAID = 'https://claude.ai/code/session_01AbCdEfGh23456789';
+const URL_SAID = 'https://claude.ai/code/session_01AbCdEfGh23456789KLMN';
 
 test('a name for Remote Control is never an option and holds no control characters', () => {
   for (const ok of ['fix login bug', 'Acme Co: release 2.1', 'a', 'x'.repeat(100), 'naïve café']) assert.ok(isRemoteName(ok), ok);
@@ -35,17 +35,29 @@ test('a name for Remote Control is never an option and holds no control characte
   assert.equal(remoteNamed('y'.repeat(300)).name!.length, 100);
 });
 
-test('the worker gives Claude --remote-control first, with the name only where it is safe', () => {
-  assert.deepEqual(remoteArgs(claude, CLAUDE, undefined), []);
-  assert.deepEqual(remoteArgs(claude, CLAUDE, { name: 'fix login bug' }), ['--remote-control', 'fix login bug']);
-  assert.deepEqual(remoteArgs(claude, CLAUDE, {}), ['--remote-control']);
+test('the worker gives Claude --remote-control first, with the name only where it is safe', async () => {
+  assert.deepEqual(await remoteArgs(claude, CLAUDE, undefined), []);
+  assert.deepEqual(await remoteArgs(claude, CLAUDE, { name: 'fix login bug' }), ['--remote-control', 'fix login bug']);
+  assert.deepEqual(await remoteArgs(claude, CLAUDE, {}), ['--remote-control']);
   // A name that is not one (sent by something other than this manager) is left out.
-  assert.deepEqual(remoteArgs(claude, CLAUDE, { name: '-p' }), ['--remote-control']);
+  assert.deepEqual(await remoteArgs(claude, CLAUDE, { name: '-p' }), ['--remote-control']);
   assert.deepEqual(remoteControlOf({ name: '--model=x' }), {});
-  // Through a shim that ends up in cmd.exe, nothing the owner typed goes on its command line.
-  assert.deepEqual(remoteArgs(claude, { provider: 'claude', path: 'C:/npm/claude.cmd' } as CliInfo, { name: 'a & b' }), ['--remote-control']);
+  // A shim that cannot be read as one is started through cmd.exe: a name it would read is left out.
+  const unread = { provider: 'claude', path: join(tmpdir(), 'sm-no-such-dir', 'claude.cmd') } as CliInfo;
+  assert.deepEqual(await remoteArgs(claude, unread, { name: 'a & b' }), ['--remote-control']);
+  assert.deepEqual(await remoteArgs(claude, unread, { name: 'plain words' }), ['--remote-control', 'plain words']);
   // Other CLIs have none.
-  assert.throws(() => remoteArgs(codex, { provider: 'codex', path: 'codex' } as CliInfo, {}), /no Remote Control/);
+  await assert.rejects(remoteArgs(codex, { provider: 'codex', path: 'codex' } as CliInfo, {}), /no Remote Control/);
+});
+
+test('a Claude Code that does not know --remote-control is started again without it', () => {
+  const args = ['--mcp-config', 'c.json', '--remote-control', 'fix login bug', '--append-system-prompt', 'x', '--session-id', ID, 'Go'];
+  assert.deepEqual(withoutRemoteControl("error: unknown option '--remote-control'\r\n", args),
+    ['--mcp-config', 'c.json', '--append-system-prompt', 'x', '--session-id', ID, 'Go']);
+  assert.deepEqual(withoutRemoteControl("error: unknown option '--remote-control'", ['--remote-control', '--resume', ID]), ['--resume', ID]);
+  // Any other trouble is not this.
+  assert.equal(withoutRemoteControl('error: unknown option --frobnicate', args), undefined);
+  assert.equal(withoutRemoteControl("error: unknown option '--remote-control'", ['--resume', ID]), undefined);
 });
 
 test('started and resumed with Remote Control: it comes before everything, so a bare one never takes a word as its name', async () => {
@@ -73,17 +85,25 @@ test('started and resumed with Remote Control: it comes before everything, so a 
   }
 });
 
-test('the address it can be followed at is read from what Claude shows, even cut in two, once', () => {
+test('the address it can be followed at is read from Claude\'s own line, whole, even cut in two, once', () => {
+  // As Claude Code 2.1.3xx draws it: the words with cursor moves for spaces, then a hyperlink (OSC 8).
+  const ESC = String.fromCharCode(27);
   const watch = new RemoteUrlWatch();
-  assert.equal(watch.feed('\x1b[2m/remote-control is active · Continue here, on your phone, or at \x1b]8;;https://claude.ai/co'), undefined);
-  assert.equal(watch.feed(`de/session_01AbCdEfGh23456789?from=cli\x1b\\${URL_SAID}\x1b]8;;\x1b\\ `), URL_SAID);
-  assert.equal(watch.feed(`again ${URL_SAID} `), undefined);
-  // Only the first screens are looked at: an address the AI writes much later is not taken for it.
+  assert.equal(watch.feed(`${ESC}[2m/remote-control${ESC}[1Cis${ESC}[1Cactive · Continue here, on your phone, or at ${ESC}]8;id=u-1;https://claude.ai/co`), undefined);
+  assert.equal(watch.feed(`de/session_01AbCdEfGh23456789KLMN?from=cli${ESC}\\${URL_SAID}${ESC}]8;;${ESC}\\ `), URL_SAID);
+  assert.equal(watch.feed(`/remote-control is active at ${URL_SAID} `), undefined, 'once');
+  // An address elsewhere on the screen (a first prompt, a commit trailer, the conversation redrawn) is not its own.
+  assert.equal(new RemoteUrlWatch().feed(`Claude-Session: ${URL_SAID}\r\n> fix the bug\r\n`), undefined);
+  // Cut where its line wraps: not taken whole until the rest comes (and never a short one).
+  const cut = new RemoteUrlWatch();
+  assert.equal(cut.feed('/remote-control is active · at https://claude.ai/code/session_01AbCdEf'), undefined);
+  assert.equal(cut.feed('\r\n'), undefined);
+  // Only the first screens are looked at.
   const late = new RemoteUrlWatch();
-  late.feed('x'.repeat(70_000));
-  assert.equal(late.feed(`${URL_SAID} `), undefined);
+  late.feed('x'.repeat(600_000));
+  assert.equal(late.feed(`/remote-control is active · ${URL_SAID} `), undefined);
   // Nothing else is taken for one.
-  assert.equal(new RemoteUrlWatch().feed('https://claude.ai/code/elsewhere https://evil.example/code/session_01AbCdEfGh23456789 '), undefined);
+  assert.equal(new RemoteUrlWatch().feed('/remote-control is active · https://evil.example/code/session_01AbCdEfGh23456789KLMN '), undefined);
 });
 
 test('what a worker says of a session\'s Remote Control is checked', () => {
@@ -139,17 +159,18 @@ test('a new Claude session starts with Remote Control by its device\'s default, 
   assert.equal(hub.state().devices.find(d => d.id === 'dev-1')?.remoteByDefault, undefined);
 });
 
-test('where the app or Claude is too old: asked for, it is refused; by default, the session starts without it', async () => {
+test('where the app is too old: asked for, it is refused; a session that had it keeps it for when it is updated', async () => {
   const { hub, join } = setup();
   const old = join(base({ id: 'old', name: 'laptop' }));
-  const behind = join(ABLE({ id: 'behind', name: 'pi-kitchen', clis: [{ provider: 'claude', path: '/usr/bin/claude', health: { checkedAt: 'x', remoteControl: false } }] }));
   assert.throws(() => hub.ctx.remote.setDevice('old', true), /needs an update/);
   await assert.rejects(hub.sessions.start('old', { provider: 'claude', cwd: CWD, startedBy: 't' }, { remoteControl: true }, BY), /needs an update/);
-  await assert.rejects(hub.sessions.start('behind', { provider: 'claude', cwd: CWD, startedBy: 't' }, { remoteControl: true }, BY), /too old/);
-  hub.ctx.remote.setDevice('behind', true);
-  await hub.sessions.start('behind', { provider: 'claude', cwd: CWD, startedBy: 't' }, {}, BY);
-  assert.equal(behind.of('start').at(-1)!.remoteControl, undefined);
   assert.equal(old.of('start').length, 0);
+  // One that had it (its app went back to an older version): resumed, and nothing said, so it keeps it.
+  const had = session({ id: sid(250), deviceId: 'old', status: 'exited', remoteControl: { name: 'kept' } });
+  hub.ctx.upsertSession(had);
+  await hub.sessions.resume(had.id);
+  assert.equal('remoteControl' in old.of('resume').at(-1)!, false);
+  await assert.rejects(hub.sessions.resume(had.id, undefined, true), /needs an update/);
 });
 
 test('a resume gives it again under its name now; on and off from its page', async () => {
@@ -182,8 +203,12 @@ test("the session tools can start a session with Remote Control; only the owner 
     assert.deepEqual(res.json.remoteControl, { name: 'nightly checks' });
     const started = w.received.find((m: any) => m.type === 'start') as any;
     assert.deepEqual(started.remoteControl, { name: 'nightly checks' });
-    // Only the owner sets a device's default.
+    // Only the owner sets a device's default, and turns it on or off for a session that exists.
     assert.equal((await s.api('PUT', '/api/devices/dev-1/remote-control', { on: true }, ai)).status, 403);
+    for (const how of ['restart', 'resume']) {
+      assert.equal((await s.api('POST', `/api/sessions/${sid(300)}/${how}`, { remoteControl: false }, ai)).status, 403, how);
+    }
+    assert.equal(w.received.filter((m: any) => m.type === 'stop' || m.type === 'resume').length, 0);
     w.close();
   } finally {
     await s.close();
@@ -220,6 +245,18 @@ test('the worker keeps Remote Control with the session, gives it on every resume
     await until(async () => (await manager.resume(s.id, undefined, undefined, null).then(() => true, () => false)));
     assert.ok(!fake.ptys.at(-1)!.args.includes('--remote-control'));
     assert.equal(manager.list().find(x => x.id === s.id)?.remoteControl, undefined);
+
+    // A Claude Code without it quits over the option: started again at once without it, and says why.
+    const older = await manager.start({ provider: 'claude', cwd: project, startedBy: 't', remoteControl: { name: 'nightly' } });
+    const refused = fake.ptys.at(-1)!;
+    refused.output("error: unknown option '--remote-control'\r\n");
+    refused.exit(1);
+    await until(() => fake.ptys.at(-1) !== refused);
+    const again = fake.ptys.at(-1)!;
+    assert.ok(!again.args.includes('--remote-control') && !again.args.includes('nightly'), again.args.join(' '));
+    assert.equal(manager.list().find(x => x.id === older.id)?.status, 'running');
+    // Kept with the session, for when Claude Code is updated.
+    assert.deepEqual(manager.list().find(x => x.id === older.id)?.remoteControl, { name: 'nightly' });
   } finally {
     manager.shutdown();
     rmSync(dir, { recursive: true, force: true });

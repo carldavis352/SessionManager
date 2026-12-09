@@ -43,7 +43,7 @@ export const sessionInfo = shape({
 const modelOption = shape({ id: model, name: optText, efforts: opt(list(text)) });
 const cliHealth = shape({
   checkedAt: text, version: optText, latest: optText, channel: optText, updateNote: optText,
-  signedIn: optBool, account: optText, signedInUntil: optText, remoteControl: optBool, error: optText,
+  signedIn: optBool, account: optText, signedInUntil: optText, error: optText,
 });
 const cliInfo = shape({
   provider, path: text, models: opt(list(modelOption)), efforts: opt(list(text)),

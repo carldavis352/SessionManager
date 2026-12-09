@@ -146,7 +146,7 @@ export async function restartArgs(info: SessionInfo, c: RestartContext): Promise
   if (info.providerSessionId) checkConversationId(info.provider, info.providerSessionId);
   const dirs = (await Promise.all((info.dirs ?? []).map(dir => approvedFolder(c.roots, dir).catch(() => undefined)))).filter(d => d !== undefined);
   const choice = terminal ? {} : runningChoice(info);
-  const remote = terminal ? [] : remoteArgs(c.provider, c.cli, info.remoteControl, true);
+  const remote = terminal ? [] : await remoteArgs(c.provider, c.cli, info.remoteControl);
   const docs = await docsFor(c.docsRoot, info.id, c.provider, c.cli);
   if (docs) {
     dirs.push(docs.folder);
@@ -173,7 +173,7 @@ export async function startArgs(request: StartRequest, cwd: string, asked: strin
   if (terminal && (choice.model || choice.effort)) throw new Error('A terminal has no model or effort.');
   const remoteControl = remoteControlOf(request.remoteControl);
   if (terminal && remoteControl) throw new Error('A terminal has no Remote Control.');
-  const remote = remoteArgs(provider, cli, remoteControl);
+  const remote = await remoteArgs(provider, cli, remoteControl);
   const docs = await docsFor(c.docsRoot, id, provider, cli);
   if (docs) await trustDocsFor(c);
   // A moved session's documents, in the new one's folder before it starts.

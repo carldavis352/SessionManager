@@ -38,12 +38,9 @@ const checks: Partial<Record<ProviderName, Check>> = {
   async claude(path, home, _dataDir, run) {
     const s = jsonIn(await run(path, ['auth', 'status', '--json'], 30_000));
     const channel = (await read(join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json')))?.autoUpdatesChannel;
-    // Whether this version takes --remote-control, as its own help lists it (unknown when that fails).
-    const help = await run(path, ['--help'], 20_000).catch(() => '');
     return {
       version: await version(path, run),
       channel: channel === 'stable' ? 'stable' : 'latest',
-      ...(help.includes('--print') ? { remoteControl: help.includes('--remote-control') } : {}),
       ...(typeof s?.loggedIn === 'boolean' ? { signedIn: s.loggedIn } : {}),
       ...(s?.loggedIn ? { account: [s.email, plans[s.subscriptionType] ?? s.subscriptionType].filter(x => typeof x === 'string' && x).join(' · ') } : {}),
       ...(s?.loggedIn && typeof s.loginExpiresAt === 'string' ? { signedInUntil: s.loginExpiresAt } : {}),

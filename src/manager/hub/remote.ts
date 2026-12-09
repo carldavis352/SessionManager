@@ -2,7 +2,8 @@
 // claude.ai/code and in the Claude app, listed there under the name the owner gave it. The owner
 // chooses for each device whether its Claude sessions start with it; whoever starts a session (the
 // page, the session tools, the overseer) can say otherwise for that one. A session keeps it on every
-// resume, each time under its name as it is then.
+// resume, each time under its name as it is then. Turning it on or off for a session that runs is the
+// owner's (routes/sessions.ts).
 import type { ProviderName, RemoteControl, SessionInfo } from '../../shared/protocol/index.ts';
 import { MAX_REMOTE_NAME, isRemoteName } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
@@ -12,7 +13,7 @@ const SETTING = 'remoteControlDevices';
 
 /** A session's name as Remote Control is given it: one it can take, else none (Claude names it). */
 export function remoteNamed(name: string | undefined): RemoteControl {
-  const clean = name?.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_REMOTE_NAME).trim();
+  const clean = name?.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_REMOTE_NAME).trim();
   return clean && isRemoteName(clean) ? { name: clean } : {};
 }
 
@@ -51,8 +52,9 @@ export class RemoteControls {
 
   /**
    * What a new session starts with: Remote Control under its name when asked for, or by its device's
-   * default (only for Claude, on a device whose app and Claude can). Asked for where it cannot be, it
-   * is refused with why; by default there, the session starts without it.
+   * default (only for Claude, on a device whose app can). Asked for where it cannot be, it is refused
+   * with why; by default there, the session starts without it. A Claude Code too old for it is started
+   * again without it by its worker, which says so in its terminal.
    */
   forStart(deviceId: string, provider: ProviderName, asked: boolean | undefined, name: string | undefined): RemoteControl | undefined {
     const on = asked ?? this.devices().has(deviceId);
@@ -65,27 +67,23 @@ export class RemoteControls {
   /** Why a session of this CLI on this device cannot have Remote Control; undefined when it can. */
   whyNot(deviceId: string, provider: ProviderName): string | undefined {
     const device = this.ctx.device(deviceId);
-    return provider !== 'claude' ? 'Only Claude sessions have Remote Control.'
-      : !device?.remoteControl ? `The app on ${device?.name ?? 'that device'} needs an update before its sessions can start with Remote Control.`
-        : device.clis.find(c => c.provider === 'claude')?.health?.remoteControl === false
-          ? `Claude Code on ${device.name} is too old for Remote Control. Update it there, then try again.` : undefined;
+    if (provider !== 'claude') return 'Only Claude sessions have Remote Control.';
+    if (!device?.remoteControl) return `The app on ${device?.name ?? 'that device'} needs an update before its sessions can have Remote Control.`;
+    return undefined;
   }
 
   /**
    * What a resume says about Remote Control: on under the session's name now (so a new name shows
-   * there from its next start), or off when `wanted` turns it off; nothing for a worker that cannot.
-   * One that had it where it no longer can be (its Claude went back to an older version) goes on
-   * without it rather than not at all.
+   * there from its next start), or off when `wanted` turns it off. Nothing for a worker that cannot,
+   * so whatever the session had is kept for when it can.
    */
   forResume(session: SessionInfo, wanted?: boolean): { remoteControl?: RemoteControl | null } {
-    if (wanted !== undefined && session.provider !== 'claude') throw new HubError('Only Claude sessions have Remote Control.', 409);
-    if (session.provider !== 'claude' || !this.ctx.device(session.deviceId)?.remoteControl) {
-      if (wanted) throw new HubError(this.whyNot(session.deviceId, session.provider)!, 409);
+    const why = this.whyNot(session.deviceId, session.provider);
+    if (why) {
+      if (wanted !== undefined) throw new HubError(why, 409);
       return {};
     }
-    const why = this.whyNot(session.deviceId, session.provider);
-    if (wanted && why) throw new HubError(why, 409);
-    const on = (wanted ?? !!session.remoteControl) && !why;
+    const on = wanted ?? !!session.remoteControl;
     if (on) return { remoteControl: remoteNamed(this.ctx.names.get(session.id)) };
     return session.remoteControl || wanted === false ? { remoteControl: null } : {};
   }

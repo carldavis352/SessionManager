@@ -21,7 +21,7 @@ export const deviceTools: Tool[] = [
             `  CLIs: ${ais.map(c => c.provider).join(', ') || 'none'}`,
             ...(!ais.length ? [] : d.chooseModel ? ais.map(modelsLine) : ['  Models: only each CLI\'s own default (its app is too old to choose)']),
             ...(!ais.some(c => c.provider === 'claude') ? []
-              : !d.remoteControl || ais.find(c => c.provider === 'claude')?.health?.remoteControl === false ? ['  Remote Control: not available here (its app or Claude needs an update)']
+              : !d.remoteControl ? ['  Remote Control: not available here (its app needs an update)']
                 : [`  Remote Control: its Claude sessions start ${d.remoteByDefault ? 'with' : 'without'} it unless start_session says otherwise`]),
             `  Approved folders: ${d.roots.join(', ')}`,
             `  Sessions: ${state.sessions.filter(s => s.deviceId === d.id).length}`,

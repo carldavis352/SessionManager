@@ -44,6 +44,13 @@ function ownersModel(r: Request, body: Record<string, unknown>): Record<string, 
   return { model: body.model, effort: body.effort };
 }
 
+/** Remote Control on or off for a session that exists, when asked: only the owner changes it. */
+function ownersRemote(r: Request, body: Record<string, unknown>): unknown {
+  const asked = opt(body.remoteControl);
+  if (asked !== undefined && !allowed('owner', r.grant)) throw new HubError(SCOPE_REFUSED, 403);
+  return asked;
+}
+
 export function sessionRoutes(router: Router): void {
   router.post('/api/sessions', async r => {
     const body = await r.body();
@@ -71,14 +78,15 @@ export function sessionRoutes(router: Router): void {
   router.post('/api/sessions/:id/prompt', async r => r.hub.prompts.send(r.params[0]!, (await r.body(256 * 1024)).text, r.caller));
   router.post('/api/sessions/:id/stop', async r => { await r.body(); return r.hub.sessions.stop(r.params[0]!); });
   // With { model, effort }: it goes on with those from now on. That is the owner's choice only.
-  // With { remoteControl }: Claude's Remote Control on or off from now on.
+  // With { remoteControl }: Claude's Remote Control on or off from now on. Also the owner's only: no
+  // AI turns the owner's view of a session in the Claude app off (or on), its own or another's.
   router.post('/api/sessions/:id/resume', async r => {
     const body = await r.body();
-    return r.hub.sessions.resume(r.params[0]!, ownersModel(r, body), opt(body.remoteControl));
+    return r.hub.sessions.resume(r.params[0]!, ownersModel(r, body), ownersRemote(r, body));
   });
   router.post('/api/sessions/:id/restart', async r => {
     const body = await r.body();
-    return r.hub.sessions.restart(r.params[0]!, ownersModel(r, body), opt(body.remoteControl));
+    return r.hub.sessions.restart(r.params[0]!, ownersModel(r, body), ownersRemote(r, body));
   });
   router.post('/api/sessions/:id/takeover', async r => r.hub.move.takeOver(r.params[0]!, (await r.body()).endOriginal === true, r.caller), { scope: 'owner' });
   router.post('/api/sessions/:id/move', async r => r.hub.move.move(r.params[0]!, await r.body(), r.caller), { status: 201 });

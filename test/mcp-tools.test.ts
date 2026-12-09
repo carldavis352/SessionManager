@@ -31,7 +31,7 @@ test('it introduces itself and lists its tools; notifications get no reply', asy
 test('devices and sessions are listed in words, with what cannot be driven marked', async () => {
   const { api } = fakeApi();
   const devices = (await call(api, 'list_devices')).content[0]!.text;
-  assert.match(devices, /pi-kitchen: connected \(linux\)\n {2}CLIs: claude\n {2}claude: models opus, haiku \[effort low\]; effort low, high; its default opus\n {2}Remote Control: not available here \(its app or Claude needs an update\)\n {2}Approved folders: \/home\/alex\/projects/);
+  assert.match(devices, /pi-kitchen: connected \(linux\)\n {2}CLIs: claude\n {2}claude: models opus, haiku \[effort low\]; effort low, high; its default opus\n {2}Remote Control: not available here \(its app needs an update\)\n {2}Approved folders: \/home\/alex\/projects/);
   assert.match(devices, /The owner's choice, which a session gets when you name no model or effort \(where its CLI has it\): claude \(model opus, effort high\)/);
   assert.match(devices, /workstation: offline/);
   assert.match(devices, /without the app.*laptop/);

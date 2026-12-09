@@ -233,9 +233,12 @@ Whether a computer's Claude sessions start with it is set on Claude's line under
 your choice passed to the overseer. A moved or forked session keeps it where the new one can have
 it.
 
-It needs Claude Code signed in with a claude.ai plan, and a Claude Code and app on that computer new
-enough to have it. Where they are not new enough, the box is not offered, and the Remote Control
-button says why.
+It needs Claude Code signed in with a claude.ai plan. Where the app on that computer is too old, the
+box is not offered and the Remote Control button says why. A Claude Code too old for it starts
+without it and says so in its terminal; it gets it again once Claude Code is updated.
+
+Turning it on or off for a session that already exists is yours alone: AI apps and sessions with the
+session tools can choose it when they start a session, but not change it afterwards.
 
 **Take over** (for a session you started outside the app, in its own window): click **Take over** to
 close it there and reopen the same conversation here, where you can type into it.
