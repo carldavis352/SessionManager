@@ -48,7 +48,7 @@ const githubHealth = shape({ checkedAt: text, git: opt(anyObject), gh: opt(anyOb
 
 /** DeviceInfo's yes-or-no capabilities. */
 const capabilities = [
-  'browse', 'uploads', 'repos', 'commits', 'sync', 'findFiles', 'addDirs', 'chooseModel', 'createFiles', 'discardChanges',
+  'browse', 'uploads', 'repos', 'commits', 'sync', 'findFiles', 'addDirs', 'chooseModel', 'switchModel', 'carryDocs', 'createFiles', 'discardChanges',
   'switchBranches', 'discardLeft', 'compareBranches', 'attachFiles', 'uploadFolders', 'browseFiles', 'commitEmail', 'docs',
   'toolSteps', 'forks', 'fullChat', 'cliHealth', 'githubHealth', 'sessionTools', 'subagents',
 ] as const;

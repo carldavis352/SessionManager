@@ -1,8 +1,8 @@
 // Carrying work on elsewhere: a session moved to another device (or folder or CLI) continues from
 // its conversation in a new session there; a session found running outside the app is taken over
 // into a terminal the worker owns. Either way the new one takes the old one's place in the list.
-import type { MovedTo, ProviderName, RepoInfo, SessionInfo } from '../../shared/protocol/index.ts';
-import { isProviderName, isTerminal, skillText } from '../../shared/protocol/index.ts';
+import type { CarriedDoc, MovedTo, ProviderName, RepoInfo, SessionInfo } from '../../shared/protocol/index.ts';
+import { MAX_CARRIED_BYTES, MAX_CARRIED_DOCS, isProviderName, isTerminal, skillText } from '../../shared/protocol/index.ts';
 import { normPath } from '../../shared/transcripts/paths.ts';
 import { handoffPrompt, matchingFolder, sameRepoOn } from '../text/handoff.ts';
 import type { HubContext } from './context.ts';
@@ -65,7 +65,9 @@ export class Move {
     const dirs = target.addDirs ? also.slice(0, MAX_DIRS) : [];
     const messages = this.ctx.store.chat.messages(sessionId);
     if (!messages.length && !note) throw new HubError('This session has no conversation to hand over yet.', 409);
-    const prompt = handoffPrompt({ session: source, from: from?.name ?? 'another device', sameDevice: target.id === source.deviceId, messages, note, also, missing });
+    const docs = await this.carried(source, !!target.carryDocs);
+    const prompt = handoffPrompt({ session: source, from: from?.name ?? 'another device', sameDevice: target.id === source.deviceId, messages, note, also, missing,
+      docs: { carried: docs.carried.map(d => d.path), left: docs.left } });
     const tasks = this.ctx.store.work.taskIdsOf(sessionId);
     const skills = (this.ctx.given.get(sessionId) ?? []).filter(id => { const s = this.ctx.store.skills.get(id); return !!s && !!skillText(s, provider); });
     const cli = target.chooseModel && provider === source.provider ? target.clis.find(c => c.provider === provider) : undefined;
@@ -78,6 +80,7 @@ export class Move {
       provider, cwd, ...(dirs.length ? { dirs } : {}), prompt, startedBy: caller.by,
       ...(Number(f.cols) > 1 && Number(f.rows) > 1 ? { cols: Math.min(Number(f.cols), 500), rows: Math.min(Number(f.rows), 200) } : {}),
       ...(sameModel ? { model: source.model, ...(source.effort ? { effort: source.effort } : {}) } : {}),
+      ...(docs.carried.length ? { docs: docs.carried } : {}),
     }, { taskIds: tasks, ...(skills.length ? { skills, had: skills } : {}), name: this.ctx.names.get(sessionId), ...(role ? { role } : {}) }, caller);
 
     this.groups.takePlace(place, sessionId, session.id);
@@ -93,6 +96,28 @@ export class Move {
     }
     const now = this.ctx.sessions.get(sessionId);
     return { session, originalStopped: !!now && now.status !== 'running' };
+  }
+
+  /**
+   * The documents the session wrote, read from its computer for the new session's Docs folder
+   * (newest first, as many as fit), and the ones left with it: all of them when its computer is
+   * away or the new one's app cannot take them.
+   */
+  private async carried(source: SessionInfo, canTake: boolean): Promise<{ carried: CarriedDoc[]; left: string[] }> {
+    const all = source.docs ?? [];
+    if (!all.length) return { carried: [], left: [] };
+    if (!canTake || !this.ctx.online(source.deviceId) || !this.ctx.device(source.deviceId)?.docs) return { carried: [], left: all.map(d => d.path) };
+    const carried: CarriedDoc[] = [];
+    const left: string[] = [];
+    let bytes = 0;
+    for (const info of all) {
+      if (carried.length >= MAX_CARRIED_DOCS || bytes + info.size > MAX_CARRIED_BYTES) { left.push(info.path); continue; }
+      const doc = await this.ctx.ask(source.deviceId, { type: 'doc', sessionId: source.id, path: info.path }, 60_000).then(r => r.doc, () => undefined);
+      if (!doc || doc.missing || doc.tooBig || (doc.text === undefined && doc.data === undefined)) { left.push(info.path); continue; }
+      bytes += doc.size;
+      carried.push({ path: doc.path, ...(doc.text !== undefined ? { text: doc.text } : { data: doc.data }) });
+    }
+    return { carried, left };
   }
 
   /** Reopens a found session in a terminal the worker owns; `endOriginal` closes it in its own window first. */

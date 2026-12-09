@@ -62,6 +62,8 @@ export interface Handoff {
   also?: string[];
   /** The other repositories the old session worked in that this device does not have. */
   missing?: string[];
+  /** The documents it wrote for the owner: carried to the new session's Docs folder, or left with it. */
+  docs?: { carried: string[]; left: string[] };
 }
 
 const clip = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, max)} [… shortened]`;
@@ -110,6 +112,8 @@ export function handoffPrompt(h: Handoff): string {
     h.note?.trim() ? `Note from whoever moved it:\n${h.note.trim()}` : '',
     h.also?.length ? `It also worked in other repositories, which you have here too:\n${h.also.map(path => `- ${path}`).join('\n')}` : '',
     h.missing?.length ? `It also worked in ${h.missing.join(', ')}, which ${h.sameDevice ? 'you were not given' : 'this machine does not have'}. Say so if the work needs them.` : '',
+    h.docs?.carried.length ? `The documents it wrote for the owner are in your own documents folder too: ${h.docs.carried.join(', ')}. Read them where they matter to the work.` : '',
+    h.docs?.left.length ? `It also wrote these documents, which stayed with that session: ${h.docs.left.join(', ')}.` : '',
     h.summary ? `Summary of that session:\n${h.summary.trim()}` : '',
     recent.length ? `Its last messages:\n${recent.join('\n\n')}` : '',
     (h.sameDevice ? '' : 'Anything that session changed but did not commit and push is not on this machine. ') +

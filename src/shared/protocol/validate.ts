@@ -10,6 +10,7 @@ import { fileName, label } from './names.ts';
 import { COMMIT_EMAIL, GIT_EMAIL } from './repos.ts';
 import type { RepoAskKind } from './repos.ts';
 import { promptSources } from './sessions.ts';
+import { MAX_CARRIED_BYTES, MAX_CARRIED_DOCS } from './files.ts';
 import { chatMessage, deviceInfo, effort, model, provider, replyFields, sessionInfo, toolStep } from './shapes.ts';
 
 /** Terminal sizes a page or the manager may ask for. */
@@ -103,6 +104,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
     provider, cwd: text, dirs: opt(list(text, 100)), prompt: optText, model: opt(model), effort: opt(effort),
     resume: opt(str(128)), cols: opt(cols), rows: opt(rows), startedBy: text, source: opt(oneOf(promptSources)),
     id: opt(id), tools: opt(str(4096)),
+    docs: opt(list(shape({ path: str(1000), text: opt(str(MAX_CARRIED_BYTES)), data: opt(str(Math.ceil(MAX_CARRIED_BYTES * 4 / 3) + 4)) }), MAX_CARRIED_DOCS)),
   }), resumeFor),
   input: shape({ sessionId: id, data: text }),
   prompt: request({ sessionId: id, text, source: opt(oneOf(promptSources)) }),
@@ -110,7 +112,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   redraw: shape({ sessionId: id }),
   resend: shape({ sessionId: id, messagesAfter: opt(count), snapshot: optBool }),
   stop: request({ sessionId: id }),
-  resume: request({ sessionId: id, session: opt(sessionInfo) }),
+  resume: request({ sessionId: id, session: opt(sessionInfo), choice: opt(shape({ model: opt(model), effort: opt(effort) })) }),
   forget: request({ sessionId: id }),
   folders: request({ path: optText, query: optText }),
   browse: request({ path: optText, query: optText, hidden: optBool, uploads: optText }),

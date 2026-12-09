@@ -206,3 +206,41 @@ test('the screen is the terminal\'s last lines as plain text', () => {
   assert.throws(() => hub.chat.screen('nope'), /Unknown session/);
   hub.close();
 });
+
+test('the documents a session wrote go with it, to a new CLI too, and the hand-over names them', async () => {
+  const hub = makeHub();
+  const docs = [{ path: 'plan.md', size: 6, at: '2026-12-01T00:00:00Z' }, { path: 'parts/chart.png', size: 3, at: '2026-11-30T00:00:00Z' }, { path: 'big.log', size: 20, at: '2026-11-29T00:00:00Z' }];
+  const from = worker(hub, m => {
+    if (m.type !== 'doc') return undefined;
+    if (m.path === 'plan.md') return { doc: { path: 'plan.md', size: 6, text: '# Plan' } };
+    if (m.path === 'parts/chart.png') return { doc: { path: 'parts/chart.png', size: 3, data: 'AQID' } };
+    return { doc: { path: m.path, size: 20, tooBig: true } };
+  });
+  const to = worker(hub, m => (m.type === 'start' ? session({ id: S2, deviceId: 'dev-2', provider: 'codex', cwd: m.cwd }) : undefined));
+  from.hello({ ...workstation, docs: true }, [session({ docs })]);
+  to.hello({ ...laptop, carryDocs: true, clis: [{ provider: 'codex', path: 'C:/codex.exe' }] });
+  hub.workerMessage(from.link, { type: 'messages', sessionId: S1, messages: conversation });
+
+  await hub.move.move(S1, { deviceId: 'dev-2', provider: 'codex', stopOriginal: false }, BY);
+  const start = to.of('start')[0]!;
+  assert.equal(start.provider, 'codex');
+  assert.deepEqual(start.docs, [{ path: 'plan.md', text: '# Plan' }, { path: 'parts/chart.png', data: 'AQID' }]);
+  assert.match(start.prompt!, /in your own documents folder too: plan\.md, parts\/chart\.png/);
+  assert.match(start.prompt!, /stayed with that session: big\.log/);
+  hub.close();
+});
+
+test('a device whose app cannot take documents is told where they stayed', async () => {
+  const hub = makeHub();
+  const from = worker(hub, () => undefined);
+  const to = target(hub);
+  from.hello({ ...workstation, docs: true }, [session({ docs: [{ path: 'plan.md', size: 6, at: '2026-12-01T00:00:00Z' }] })]);
+  to.hello(laptop);
+  hub.workerMessage(from.link, { type: 'messages', sessionId: S1, messages: conversation });
+  await hub.move.move(S1, { deviceId: 'dev-2', stopOriginal: false }, BY);
+  const start = to.of('start')[0]!;
+  assert.equal(start.docs, undefined);
+  assert.match(start.prompt!, /stayed with that session: plan\.md/);
+  assert.equal(from.of('doc').length, 0);
+  hub.close();
+});

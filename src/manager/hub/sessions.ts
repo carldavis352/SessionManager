@@ -1,6 +1,6 @@
 // Starting, stopping, resuming, restarting, forking and removing sessions.
-import type { Role, SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
-import { isProviderName, isTerminal, skillText } from '../../shared/protocol/index.ts';
+import type { ModelChoice, Role, SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
+import { effortPattern, isProviderName, isTerminal, modelPattern, skillText } from '../../shared/protocol/index.ts';
 import { normPath } from '../../shared/transcripts/paths.ts';
 import { forkPrompt } from '../text/handoff.ts';
 import { promptText, toolPromptText } from '../text/prompttext.ts';
@@ -11,7 +11,7 @@ import { withCommitEmail } from '../text/commitemails.ts';
 import { KEEP_GOING_INSTRUCTION, taskBrief, withContext } from '../text/taskreports.ts';
 import type { ContextNote } from '../text/taskreports.ts';
 import type { HubContext } from './context.ts';
-import { HubError, flag, words } from './errors.ts';
+import { HubError, fields, flag, words } from './errors.ts';
 import type { Models } from './models.ts';
 import type { Prompts } from './prompts.ts';
 import { MAX_PROMPT } from './prompts.ts';
@@ -208,24 +208,42 @@ ${request.prompt.trimEnd()}` : role };
     return this.ctx.request(session.deviceId, { type: 'stop', sessionId }).catch(e => { this.ctx.stoppedOnPurpose.delete(sessionId); throw e; });
   }
 
-  async resume(sessionId: string): Promise<SessionInfo | undefined> {
+  /** choice: another model and effort from now on, as the owner chose (body of the route, checked here). */
+  async resume(sessionId: string, choice?: unknown): Promise<SessionInfo | undefined> {
     const session = this.ctx.controllable(sessionId);
+    const chosen = choice === undefined ? undefined : this.chosenModel(session, choice);
     if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline; it will resume when the device reconnects', 409);
     if (this.ctx.moved.delete(sessionId)) this.ctx.refresh(sessionId);
-    await this.prompts.resume(sessionId);
+    await this.prompts.resume(sessionId, chosen);
     return this.ctx.sessions.get(sessionId);
   }
 
   /** Stops an AI session and starts it again on its own conversation, so its CLI starts afresh. */
-  async restart(sessionId: string): Promise<SessionInfo | undefined> {
+  async restart(sessionId: string, choice?: unknown): Promise<SessionInfo | undefined> {
     const session = this.ctx.controllable(sessionId);
     if (isTerminal(session.provider)) throw new HubError('A terminal has no conversation to start again: end it and open a new one.', 409);
+    if (choice !== undefined) this.chosenModel(session, choice);
     if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline', 409);
     if (session.status === 'running') {
       await this.stop(sessionId);
       await new Promise(resolve => setTimeout(resolve, this.ctx.options.restartPauseMs ?? 1500));
     }
-    return this.resume(sessionId);
+    return this.resume(sessionId, choice);
+  }
+
+  /** A model and effort for a session to go on with: single words its CLI takes, on a computer whose app can. */
+  chosenModel(session: SessionInfo, choice: unknown): ModelChoice {
+    if (isTerminal(session.provider)) throw new HubError('A terminal has no model.', 409);
+    if (!this.ctx.device(session.deviceId)?.switchModel) throw new HubError(`The app on ${this.ctx.deviceName(session.deviceId)} cannot change a session's model: it needs an update.`, 409);
+    const f = fields(choice);
+    const word = (v: unknown, pattern: RegExp, what: string) => {
+      if (v === undefined || v === null || v === '') return undefined;
+      if (typeof v !== 'string' || !pattern.test(v) || v.startsWith('-')) throw new HubError(`That is not ${what}.`);
+      return v;
+    };
+    const model = word(f.model, modelPattern, 'a model name');
+    const effort = word(f.effort, effortPattern, 'an effort level');
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
   }
 
   async forget(sessionId: string): Promise<void> {

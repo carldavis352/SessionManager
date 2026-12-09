@@ -3,7 +3,7 @@
 // sees the question, so theirs go as typed (and the worker is told they are the owner's); a tool's
 // wait until the owner has answered, then go one at a time in the order they came.
 import { randomUUID } from 'node:crypto';
-import type { QueuedPrompt } from '../../shared/protocol/index.ts';
+import type { ModelChoice, QueuedPrompt } from '../../shared/protocol/index.ts';
 import { isAppSessionId } from '../../shared/protocol/index.ts';
 import { promptText, toolPromptText } from '../text/prompttext.ts';
 import type { Asking } from './asking.ts';
@@ -61,12 +61,13 @@ export class Prompts {
   }
 
   /** Resumes a session the app runs (not a found one, not an id the worker did not make). */
-  async resume(sessionId: string): Promise<void> {
+  /** choice: a model and effort the owner chose, from now on (checked by sessions.chosenModel). */
+  async resume(sessionId: string, choice?: ModelChoice): Promise<void> {
     const s = this.ctx.session(sessionId);
     if (s.external || !resumable(s.id)) throw new HubError('That session cannot be resumed here', 409);
     // Its CLI starts afresh: what its screen shows is not known until it draws.
     this.ctx.terminal(s.id).known = false;
-    await this.ctx.request(s.deviceId, { type: 'resume', sessionId: s.id, session: s });
+    await this.ctx.request(s.deviceId, { type: 'resume', sessionId: s.id, session: s, ...(choice ? { choice } : {}) });
   }
 
   private enqueue(sessionId: string, text: string, caller: Caller, waitsFor?: string): QueuedPrompt {

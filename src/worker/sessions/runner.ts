@@ -4,7 +4,7 @@
 import type { ProviderName, WorkerMessage } from '../../shared/protocol/index.ts';
 import { isTerminal } from '../../shared/protocol/index.ts';
 import type { Provider, SessionTools } from '../cli/types.ts';
-import { sessionEnv, withTools } from './launch.ts';
+import { runningChoice, sessionEnv, withTools } from './launch.ts';
 import type { Live } from './live.ts';
 import type { SpawnPty } from './pty.ts';
 import { resolveCommand } from './shim.ts';
@@ -45,7 +45,7 @@ export class Runner {
     const provider = this.options.providers[live.info.provider];
     const tools = isTerminal(live.info.provider) ? undefined : this.options.sessionTools?.(live.info.id);
     const command = await resolveCommand(cliPath, withTools(provider, args, tools, live.info.id));
-    const env = sessionEnv(provider, { model: live.info.model, effort: live.info.effort }, live.info.id, isTerminal(live.info.provider) ? undefined : this.options.docsOf?.(live.info.id));
+    const env = sessionEnv(provider, isTerminal(live.info.provider) ? {} : runningChoice(live.info), live.info.id, isTerminal(live.info.provider) ? undefined : this.options.docsOf?.(live.info.id));
     const pty = this.options.spawn(command.file, command.line ?? command.args, { cwd: live.info.cwd, cols: live.cols, rows: live.rows, env });
     live.pty = pty;
     live.info.pid = pty.pid;

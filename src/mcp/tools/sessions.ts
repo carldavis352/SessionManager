@@ -148,7 +148,7 @@ export const sessionTools: Tool[] = [
   action('resume_session', 'Reopens a stopped or interrupted session the app runs, on its own device, with its conversation.', 'resume', 'Resumed'),
   {
     name: 'move_session',
-    description: 'Moves a session\'s work to another device: starts a new session there that continues from the old one\'s summary and last messages, and stops the old one. Files the old session changed but did not commit and push do not come along.',
+    description: 'Moves a session\'s work to another device, or to another CLI on the same one (give its own device and cli): starts a new session that continues from the old one\'s last messages, with a copy of the documents it wrote, and stops the old one. Files the old session changed but did not commit and push do not come along.',
     inputSchema: {
       type: 'object',
       properties: {

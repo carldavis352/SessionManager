@@ -6,7 +6,7 @@ import { childEnv } from '../../shared/executables.ts';
 import { normPath, uuidRegex } from '../../shared/transcripts/index.ts';
 import type { LaunchPlan, Provider, SessionTools } from '../cli/types.ts';
 import { ClaudeDocsTrust } from '../cli/claudetrust.ts';
-import { docsFolder, docsNote } from '../files/docs.ts';
+import { carryDocs, docsFolder, docsNote } from '../files/docs.ts';
 import { approvedFolder } from '../files/roots.ts';
 import { isShim } from './shim.ts';
 
@@ -25,6 +25,30 @@ export function modelChoice(asked: { model?: unknown; effort?: unknown }): Model
   const model = word(asked.model, modelPattern, 'a model name');
   const effort = word(asked.effort, effortPattern, 'an effort level');
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+/**
+ * The model and effort a session goes on with: what its conversation last ran with (changed with
+ * /model or /effort in its terminal, or by the owner), else what it was started with. A model its
+ * conversation names that is not one word the CLI takes is left for what it was started with.
+ */
+export function runningChoice(info: Pick<SessionInfo, 'model' | 'effort' | 'ran'>): ModelChoice {
+  const pick = (ran: string | undefined, started: string | undefined, check: (v: string) => ModelChoice) => {
+    if (ran) { try { return check(ran); } catch { /* not one the CLI takes: as started */ } }
+    return started ? check(started) : {};
+  };
+  return {
+    ...pick(info.ran?.model, info.model, model => modelChoice({ model })),
+    ...pick(info.ran?.effort, info.effort, effort => modelChoice({ effort })),
+  };
+}
+
+/** The owner's new model and effort for a session: from now on, in place of what it ran with. */
+export function chooseModel(info: SessionInfo, asked: { model?: unknown; effort?: unknown }): void {
+  const choice = modelChoice(asked);
+  if (choice.model) info.model = choice.model; else delete info.model;
+  if (choice.effort) info.effort = choice.effort; else delete info.effort;
+  delete info.ran;
 }
 
 /** Hermes's own conversation IDs ("20261010_175829_e17220"). */
@@ -120,7 +144,7 @@ export async function restartArgs(info: SessionInfo, c: RestartContext): Promise
   if (!terminal) info.cwd = await approvedFolder(c.roots, info.cwd);
   if (info.providerSessionId) checkConversationId(info.provider, info.providerSessionId);
   const dirs = (await Promise.all((info.dirs ?? []).map(dir => approvedFolder(c.roots, dir).catch(() => undefined)))).filter(d => d !== undefined);
-  const choice = terminal ? {} : modelChoice(info);
+  const choice = terminal ? {} : runningChoice(info);
   const docs = await docsFor(c.docsRoot, info.id, c.provider, c.cli);
   if (docs) {
     dirs.push(docs.folder);
@@ -147,6 +171,8 @@ export async function startArgs(request: StartRequest, cwd: string, asked: strin
   if (terminal && (choice.model || choice.effort)) throw new Error('A terminal has no model or effort.');
   const docs = await docsFor(c.docsRoot, id, provider, cli);
   if (docs) await trustDocsFor(c);
+  // A moved session's documents, in the new one's folder before it starts.
+  if (docs && request.docs?.length) await carryDocs(docs.folder, request.docs);
   const firstPrompt = asked && docs && !docs.args.length ? `${asked}\n\n${docs.note}` : asked;
   const promptViaArgs = !terminal && !isShim(cli.path);
   const prompt = promptViaArgs ? firstPrompt : undefined;

@@ -18,6 +18,7 @@ import { openUploadsFolder } from '../dialogs/uploads.ts';
 import { openSessionSkills } from '../dialogs/sessionskills.ts';
 import { openSessionTools } from '../dialogs/sessiontools.ts';
 import { openSessionRole } from '../dialogs/sessionrole.ts';
+import { openSessionModel } from '../dialogs/sessionmodel.ts';
 import { loadRoles, roleName } from '../app/roles.ts';
 import { accessSummary } from '../logic/access.ts';
 import { work } from '../app/work.ts';
@@ -51,7 +52,8 @@ stop.id = 's-stop';
 const restart = sureButton('Restart', 'Confirm restart', () => act('POST', path`/api/sessions/${sel()}/restart`));
 restart.id = 's-restart';
 restart.title = 'Stop its CLI and start it again on the same conversation, so it picks up a newer CLI, its settings or MCP servers. What it is doing now is cut off.';
-const move = button('s-move', 'Move', () => openMove());
+const move = button('s-move', 'Move', () => openMove(), 'Carry its work on in a new session: on another computer, in another folder, or with another CLI (Codex, Grok, …)');
+const modelButton = button('s-model', 'Model', () => { const s = current(); if (s) openSessionModel(s); }, 'Choose the model and effort it goes on with');
 const tools = button('s-tools', 'Session tools', () => toggleTools());
 const rename = button('s-rename', 'Rename', () => { const s = current(); if (s) openRename(s); }, 'Give it a name of your own (or double-click its name)');
 const copyId = button('s-copy-id', 'Copy ID', () => void copyId_());
@@ -62,7 +64,7 @@ const files = button('s-files', 'Files', () => { const s = current(); if (s) nav
 const end = button('s-end', 'End', () => { const s = current(); if (s) openEnd(s); });
 const remove = sureButton('Remove', 'Confirm remove', () => act('DELETE', path`/api/sessions/${sel()}`), 'subtle');
 remove.id = 's-forget';
-$('s-actions').replaceChildren(takeover, resume, stop, restart, move, tools, skills, role, rename, copyId, groups, files, end, remove);
+$('s-actions').replaceChildren(takeover, resume, stop, restart, modelButton, move, tools, skills, role, rename, copyId, groups, files, end, remove);
 
 /** The ID Copy ID gives: the AI's own for the conversation (what --resume takes), or the app's. */
 const copiedIdOf = (s: SessionInfo) => (aiNames[s.provider] && s.providerSessionId ? s.providerSessionId : s.id);
@@ -149,6 +151,9 @@ export function renderSession(): void {
   stop.disabled = !up || s.status !== 'running';
   show(restart, !viewOnly && !terminal);
   restart.disabled = !up || s.status !== 'running';
+  show(modelButton, !viewOnly && !terminal);
+  modelButton.disabled = !up || !device?.switchModel;
+  modelButton.title = device?.switchModel ? 'Choose the model and effort it goes on with' : `The app on ${device?.name ?? 'its computer'} needs an update to change a session's model.`;
   show(move, !background && !terminal);
   move.disabled = !app.state.devices.some(d => d.connected);
   show(end, terminal);
