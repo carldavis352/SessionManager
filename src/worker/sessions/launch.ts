@@ -5,6 +5,7 @@ import { effortPattern, isTerminal, isTmuxName, modelPattern } from '../../share
 import { childEnv } from '../../shared/executables.ts';
 import { normPath, uuidRegex } from '../../shared/transcripts/index.ts';
 import type { LaunchPlan, Provider, SessionTools } from '../cli/types.ts';
+import { ClaudeDocsTrust } from '../cli/claudetrust.ts';
 import { carryDocs, docsFolder, docsNote } from '../files/docs.ts';
 import { approvedFolder } from '../files/roots.ts';
 import { isShim } from './shim.ts';
@@ -121,6 +122,18 @@ export function resumePlan(provider: Provider, info: SessionInfo, dirs: string[]
 
 export interface RestartContext { provider: Provider; cli: CliInfo; home: string; roots: string[]; docsRoot?: string }
 
+/** Each home's and Docs root's trust for Claude Code, kept for the worker's run (claudetrust.ts). */
+const docsTrust = new Map<string, ClaudeDocsTrust>();
+
+/** Before Claude Code is given a Docs folder: the folder holding them is trusted, so it does not ask about each one. */
+async function trustDocsFor(c: RestartContext): Promise<void> {
+  if (c.provider.name !== 'claude' || !c.docsRoot) return;
+  const key = JSON.stringify([c.home, c.docsRoot]);
+  let trust = docsTrust.get(key);
+  if (!trust) docsTrust.set(key, trust = new ClaudeDocsTrust(c.home, c.docsRoot));
+  await trust.ensure();
+}
+
 /**
  * The arguments to start a session again, with its folders checked again (the other ones kept where
  * still there and approved). Updates info: its folder's real path, and a fresh conversation ID
@@ -133,7 +146,10 @@ export async function restartArgs(info: SessionInfo, c: RestartContext): Promise
   const dirs = (await Promise.all((info.dirs ?? []).map(dir => approvedFolder(c.roots, dir).catch(() => undefined)))).filter(d => d !== undefined);
   const choice = terminal ? {} : runningChoice(info);
   const docs = await docsFor(c.docsRoot, info.id, c.provider, c.cli);
-  if (docs) dirs.push(docs.folder);
+  if (docs) {
+    dirs.push(docs.folder);
+    await trustDocsFor(c);
+  }
   const plan = resumePlan(c.provider, info, dirs, choice, c.cli);
   if (plan.fresh) info.providerSessionId = plan.providerSessionId;
   return finishArgs(c.provider, c.home, plan.args, [info.cwd, ...dirs], docs?.args);
@@ -154,6 +170,7 @@ export async function startArgs(request: StartRequest, cwd: string, asked: strin
   const choice = modelChoice(request);
   if (terminal && (choice.model || choice.effort)) throw new Error('A terminal has no model or effort.');
   const docs = await docsFor(c.docsRoot, id, provider, cli);
+  if (docs) await trustDocsFor(c);
   // A moved session's documents, in the new one's folder before it starts.
   if (docs && request.docs?.length) await carryDocs(docs.folder, request.docs);
   const firstPrompt = asked && docs && !docs.args.length ? `${asked}\n\n${docs.note}` : asked;
