@@ -78,8 +78,9 @@ export function sessionRoutes(router: Router): void {
   router.post('/api/sessions/:id/prompt', async r => r.hub.prompts.send(r.params[0]!, (await r.body(256 * 1024)).text, r.caller));
   router.post('/api/sessions/:id/stop', async r => { await r.body(); return r.hub.sessions.stop(r.params[0]!); });
   // With { model, effort }: it goes on with those from now on. That is the owner's choice only.
-  // With { remoteControl }: Claude's Remote Control on or off from now on. Also the owner's only: no
-  // AI turns the owner's view of a session in the Claude app off (or on), its own or another's.
+  // With { remoteControl }: Claude's Remote Control on or off from now on. Also the owner's only (as
+  // model and effort): no AI app or session given the tools turns the owner's view of a session in the
+  // Claude app off (or on), its own or another's. The overseer, which runs with the owner's token, can.
   router.post('/api/sessions/:id/resume', async r => {
     const body = await r.body();
     return r.hub.sessions.resume(r.params[0]!, ownersModel(r, body), ownersRemote(r, body));

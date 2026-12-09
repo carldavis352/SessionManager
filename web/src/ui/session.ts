@@ -124,6 +124,8 @@ function renderBadges(s: SessionInfo): void {
   // Where it can be followed with Remote Control, as its terminal said (only ever a claude.ai address).
   if (s.remoteControl && s.remoteUrl && remoteUrlPattern.test(s.remoteUrl) && s.status === 'running') {
     items.push(h('a', { className: 'badge', href: s.remoteUrl, target: '_blank', rel: 'noopener noreferrer', textContent: 'Remote Control: open in Claude', title: 'Follow and answer it at claude.ai/code (or in the Claude app)' }));
+  } else if (s.remoteControl && s.remoteRefused) {
+    items.push(h('span', { className: 'badge', textContent: 'Remote Control: needs a newer Claude Code', title: 'Its Claude Code did not know Remote Control, so it runs without it. Update Claude Code on its computer; it gets it again from its next restart.' }));
   } else if (s.remoteControl) {
     items.push(h('span', { className: 'badge', textContent: 'Remote Control', title: 'It starts with Remote Control: follow it in the Claude app while it runs' }));
   }

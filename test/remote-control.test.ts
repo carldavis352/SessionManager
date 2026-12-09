@@ -255,8 +255,24 @@ test('the worker keeps Remote Control with the session, gives it on every resume
     const again = fake.ptys.at(-1)!;
     assert.ok(!again.args.includes('--remote-control') && !again.args.includes('nightly'), again.args.join(' '));
     assert.equal(manager.list().find(x => x.id === older.id)?.status, 'running');
-    // Kept with the session, for when Claude Code is updated.
+    // Kept with the session, for when Claude Code is updated; meanwhile it says it was refused.
     assert.deepEqual(manager.list().find(x => x.id === older.id)?.remoteControl, { name: 'nightly' });
+    assert.equal(manager.list().find(x => x.id === older.id)?.remoteRefused, true);
+    // Restarted on a Claude Code that takes it: asked again, and no longer said to be refused.
+    manager.stop(older.id);
+    await until(async () => (await manager.resume(older.id).then(() => true, () => false)));
+    assert.ok(fake.ptys.at(-1)!.args.includes('--remote-control'));
+    assert.equal(manager.list().find(x => x.id === older.id)?.remoteRefused, undefined);
+
+    // Quitting much later, after its screen happened to quote that error, is not taken for it.
+    const later = await manager.start({ provider: 'claude', cwd: project, startedBy: 't', remoteControl: {} });
+    const crashed = fake.ptys.at(-1)!;
+    crashed.output("> why did it say error: unknown option '--remote-control'?\r\n");
+    const realNow = Date.now;
+    Date.now = () => realNow() + 60_000;
+    try { crashed.exit(1); } finally { Date.now = realNow; }
+    assert.equal(fake.ptys.at(-1), crashed, 'not started again');
+    assert.equal(manager.list().find(x => x.id === later.id)?.status, 'exited');
   } finally {
     manager.shutdown();
     rmSync(dir, { recursive: true, force: true });

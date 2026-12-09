@@ -37,7 +37,7 @@ export const sessionInfo = shape({
   external: opt(shape({ match: oneOf(['exact', 'likely'] as const), busy: optBool, source: optText, background: optBool })),
   movedTo: opt(shape({ deviceId: id, sessionId: id, at: text, stopPending: optBool })),
   skills: opt(someOf(label)), model: optText, effort: optText, ran: opt(ranWith), docs: opt(someOf(docInfo)), asking: optText, tools: optBool,
-  remoteControl: opt(remoteControl), remoteUrl: opt(remoteUrl),
+  remoteControl: opt(remoteControl), remoteUrl: opt(remoteUrl), remoteRefused: optBool,
 });
 
 const modelOption = shape({ id: model, name: optText, efforts: opt(list(text)) });

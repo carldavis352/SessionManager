@@ -154,7 +154,7 @@ export function describe(s: SessionInfo, state: DashboardState): string {
     `${s.id}  "${s.name ?? s.title ?? '(untitled)'}"${s.name && s.title ? ` (named by the owner; its own title "${s.title}")` : ''}`,
     // What it really runs with, where its conversation says; else what it was given.
     `  ${s.provider}${modelOf({ model: s.ran?.model ?? s.model, effort: s.ran?.effort ?? s.effort })} on ${device?.name ?? 'unknown device'}${device?.connected ? '' : ' (device offline)'}, folder ${s.cwd}` +
-      (s.dirs?.length ? `, also ${s.dirs.join(', ')}` : '') + (s.remoteControl ? ', Remote Control on (the owner can follow it in the Claude app)' : ''),
+      (s.dirs?.length ? `, also ${s.dirs.join(', ')}` : '') + (s.remoteControl ? (s.remoteRefused ? ', Remote Control asked for but its Claude Code is too old for it' : ', Remote Control on (the owner can follow it in the Claude app)') : ''),
     `  status ${s.status}${s.external?.busy ? ', working' : ''}${s.asking ? `, its terminal waits for the owner to answer ${s.asking} (a prompt sent now is held until then)` : ''}, last activity ${ago(s.lastActivityAt ?? s.createdAt)}, ${kind}` +
       (movedTo ? `, moved to ${movedTo}` : ''),
   ].join('\n');

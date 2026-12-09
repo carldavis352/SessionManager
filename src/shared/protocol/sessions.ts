@@ -113,6 +113,8 @@ export interface SessionInfo {
   remoteControl?: RemoteControl;
   /** Where it can be followed with Remote Control, as its terminal last said (remoteUrlPattern). */
   remoteUrl?: string;
+  /** Its Claude Code refused --remote-control on this run (too old), so it runs without it for now. */
+  remoteRefused?: boolean;
 }
 
 export interface MovedTo {
