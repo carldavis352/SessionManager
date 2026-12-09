@@ -9,6 +9,7 @@ import type { Tokens } from '../auth/tokens.ts';
 import type { Store } from '../store/index.ts';
 import { Changes } from './changes.ts';
 import { HubError } from './errors.ts';
+import { RemoteControls } from './remote.ts';
 import { Requests } from './requests.ts';
 import type { RequestBody } from './requests.ts';
 import { Terminal } from './terminal.ts';
@@ -26,6 +27,8 @@ export class HubContext {
   readonly deviceTokens: DeviceTokens;
   readonly changes = new Changes();
   readonly requests: Requests;
+  /** Claude's Remote Control: each device's default, and what a start or resume is given. */
+  readonly remote: RemoteControls;
   readonly devices = new Map<string, { info: DeviceInfo; lastSeen?: string }>();
   readonly sessions = new Map<string, SessionInfo>();
   readonly workers = new Map<string, WorkerLink>();
@@ -64,6 +67,7 @@ export class HubContext {
     this.deviceTokens = new DeviceTokens(store.db);
     this.options = options;
     this.requests = new Requests(this.workers, options.requestTimeoutMs ?? 30_000);
+    this.remote = new RemoteControls(this);
     for (const d of store.sessions.devices()) this.devices.set(d.info.id, d);
     this.names = store.sessions.names();
     this.given = store.sessions.skills();

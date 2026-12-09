@@ -21,6 +21,8 @@ export const claude: Provider = {
   resume: (id, prompt, dirs, choice) => [...claudeDirs(dirs), ...claudeChoice(choice), '--resume', id, ...promptArg(prompt)],
   // Before the rest: --add-dir takes every word after it until the next option.
   instructions: text => ['--append-system-prompt', text],
+  // Its name is optional: given, it is the word after it (remoteArgs puts an option after a bare one).
+  remoteControl: name => (name ? ['--remote-control', name] : ['--remote-control']),
   // Before the rest, which always starts with an option: these two take every word after them until
   // the next one. A server given so replaces one of the same name set up for Claude.
   withTools: (args, tools) => ['--mcp-config', tools.claudeConfig, '--allowedTools', 'mcp__sessions', ...args],

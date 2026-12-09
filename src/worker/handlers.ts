@@ -105,7 +105,7 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
         return {};
       });
       case 'stop': return answer(message.requestId, () => { own(message.sessionId); return { session: sessions.stop(message.sessionId) }; });
-      case 'resume': return answer(message.requestId, async () => { own(message.sessionId); return { session: await sessions.resume(message.sessionId, message.session, message.choice) }; });
+      case 'resume': return answer(message.requestId, async () => { own(message.sessionId); return { session: await sessions.resume(message.sessionId, message.session, message.choice, message.remoteControl) }; });
       case 'forget': return answer(message.requestId, async () => { own(message.sessionId); await sessions.forget(message.sessionId); return {}; });
       case 'fork': return answer(message.requestId, async () => ({ forked: await sessions.fork(message) }));
       case 'takeover': return answer(message.requestId, async () => {

@@ -1,12 +1,12 @@
 // New session: a device, a CLI (or a terminal where the device allows one), a folder inside its
 // approved folders (with more folders it works in too, where its app can), the model and effort,
-// skills, a name and the first prompt. Opened from the top bar, set to a device and CLI ("+ Terminal"),
+// skills, a name, Remote Control (Claude) and the first prompt. Opened from the top bar, set to a device and CLI ("+ Terminal"),
 // or for tasks: with the task as the prompt, in its repositories, and with the choice of giving it to
 // the overseer instead (the computer, CLI, model and effort are then wishes, or its own choice).
 import type { ProviderName, Role, SessionInfo, TmuxSession } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
-import { aiNames, offered } from '../logic/models.ts';
+import { aiNames, offered, remoteBlocked } from '../logic/models.ts';
 import { isTerminal, terminalNames } from '../logic/sessions.ts';
 import type { RunRepo } from '../logic/work.ts';
 import { foldersOn } from '../logic/work.ts';
@@ -66,6 +66,7 @@ const parts = lazy(() => {
   const role = h('select', { attrs: { 'aria-label': 'Role' } });
   const roleHint = hint();
   const keep = check('Keep it working until it is finished (told to carry on when it stops before its report)');
+  const remote = check('Remote Control: also follow and answer it at claude.ai/code and in the Claude app');
   const me = h('input', { type: 'radio', name: 'n-who', value: 'me', checked: true });
   const overseer = h('input', { type: 'radio', name: 'n-who', value: 'overseer' });
   const taskNote = hint();
@@ -83,14 +84,14 @@ const parts = lazy(() => {
   };
   const dialog = makeDialog({ id: 'new-dialog', title: 'New session', submit: 'Start', onSubmit: () => start() },
     taskNote, rows.who, whoHint, field('Device', device), field('CLI', cli), models.row, modelHint, rows.terminal, rows.terminalName, rows.cwd, rootsHint,
-    rows.dirs, reposHint, rows.name, rows.skills, rows.role, roleHint, keep.label, h('label', {}, promptLabel, prompt));
+    rows.dirs, reposHint, rows.name, rows.skills, rows.role, roleHint, remote.label, keep.label, h('label', {}, promptLabel, prompt));
   device.addEventListener('change', () => { cwd.value = ''; dirs.replaceChildren(); fillDevice(); });
   cli.addEventListener('change', () => void fillCli());
   tmux.addEventListener('change', () => show(rows.terminalName, !tmux.value));
   role.addEventListener('change', () => showRole());
   addDir.addEventListener('click', () => addDirRow(''));
   for (const radio of [me, overseer]) radio.addEventListener('change', () => setWho(overseer.checked));
-  return { dialog, device, cli, models, modelHint, tmux, tmuxName, cwd, roots, browse, rootsHint, dirs, addDir, name, prompt, promptLabel, skills, role, roleHint, keep, me, overseer, taskNote, whoHint, reposHint, rows };
+  return { dialog, device, cli, models, modelHint, tmux, tmuxName, cwd, roots, browse, rootsHint, dirs, addDir, name, prompt, promptLabel, skills, role, roleHint, keep, remote, me, overseer, taskNote, whoHint, reposHint, rows };
 });
 
 function addDirRow(value: string, focus = true): void {
@@ -179,6 +180,7 @@ async function fillCli(): Promise<void> {
   p.cwd.required = !terminal && !toOverseer;
   p.device.required = p.cli.required = !toOverseer;
   p.promptLabel.textContent = terminal ? 'First command (optional)' : toOverseer ? 'The task, as the overseer gets it (you can add to it)' : 'First prompt (optional)';
+  fillRemote(provider, device);
   choice = null;
   const ai = !!aiNames[provider];
   show(p.models.row, ai);
@@ -217,6 +219,18 @@ async function fillCli(): Promise<void> {
   }
 }
 
+/**
+ * Remote Control, for Claude where its computer can: ticked as the owner chose for that computer. For
+ * the overseer, a wish for a Claude session it starts (on that computer, or any that can).
+ */
+function fillRemote(provider: ProviderName, device: ReturnType<typeof deviceById>): void {
+  const p = parts();
+  const claude = provider === 'claude' || (toOverseer && !provider);
+  const can = claude && (device ? !remoteBlocked(device) : toOverseer && connected().some(d => !remoteBlocked(d)));
+  show(p.remote.label, can);
+  p.remote.box.checked = can && !!device?.remoteByDefault;
+}
+
 /** Who runs the tasks: the owner, from here, or the overseer, which starts the session and follows it up. */
 function setWho(overseer: boolean): void {
   const p = parts();
@@ -253,6 +267,7 @@ async function start(): Promise<void> {
       pickModel: chosen.model === DECIDE || undefined, pickEffort: chosen.effort === DECIDE || undefined,
       prompt: p.prompt.value.trim() || undefined, review: task.review || undefined, skills: p.skills.get(),
       keepGoing: task.review ? undefined : p.keep.box.checked,
+      remoteControl: p.remote.label.hidden ? undefined : p.remote.box.checked,
     });
     adoptSession(session);
     nav.openSession(session.id);
@@ -274,6 +289,7 @@ async function start(): Promise<void> {
     taskIds: terminal ? undefined : task?.ids,
     review: !terminal && task?.review ? true : undefined,
     keepGoing: !terminal && task && !task.review ? p.keep.box.checked : undefined,
+    remoteControl: terminal || p.remote.label.hidden ? undefined : p.remote.box.checked,
     ...(!terminal && choice ? choice.get() : {}),
     ...proposedSize(),
   });

@@ -74,7 +74,9 @@ class DemoCli implements PtyProcess {
     this.cwd = options.cwd;
     this.docs = options.env.SM_DOCS;
     this.sessionId = args[args.indexOf('--session-id') + 1] ?? args[args.indexOf('--resume') + 1] ?? 'demo';
-    setTimeout(() => this.out('\x1b[1mDemo CLI\x1b[0m: a pretend AI for trying the dashboard.\r\nType a prompt; one with "ask" in it asks for an approval.\r\n\r\n> '), 50);
+    // With Remote Control, it says where to follow it, as Claude Code does (a made-up address).
+    const remote = args.includes('--remote-control') ? '/remote-control is active · Continue here, on your phone, or at https://claude.ai/code/session_01DemoRemoteControl0001\r\n' : '';
+    setTimeout(() => this.out(remote + '\x1b[1mDemo CLI\x1b[0m: a pretend AI for trying the dashboard.\r\nType a prompt; one with "ask" in it asks for an approval.\r\n\r\n> '), 50);
   }
 
   private out(text: string): void { for (const l of this.data) l(text); }
@@ -199,7 +201,7 @@ const sessions = new SessionManager({
 const device: DeviceInfo = {
   id: 'demo-workstation', name: 'workstation', hostname: 'workstation', platform: world ? process.platform : 'linux', arch: 'x64', clis, roots: [root],
   ...(world ? { tailscaleIp: '100.64.0.12', chooseModel: true, forks: true } : {}),
-  browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true, docs: true,
+  remoteControl: true, browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true, docs: true,
   ...(repos ? { repos: true, commits: true, sync: true, findFiles: true, createFiles: true, discardChanges: true, switchBranches: true, discardLeft: true, compareBranches: true, commitEmail: true } : {}),
 };
 const url = `ws://127.0.0.1:${actualPort}/worker`;

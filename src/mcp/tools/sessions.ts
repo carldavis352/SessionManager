@@ -75,8 +75,10 @@ async function startSession(args: Record<string, any>, api: Api): Promise<string
     ...(forTask && typeof args.keep_going === 'boolean' ? { keepGoing: args.keep_going } : {}),
     ...(typeof args.model === 'string' && args.model.trim() ? { model: args.model.trim() } : {}),
     ...(typeof args.effort === 'string' && args.effort.trim() ? { effort: args.effort.trim().toLowerCase() } : {}),
+    ...(typeof args.name === 'string' && args.name.trim() ? { name: args.name.trim() } : {}),
+    ...(typeof args.remote_control === 'boolean' ? { remoteControl: args.remote_control } : {}),
   });
-  return `Started session ${session.id}${modelOf(session)} on ${device.name} in ${session.cwd}${session.dirs?.length ? `, also working in ${session.dirs.join(', ')}` : ''}` +
+  return `Started session ${session.id}${modelOf(session)}${session.remoteControl ? ' with Remote Control' : ''} on ${device.name} in ${session.cwd}${session.dirs?.length ? `, also working in ${session.dirs.join(', ')}` : ''}` +
     (forTask ? ` ${args.review ? 'to review' : 'for'} task #${args.task}. Its report will be written on the task.` : '.') +
     (session.skills?.length ? ` Skills given: ${skillsOf(session.skills, work ??= await api('GET', '/api/work'))}.` : '');
 }
@@ -137,6 +139,12 @@ export const sessionTools: Tool[] = [
         keep_going: { ...keepGoing, description: `With task: ${keepGoing.description} Without it, as the task is set.` },
         model: { type: 'string', description: 'The model, as list_devices shows it for that CLI on that device. Leave it out for the owner\'s choice for that CLI (or the CLI\'s own default).' },
         effort: { type: 'string', description: 'How hard it thinks (reasoning effort), as list_devices shows it for that CLI, e.g. high. Leave it out for the owner\'s choice.' },
+        name: { type: 'string', description: 'A short name for it, shown on the dashboard (and in the Claude app with Remote Control). Leave it out to have it named after its first prompt.' },
+        remote_control: {
+          type: 'boolean',
+          description: 'Claude only: true starts it with Remote Control, so the owner can also follow and answer it at claude.ai/code and in the Claude app; false starts it without. ' +
+            'Leave it out for what the owner chose for that device (list_devices says).',
+        },
       },
       required: ['device', 'cli', 'folder'],
     },

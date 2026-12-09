@@ -72,6 +72,11 @@ export interface DeviceInfo {
   sessionTools?: boolean;
   /** List the sub-agents Claude and Grok sessions ran, and read their conversations (`subagents`). */
   subagents?: boolean;
+  /**
+   * Start and resume Claude sessions with Remote Control on, under the name given (StartRequest and
+   * `resume`'s remoteControl), and say where each can be followed (SessionInfo.remoteUrl).
+   */
+  remoteControl?: boolean;
 }
 
 export interface TailnetDevice {
@@ -90,4 +95,6 @@ export interface DeviceView extends DeviceInfo {
   lastSeen?: string;
   /** The folder the owner chose for its sessions' pictures and files, in place of the worker's own. */
   uploadsTo?: string;
+  /** The owner's choice: its Claude sessions start with Remote Control on unless the starter says otherwise. */
+  remoteByDefault?: boolean;
 }

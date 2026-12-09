@@ -1,14 +1,15 @@
 // CLIs: each AI CLI on each computer, its version (and a newer one where there is one) and whether
 // it is signed in, as each computer's app last asked it: when it starts, every hour, and on Check
 // now. Under them, GitHub: whether git there has a login it can use without asking, and the GitHub
-// CLI. To sign in or update, the owner runs what it says on that computer, in a terminal there.
+// CLI. To sign in or update, the owner runs what it says on that computer, in a terminal there. On
+// Claude's line: whether that computer's Claude sessions start with Remote Control.
 import type { CliCheckAnswer, CliInfo, DeviceView } from '../../../src/shared/protocol/index.ts';
-import { api } from '../lib/api.ts';
+import { api, path } from '../lib/api.ts';
 import type { Child } from '../lib/dom.ts';
 import { h } from '../lib/dom.ts';
 import type { GhStatus, GitStatus } from '../logic/clis.ts';
 import { CLI_ORDER, SIGN_IN, UPDATE, cliStatus, clisDevices, ghUpdate, githubStatus, lastChecked, notCheckedText } from '../logic/clis.ts';
-import { aiNames } from '../logic/models.ts';
+import { aiNames, remoteBlocked } from '../logic/models.ts';
 import { ago } from '../logic/sessions.ts';
 import { app, onChange } from '../app/state.ts';
 import { hint, lazy, makeDialog } from '../ui/dialog.ts';
@@ -48,7 +49,29 @@ function cliRow(d: DeviceView, c: CliInfo): HTMLLIElement {
     version, signedIn,
     s.behind && update ? quiet(`Update with ${update}.`) : null,
     s.updateNote ? warn(`Its update check: ${s.updateNote}`) : null,
+    c.provider === 'claude' ? remoteChoice(d) : null,
   ], s.needs);
+}
+
+/** Whether new Claude sessions on this computer start with Remote Control (whoever starts one can say otherwise). */
+function remoteChoice(d: DeviceView): HTMLElement {
+  const blocked = remoteBlocked(d);
+  if (blocked) return quiet(`Remote Control: ${blocked}`);
+  const box = h('input', { type: 'checkbox', checked: !!d.remoteByDefault });
+  box.addEventListener('change', async () => {
+    box.disabled = true;
+    try {
+      await api('PUT', path`/api/devices/${d.id}/remote-control`, { on: box.checked });
+    } catch (e) {
+      box.checked = !box.checked;
+      note = `Could not change Remote Control on ${d.name}: ${(e as Error).message}`;
+      render(true);
+    } finally {
+      box.disabled = false;
+    }
+  });
+  return h('label', { className: 'check', title: 'Sessions you can also follow and answer at claude.ai/code and in the Claude app, under the name you give them. New session and the session tools can still say otherwise for each one.' },
+    box, ' New sessions start with Remote Control');
 }
 
 function gitRow(d: DeviceView, git: GitStatus | undefined, gh: GhStatus | undefined): HTMLLIElement {
@@ -139,7 +162,7 @@ function render(force = false): void {
   const { list, noteLine } = parts();
   const now = Date.now();
   const devices = clisDevices(app.state.devices);
-  const key = JSON.stringify([devices.map(d => [d.name, d.connected, d.cliHealth, d.githubHealth, d.github, d.clis.map(c => [c.provider, c.health])]),
+  const key = JSON.stringify([devices.map(d => [d.name, d.connected, d.cliHealth, d.githubHealth, d.github, d.remoteControl, d.remoteByDefault, d.clis.map(c => [c.provider, c.health])]),
     app.state.published, note, devices.map(d => { const t = lastChecked(d); return t ? ago(t, now) : ''; })]);
   if (key === shownKey && !force) return;
   shownKey = key;

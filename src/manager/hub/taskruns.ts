@@ -121,6 +121,8 @@ export class TaskRuns {
     const review = flag(f.review, 'review') ?? false;
     if (review && tasks.length > 1) throw new HubError('A review is of one task.');
     const keepGoing = flag(f.keepGoing, 'keepGoing');
+    // Claude's Remote Control for the session it starts: true or false as the owner would like; absent, as the device starts them.
+    const remoteControl = flag(f.remoteControl, 'remoteControl');
     // Skills for the session it starts besides the tasks' own (which the manager gives it anyway).
     const own = new Set(tasks.flatMap(t => t.skills));
     const extra = f.skills === undefined || f.skills === null ? [] : this.skills.attachable(this.skills.listOf(f.skills).filter(s => !own.has(s.id)), caller, []);
@@ -138,7 +140,7 @@ export class TaskRuns {
 
     const chosen = [choice.model ? `model ${choice.model}` : '', choice.effort ? `effort ${choice.effort}` : ''].filter(Boolean).join(', ');
     const picks = [pickModel ? 'model' : '', pickEffort ? 'effort' : ''].filter(Boolean).join(' and ');
-    const prompt = this.overseerPrompt({ who: asker(caller), tasks, review, asked, device: device?.name, provider, chosen, picks, pickModel, pickEffort, extra: extra.map(s => s.name), keepGoing, note });
+    const prompt = this.overseerPrompt({ who: asker(caller), tasks, review, asked, device: device?.name, provider, chosen, picks, pickModel, pickEffort, extra: extra.map(s => s.name), keepGoing, remoteControl, note });
 
     let session = this.ctx.overseerSession();
     let started = false;
@@ -184,7 +186,7 @@ export class TaskRuns {
     /** Who asks: "the owner", or the AI app or session tools that did. */
     who: string;
     tasks: Task[]; review: boolean; asked: string; device?: string; provider?: string; chosen: string; picks: string;
-    pickModel: boolean; pickEffort: boolean; extra: string[]; keepGoing?: boolean; note: string;
+    pickModel: boolean; pickEffort: boolean; extra: string[]; keepGoing?: boolean; remoteControl?: boolean; note: string;
   }): string {
     const { tasks, review } = o;
     const Who = o.who.charAt(0).toUpperCase() + o.who.slice(1);
@@ -220,6 +222,9 @@ export class TaskRuns {
         : o.pickModel ? 'a lighter model for simple work, a stronger one for hard work' : 'less effort for simple work, more for hard work'}), ` +
         `from what list_devices shows for ${o.provider ?? 'its CLI'} on that computer, and give ${both ? 'them' : 'it'} to start_session.` : '',
       o.extra.length ? `Give that session ${o.extra.length === 1 ? 'this skill' : 'these skills'} too, with start_session's skills: ${o.extra.join(', ')}.` : '',
+      o.remoteControl === undefined || inPlace ? ''
+        : o.remoteControl ? 'If it is a Claude session, start it with remote_control true (Remote Control on), as the owner would like.'
+          : 'Start it with remote_control false (no Remote Control), as the owner would like.',
       o.keepGoing === true && !review ? `${Who} wants it seen through without stopping: the manager reminds its session to carry on when it stops before its report.` : '',
       o.note ? `Note from ${o.who}: ${o.note}` : '',
     ].filter(Boolean).join('\n\n');

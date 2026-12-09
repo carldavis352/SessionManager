@@ -8,6 +8,7 @@ import type { LaunchPlan, Provider, SessionTools } from '../cli/types.ts';
 import { ClaudeDocsTrust } from '../cli/claudetrust.ts';
 import { carryDocs, docsFolder, docsNote } from '../files/docs.ts';
 import { approvedFolder } from '../files/roots.ts';
+import { remoteArgs, remoteControlOf } from './remote.ts';
 import { isShim } from './shim.ts';
 
 export const MAX_PROMPT = 100_000;
@@ -145,6 +146,7 @@ export async function restartArgs(info: SessionInfo, c: RestartContext): Promise
   if (info.providerSessionId) checkConversationId(info.provider, info.providerSessionId);
   const dirs = (await Promise.all((info.dirs ?? []).map(dir => approvedFolder(c.roots, dir).catch(() => undefined)))).filter(d => d !== undefined);
   const choice = terminal ? {} : runningChoice(info);
+  const remote = terminal ? [] : await remoteArgs(c.provider, c.cli, info.remoteControl);
   const docs = await docsFor(c.docsRoot, info.id, c.provider, c.cli);
   if (docs) {
     dirs.push(docs.folder);
@@ -152,7 +154,7 @@ export async function restartArgs(info: SessionInfo, c: RestartContext): Promise
   }
   const plan = resumePlan(c.provider, info, dirs, choice, c.cli);
   if (plan.fresh) info.providerSessionId = plan.providerSessionId;
-  return finishArgs(c.provider, c.home, plan.args, [info.cwd, ...dirs], docs?.args);
+  return [...remote, ...await finishArgs(c.provider, c.home, plan.args, [info.cwd, ...dirs], docs?.args)];
 }
 
 /**
@@ -169,6 +171,9 @@ export async function startArgs(request: StartRequest, cwd: string, asked: strin
   const dirs = [...new Set(approved)].filter(dir => normPath(dir) !== normPath(cwd));
   const choice = modelChoice(request);
   if (terminal && (choice.model || choice.effort)) throw new Error('A terminal has no model or effort.');
+  const remoteControl = remoteControlOf(request.remoteControl);
+  if (terminal && remoteControl) throw new Error('A terminal has no Remote Control.');
+  const remote = await remoteArgs(provider, cli, remoteControl);
   const docs = await docsFor(c.docsRoot, id, provider, cli);
   if (docs) await trustDocsFor(c);
   // A moved session's documents, in the new one's folder before it starts.
@@ -181,6 +186,6 @@ export async function startArgs(request: StartRequest, cwd: string, asked: strin
   const plan: LaunchPlan = request.resume && request.provider !== 'powershell'
     ? { args: provider.resume(request.resume, prompt, withDocs, choice, cli), providerSessionId: request.resume }
     : provider.launch(prompt, withDocs, choice, cli);
-  const args = await finishArgs(provider, c.home, plan.args, [cwd, ...withDocs], docs?.args);
-  return { dirs, choice, plan, args, firstPrompt, promptViaArgs };
+  const args = [...remote, ...await finishArgs(provider, c.home, plan.args, [cwd, ...withDocs], docs?.args)];
+  return { dirs, choice, remoteControl, plan, args, firstPrompt, promptViaArgs };
 }

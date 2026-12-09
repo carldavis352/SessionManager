@@ -6,6 +6,7 @@ import { isTerminal } from '../../shared/protocol/index.ts';
 import type { Provider, SessionTools } from '../cli/types.ts';
 import { runningChoice, sessionEnv, withTools } from './launch.ts';
 import type { Live } from './live.ts';
+import { RemoteUrlWatch, withoutRemoteControl } from './remote.ts';
 import type { SpawnPty } from './pty.ts';
 import { resolveCommand } from './shim.ts';
 
@@ -13,6 +14,8 @@ import { resolveCommand } from './shim.ts';
 export const ACTIVITY_MS = 10_000;
 /** Output this soon after a resize is the CLI repainting, not working. */
 export const REPAINT_MS = 1_500;
+/** A CLI that refuses an option quits at once; a quit later than this is something else. */
+export const REFUSED_WITHIN_MS = 20_000;
 
 export interface RunnerOptions {
   providers: Record<ProviderName, Provider>;
@@ -59,6 +62,12 @@ export class Runner {
     const maxTimer = setTimeout(() => markReady(), this.options.readyMaxMs ?? 15_000);
     // The start of what this run says, for a CLI that quits over the folders it was given.
     let said = '';
+    // Where it can be followed with Remote Control: a new address each run, read as it starts.
+    delete live.info.remoteUrl;
+    // Asked of Claude again: whether it refuses it this time is found out anew.
+    if (args.includes('--remote-control')) delete live.info.remoteRefused;
+    const remote = live.info.remoteControl && !isTerminal(live.info.provider) ? new RemoteUrlWatch() : undefined;
+    const startedAt = Date.now();
 
     pty.onData(data => {
       if (live.pty !== pty) return;
@@ -68,6 +77,11 @@ export class Runner {
       clearTimeout(quietTimer);
       quietTimer = setTimeout(() => { clearTimeout(maxTimer); markReady(); }, quietMs);
       live.out.write(data);
+      const url = remote?.feed(data);
+      if (url) {
+        live.info.remoteUrl = url;
+        this.options.changed(live);
+      }
       if (now - live.activitySent >= activityMs && now >= live.repaintUntil) {
         live.activitySent = now;
         live.info.lastActivityAt = new Date(now).toISOString();
@@ -79,6 +93,19 @@ export class Runner {
       clearTimeout(maxTimer);
       markReady();
       if (live.pty !== pty) return;
+      // A Claude Code without Remote Control quits over the option as it starts: started again without
+      // it, the session keeping it for later (and saying it was refused). Only then: a crash later on,
+      // after its conversation happened to quote that error, is not taken for it.
+      const quick = Date.now() - startedAt < REFUSED_WITHIN_MS;
+      const noRemote = quick && exitCode !== 0 && live.info.status === 'running' ? withoutRemoteControl(said, args) : undefined;
+      if (noRemote) {
+        live.out.write('\r\n(This Claude Code has no Remote Control, so it was started again without it. Update Claude Code on this computer to have it.)\r\n');
+        live.out.flush();
+        live.pty = undefined;
+        live.info.remoteRefused = true;
+        void this.run(live, cliPath, noRemote).catch(e => this.failed(live, e));
+        return;
+      }
       // Started again once without the folders it would not take (its Docs folder, other repositories).
       const without = exitCode !== 0 && live.info.status === 'running' ? provider.withoutDirs?.(said, args) : undefined;
       if (without) {
