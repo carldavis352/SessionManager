@@ -18,6 +18,7 @@ import { MAX_PROMPT } from './prompts.ts';
 import type { Skills } from './skills.ts';
 import { MAX_DIRS } from './tasks.ts';
 import type { Tasks } from './tasks.ts';
+import { remoteAsked } from './remote.ts';
 import { DEFAULT_SIZE } from './terminal.ts';
 import type { Caller } from './types.ts';
 
@@ -40,6 +41,8 @@ export interface StartOptions {
   skills?: unknown;
   keepGoing?: unknown;
   name?: unknown;
+  /** Claude's Remote Control: true or false, else as its device's default. */
+  remoteControl?: unknown;
   /** Skills the session this carries on from had (moved work): given again, whoever asks. Never from a request. */
   had?: string[];
   /** The role it starts in: its instructions go first in the first prompt, its skills are given, and it is noted. Never from a request. */
@@ -96,6 +99,7 @@ export class Sessions {
   async start(deviceId: string, request: StartRequest, options: StartOptions = {}, caller: Caller = { by: 'dashboard', ownerScope: true }): Promise<SessionInfo> {
     if (!isProviderName(request.provider)) throw new HubError('Unknown CLI');
     const name = sessionName(options.name);
+    const remoteWanted = remoteAsked(options.remoteControl);
     const ids = [...new Set(options.taskIds ?? [])];
     if (ids.length > MAX_TASKS_PER_SESSION) throw new HubError(`A session can be for ${MAX_TASKS_PER_SESSION} tasks at most`);
     const tasks = ids.map(id => this.tasks.task(id));
@@ -157,8 +161,9 @@ ${request.prompt.trimEnd()}` : role };
     const device = this.ctx.device(deviceId);
     if (dirs.length && !device?.addDirs) throw new HubError(`The app on ${device?.name ?? 'that device'} is too old to open several repositories in one session.`, 409);
     const choice = this.models.for(request, device);
-    const { dirs: _d, model: _m, effort: _e, ...rest } = request;
-    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, startedBy: caller.by, ...(request.prompt ? { source: caller.owner && !composed ? 'owner' as const : 'tool' as const } : {}) };
+    const remoteControl = isTerminal(request.provider) ? undefined : this.ctx.remote.forStart(deviceId, request.provider, remoteWanted, name);
+    const { dirs: _d, model: _m, effort: _e, remoteControl: _r, ...rest } = request;
+    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, ...(remoteControl ? { remoteControl } : {}), startedBy: caller.by, ...(request.prompt ? { source: caller.owner && !composed ? 'owner' as const : 'tool' as const } : {}) };
     const typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
     if (typed) request = { ...request, prompt: undefined };
     const planned = options.planned && !isTerminal(request.provider) ? { id: options.planned.id, tools: options.planned.token } : {};
@@ -208,27 +213,34 @@ ${request.prompt.trimEnd()}` : role };
     return this.ctx.request(session.deviceId, { type: 'stop', sessionId }).catch(e => { this.ctx.stoppedOnPurpose.delete(sessionId); throw e; });
   }
 
-  /** choice: another model and effort from now on, as the owner chose (body of the route, checked here). */
-  async resume(sessionId: string, choice?: unknown): Promise<SessionInfo | undefined> {
+  /**
+   * choice: another model and effort from now on, as the owner chose (body of the route, checked here).
+   * remote: Remote Control on or off from now on (absent: as it was).
+   */
+  async resume(sessionId: string, choice?: unknown, remote?: unknown): Promise<SessionInfo | undefined> {
     const session = this.ctx.controllable(sessionId);
     const chosen = choice === undefined ? undefined : this.chosenModel(session, choice);
+    const remoteWanted = remoteAsked(remote);
+    if (remoteWanted !== undefined) this.ctx.remote.forResume(session, remoteWanted);
     if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline; it will resume when the device reconnects', 409);
     if (this.ctx.moved.delete(sessionId)) this.ctx.refresh(sessionId);
-    await this.prompts.resume(sessionId, chosen);
+    await this.prompts.resume(sessionId, chosen, remoteWanted);
     return this.ctx.sessions.get(sessionId);
   }
 
   /** Stops an AI session and starts it again on its own conversation, so its CLI starts afresh. */
-  async restart(sessionId: string, choice?: unknown): Promise<SessionInfo | undefined> {
+  async restart(sessionId: string, choice?: unknown, remote?: unknown): Promise<SessionInfo | undefined> {
     const session = this.ctx.controllable(sessionId);
     if (isTerminal(session.provider)) throw new HubError('A terminal has no conversation to start again: end it and open a new one.', 409);
     if (choice !== undefined) this.chosenModel(session, choice);
+    const remoteWanted = remoteAsked(remote);
+    if (remoteWanted !== undefined) this.ctx.remote.forResume(session, remoteWanted);
     if (!this.ctx.online(session.deviceId)) throw new HubError('Device is offline', 409);
     if (session.status === 'running') {
       await this.stop(sessionId);
       await new Promise(resolve => setTimeout(resolve, this.ctx.options.restartPauseMs ?? 1500));
     }
-    return this.resume(sessionId, choice);
+    return this.resume(sessionId, choice, remoteWanted);
   }
 
   /** A model and effort for a session to go on with: single words its CLI takes, on a computer whose app can. */
@@ -298,14 +310,16 @@ ${request.prompt.trimEnd()}` : role };
     const label = this.ctx.names.get(sessionId) ?? source.title ?? source.cwd.split(/[\\/]/).filter(Boolean).pop() ?? 'session';
     const name = `${label.slice(0, 80)} (fork)`;
     const choice = device?.chooseModel ? { ...(source.model ? { model: source.model } : {}), ...(source.effort ? { effort: source.effort } : {}) } : {};
+    // A fork keeps Remote Control where it still can have it.
+    const remote = !!source.remoteControl && !this.ctx.remote.whyNot(source.deviceId, source.provider) ? { remoteControl: true } : {};
     const base = { provider: source.provider, cwd: source.cwd, ...(source.dirs?.length ? { dirs: source.dirs } : {}), startedBy: caller.by, ...choice };
     if (source.provider === 'claude' && device?.forks && point.id && source.providerSessionId) {
       const reply = await this.ctx.ask(source.deviceId, { type: 'fork', provider: 'claude', cwd: source.cwd, from: source.providerSessionId, at: point.id, ...(source.model ? { model: source.model } : {}) }, 6 * 60_000);
       if (!reply.forked) throw new HubError('The worker did not make the fork', 502);
-      return { session: await this.start(source.deviceId, { ...base, resume: reply.forked, ...(prompt ? { prompt } : {}) }, { name }, caller), exact: true };
+      return { session: await this.start(source.deviceId, { ...base, resume: reply.forked, ...(prompt ? { prompt } : {}) }, { name, ...remote }, caller), exact: true };
     }
     const messages = this.ctx.store.chat.messagesAfter(sessionId, 0).filter(m => m.seq <= at).map(({ seq: _seq, ...m }) => m);
-    return { session: await this.start(source.deviceId, { ...base, prompt: forkPrompt({ session: source, messages, prompt }) }, { name }, caller), exact: false };
+    return { session: await this.start(source.deviceId, { ...base, prompt: forkPrompt({ session: source, messages, prompt }) }, { name, ...remote }, caller), exact: false };
   }
 
   /** Ends a terminal the app has open: the tmux session it shows, or the PowerShell itself. */

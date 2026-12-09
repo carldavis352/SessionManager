@@ -1,10 +1,11 @@
 // A session's header: its name, device, CLI and folder, its status, its pin, and what can be done
 // with it (a row of buttons; on a phone, its ⋯ menu). Buttons that cut work off ask once more.
 import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
+import { remoteUrlPattern } from '../../../src/shared/protocol/index.ts';
 import { $, h, pinIcon, setClass, setText, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
 import { copyText } from '../lib/copy.ts';
-import { aiNames, modelText } from '../logic/models.ts';
+import { aiNames, modelText, remoteBlocked } from '../logic/models.ts';
 import { folderName, isTerminal, sessionName } from '../logic/sessions.ts';
 import { adoptSession, app, current, deviceOf, online, status } from '../app/state.ts';
 import { nav } from '../app/nav.ts';
@@ -55,6 +56,7 @@ restart.title = 'Stop its CLI and start it again on the same conversation, so it
 const move = button('s-move', 'Move', () => openMove(), 'Carry its work on in a new session: on another computer, in another folder, or with another CLI (Codex, Grok, …)');
 const modelButton = button('s-model', 'Model', () => { const s = current(); if (s) openSessionModel(s); }, 'Choose the model and effort it goes on with');
 const tools = button('s-tools', 'Session tools', () => toggleTools());
+const remote = button('s-remote', 'Remote Control', () => switchRemote());
 const rename = button('s-rename', 'Rename', () => { const s = current(); if (s) openRename(s); }, 'Give it a name of your own (or double-click its name)');
 const copyId = button('s-copy-id', 'Copy ID', () => void copyId_());
 const groups = button('s-groups', 'Groups', () => { const s = current(); if (s) openGroups(s.id); });
@@ -64,7 +66,7 @@ const files = button('s-files', 'Files', () => { const s = current(); if (s) nav
 const end = button('s-end', 'End', () => { const s = current(); if (s) openEnd(s); });
 const remove = sureButton('Remove', 'Confirm remove', () => act('DELETE', path`/api/sessions/${sel()}`), 'subtle');
 remove.id = 's-forget';
-$('s-actions').replaceChildren(takeover, resume, stop, restart, modelButton, move, tools, skills, role, rename, copyId, groups, files, end, remove);
+$('s-actions').replaceChildren(takeover, resume, stop, restart, modelButton, move, remote, tools, skills, role, rename, copyId, groups, files, end, remove);
 
 /** The ID Copy ID gives: the AI's own for the conversation (what --resume takes), or the app's. */
 const copiedIdOf = (s: SessionInfo) => (aiNames[s.provider] && s.providerSessionId ? s.providerSessionId : s.id);
@@ -86,6 +88,21 @@ async function startTakeover(s: SessionInfo): Promise<void> {
   if (error) showNotice(error);
 }
 
+/** Remote Control on or off: it starts again on its conversation with it (or resumes, when stopped). */
+function switchRemote(): void {
+  const s = current();
+  if (!s) return;
+  const on = !s.remoteControl;
+  const how = s.status === 'running' ? 'restart' : 'resume';
+  openMenu(on ? 'Turn Remote Control on?' : 'Turn Remote Control off?', [{
+    label: on ? (how === 'restart' ? 'Restart it with Remote Control' : 'Resume it with Remote Control') : (how === 'restart' ? 'Restart it without' : 'Resume it without'),
+    hint: on ? 'You can then also follow and answer it at claude.ai/code and in the Claude app, under its name here.' + (how === 'restart' ? ' What it is doing now is cut off.' : '')
+      : 'It is no longer shown in the Claude app.' + (how === 'restart' ? ' What it is doing now is cut off.' : ''),
+    danger: how === 'restart',
+    act: () => void act('POST', path`/api/sessions/${s.id}/${how}`, { remoteControl: on }),
+  }]);
+}
+
 function toggleTools(): void {
   const s = current();
   if (s) openSessionTools(s);
@@ -104,6 +121,12 @@ let rolesAsked = false;
 function renderBadges(s: SessionInfo): void {
   const badges = $('s-badges');
   const items: HTMLElement[] = [];
+  // Where it can be followed with Remote Control, as its terminal said (only ever a claude.ai address).
+  if (s.remoteControl && s.remoteUrl && remoteUrlPattern.test(s.remoteUrl) && s.status === 'running') {
+    items.push(h('a', { className: 'badge', href: s.remoteUrl, target: '_blank', rel: 'noopener noreferrer', textContent: 'Remote Control: open in Claude', title: 'Follow and answer it at claude.ai/code (or in the Claude app)' }));
+  } else if (s.remoteControl) {
+    items.push(h('span', { className: 'badge', textContent: 'Remote Control', title: 'It starts with Remote Control: follow it in the Claude app while it runs' }));
+  }
   if (s.tools) {
     items.push(h('button', {
       type: 'button', className: 'badge', textContent: `Session tools: ${accessSummary(s.toolAccess, companyName)}`,
@@ -160,6 +183,13 @@ export function renderSession(): void {
   end.disabled = !up;
   show(remove, !viewOnly);
   remove.disabled = s.status === 'running';
+  const remoteWhy = s.provider === 'claude' ? remoteBlocked(device) : 'Only Claude sessions have Remote Control.';
+  show(remote, !viewOnly && s.provider === 'claude');
+  remote.setAttribute('aria-pressed', String(!!s.remoteControl));
+  setText(remote, s.remoteControl ? 'Remote Control: on' : 'Remote Control');
+  remote.disabled = !up || (!s.remoteControl && !!remoteWhy);
+  remote.title = s.remoteControl ? 'It can be followed and answered in the Claude app too. Click to turn that off (it starts again).'
+    : remoteWhy ?? 'Start it again with Remote Control, to follow and answer it at claude.ai/code and in the Claude app too.';
   // No session has the session tools unless the owner gives it them here (Claude and Codex).
   show(tools, !viewOnly && !terminal && (!!s.tools || TOOLS_CLIS.includes(s.provider)));
   tools.setAttribute('aria-pressed', String(!!s.tools));

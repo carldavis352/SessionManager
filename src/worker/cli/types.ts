@@ -59,6 +59,11 @@ export interface Provider {
   instructions?(text: string): string[];
   /** Continues an existing conversation, optionally with a first prompt. */
   resume(providerSessionId: string, prompt?: string, dirs?: string[], choice?: ModelChoice, cli?: CliDefaults): string[];
+  /**
+   * For a CLI that can be followed from elsewhere (Claude's Remote Control): the arguments that turn
+   * it on for one run, listed under `name` (already checked) or its own name for it.
+   */
+  remoteControl?(name?: string): string[];
   /** For a CLI given its model and effort some other way than its arguments: what to add to its environment. */
   env?(choice: ModelChoice): Record<string, string>;
   /** For a CLI that can be given MCP servers for one run: its arguments with the session tools for `sessionId`. */

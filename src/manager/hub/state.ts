@@ -53,9 +53,11 @@ export class StateParts {
 
   private devices(): DeviceView[] {
     const uploads = this.deviceUploads();
+    const remote = this.ctx.remote.devices();
     return [...this.ctx.devices.values()].map(d => ({
       ...d.info, connected: this.ctx.online(d.info.id), ...(d.lastSeen ? { lastSeen: d.lastSeen } : {}),
       ...(uploads[d.info.id] ? { uploadsTo: uploads[d.info.id] } : {}),
+      ...(remote.has(d.info.id) ? { remoteByDefault: true } : {}),
     }));
   }
 

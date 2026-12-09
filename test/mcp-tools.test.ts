@@ -31,7 +31,7 @@ test('it introduces itself and lists its tools; notifications get no reply', asy
 test('devices and sessions are listed in words, with what cannot be driven marked', async () => {
   const { api } = fakeApi();
   const devices = (await call(api, 'list_devices')).content[0]!.text;
-  assert.match(devices, /pi-kitchen: connected \(linux\)\n {2}CLIs: claude\n {2}claude: models opus, haiku \[effort low\]; effort low, high; its default opus\n {2}Approved folders: \/home\/alex\/projects/);
+  assert.match(devices, /pi-kitchen: connected \(linux\)\n {2}CLIs: claude\n {2}claude: models opus, haiku \[effort low\]; effort low, high; its default opus\n {2}Remote Control: not available here \(its app or Claude needs an update\)\n {2}Approved folders: \/home\/alex\/projects/);
   assert.match(devices, /The owner's choice, which a session gets when you name no model or effort \(where its CLI has it\): claude \(model opus, effort high\)/);
   assert.match(devices, /workstation: offline/);
   assert.match(devices, /without the app.*laptop/);
@@ -108,6 +108,11 @@ test('starting and moving go to the device named, and refusals come back as read
   const chosen = await call(api, 'start_session', { device: 'pi-kitchen', cli: 'claude', folder: '/home/alex/projects/app', model: 'haiku', effort: 'Low' });
   assert.match(chosen.content[0]!.text, /Started session s-9 \(model haiku, effort low\) on pi-kitchen/);
   assert.deepEqual([(calls.at(-1)![2] as any).model, (calls.at(-1)![2] as any).effort], ['haiku', 'low']);
+  // With Remote Control, under a name; or without, whatever the device's default.
+  await call(api, 'start_session', { device: 'pi-kitchen', cli: 'claude', folder: '/home/alex/projects/app', name: ' nightly checks ', remote_control: true });
+  assert.deepEqual([(calls.at(-1)![2] as any).name, (calls.at(-1)![2] as any).remoteControl], ['nightly checks', true]);
+  await call(api, 'start_session', { device: 'pi-kitchen', cli: 'claude', folder: '/home/alex/projects/app', remote_control: false });
+  assert.deepEqual([(calls.at(-1)![2] as any).name, (calls.at(-1)![2] as any).remoteControl], [undefined, false]);
   // Not a terminal, and not a CLI it does not know.
   assert.match((await call(api, 'start_session', { device: 'pi-kitchen', cli: 'tmux', folder: '/x' })).content[0]!.text, /cli must be one of claude, codex, grok, hermes, agy/);
 

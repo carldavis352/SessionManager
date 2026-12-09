@@ -60,3 +60,14 @@ export function effortsFor(offer: Offer, model: string): string[] {
   const m = offer.models.find(x => x.id === (model || offer.defaultModel));
   return m?.efforts ?? offer.efforts;
 }
+
+/**
+ * Why a device's Claude sessions cannot have Remote Control (its app or its Claude needs an update),
+ * or undefined when they can.
+ */
+export function remoteBlocked(d: DeviceView | undefined): string | undefined {
+  if (!d?.clis.some(c => c.provider === 'claude')) return 'Claude is not on that computer.';
+  if (!d.remoteControl) return `The app on ${d.name} needs an update before its sessions can have Remote Control.`;
+  if (d.clis.find(c => c.provider === 'claude')?.health?.remoteControl === false) return `Claude Code on ${d.name} is too old for Remote Control: update it there.`;
+  return undefined;
+}

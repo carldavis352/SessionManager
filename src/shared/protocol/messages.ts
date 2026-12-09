@@ -6,7 +6,7 @@ import type { DashboardState } from './dashboard.ts';
 import type { DeviceInfo } from './devices.ts';
 import type { BrowseListing, DocFile, FolderListing } from './files.ts';
 import type { RepoAnswer, RepoAsk, RepoInfo } from './repos.ts';
-import type { PromptSource, ProviderName, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
+import type { PromptSource, ProviderName, RemoteControl, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
 import type { BoardWork, Work } from './work.ts';
 
 /** A worker's answer to a manager request that carries a requestId. */
@@ -100,8 +100,9 @@ export type ManagerMessage =
   /**
    * session lets a worker that lost its state file adopt the session again. choice: the model and
    * effort the owner chose for it from now on (absent: what its conversation last ran with).
+   * remoteControl (Claude): on from now on, under this name; null: off from now on; absent: as it was.
    */
-  | { type: 'resume'; requestId: string; sessionId: string; session?: SessionInfo; choice?: { model?: string; effort?: string } }
+  | { type: 'resume'; requestId: string; sessionId: string; session?: SessionInfo; choice?: { model?: string; effort?: string }; remoteControl?: RemoteControl | null }
   | { type: 'forget'; requestId: string; sessionId: string }
   /** List the approved folders (no path), the folders inside one, or those matching a search by name. */
   | { type: 'folders'; requestId: string; path?: string; query?: string }

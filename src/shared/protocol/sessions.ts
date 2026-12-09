@@ -33,6 +33,28 @@ export interface TmuxSession {
 export type SessionStatus = 'running' | 'exited' | 'stopped' | 'interrupted';
 export const sessionStatuses: readonly SessionStatus[] = ['running', 'exited', 'stopped', 'interrupted'];
 
+/**
+ * Claude Code's Remote Control: the session can also be followed and answered at claude.ai/code and
+ * in the Claude app. `name`: what it is listed as there (the owner's name for it); absent, Claude's own.
+ */
+export interface RemoteControl {
+  name?: string;
+}
+
+/** The longest name a session is given for Remote Control. */
+export const MAX_REMOTE_NAME = 100;
+
+/**
+ * Whether `value` can be a session's name for Remote Control: it is an argument to Claude, so it is
+ * never an option (-x), and holds no control characters.
+ */
+export const isRemoteName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_REMOTE_NAME && value.trim() === value
+  && !value.startsWith('-') && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value);
+
+/** The address Claude gives a session with Remote Control on (claude.ai/code/session_…). */
+export const remoteUrlPattern = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{8,64}$/;
+
 /** A model and effort as a CLI's conversation records them ("claude-opus-5-5", "xhigh"). */
 export interface RanWith {
   model?: string;
@@ -87,6 +109,10 @@ export interface SessionInfo {
   toolAccess?: ToolAccess;
   /** Set by the manager: the role (id) the owner gave it, at its start or since. */
   role?: string;
+  /** For Claude: Remote Control is on for it (StartRequest.remoteControl); given again when it is resumed. */
+  remoteControl?: RemoteControl;
+  /** Where it can be followed with Remote Control, as its terminal last said (remoteUrlPattern). */
+  remoteUrl?: string;
 }
 
 export interface MovedTo {
@@ -130,6 +156,8 @@ export interface StartRequest {
   /** For an AI CLI: the model and effort to use; absent for the CLI's own. */
   model?: string;
   effort?: string;
+  /** For Claude: start it with Remote Control on, under this name. */
+  remoteControl?: RemoteControl;
   /** Continue this conversation (the CLI's own ID). For tmux: the session name to attach to, created if missing. */
   resume?: string;
   cols?: number;

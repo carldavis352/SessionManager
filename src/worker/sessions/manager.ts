@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChatMessage, CliInfo, DocFile, PromptSource, ProviderName, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
+import type { ChatMessage, CliInfo, DocFile, PromptSource, ProviderName, RemoteControl, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
 import { isAppSessionId, isTerminal } from '../../shared/protocol/index.ts';
 import { promptTitle } from '../../shared/transcripts/index.ts';
 import { wholeChat } from '../chat.ts';
@@ -19,6 +19,7 @@ import { scanDocs, watchDocs } from './docswatch.ts';
 import { forkConversation, runCli as defaultRunCli } from './fork.ts';
 import type { ForkRequest, RunCli } from './fork.ts';
 import { MAX_PROMPT, NO_TERMINALS, checkConversationId, chooseModel, restartArgs, startArgs } from './launch.ts';
+import { remoteControlOf } from './remote.ts';
 import { blank } from './live.ts';
 import type { Live } from './live.ts';
 import { checkPromptSource, promptText, promptTiming, typePrompt } from './prompt.ts';
@@ -174,7 +175,7 @@ export class SessionManager {
     if (asked && !terminal) checkPromptSource(asked, request.source ?? 'tool');
     const id = given ?? randomUUID();
     const { home, roots, docsRoot } = this.options;
-    const { dirs, choice, plan, args, firstPrompt, promptViaArgs } = await startArgs(request, cwd, asked, id, { provider, cli, home, roots, docsRoot });
+    const { dirs, choice, remoteControl, plan, args, firstPrompt, promptViaArgs } = await startArgs(request, cwd, asked, id, { provider, cli, home, roots, docsRoot });
     const info: SessionInfo = {
       id,
       deviceId: this.options.deviceId,
@@ -183,6 +184,7 @@ export class SessionManager {
       cwd,
       ...(dirs.length ? { dirs } : {}),
       ...choice,
+      ...(remoteControl ? { remoteControl } : {}),
       // A resumed conversation is titled from its own first prompt once it is read.
       title: terminal ? `Terminal: ${plan.providerSessionId ?? 'PowerShell'}` : asked && !request.resume ? promptTitle(asked) : undefined,
       status: 'running',
@@ -282,8 +284,8 @@ export class SessionManager {
   }
 
   /** Starts a session again. `known`: the manager's record of one this worker lost (adopt.ts). */
-  /** choice: the owner's new model and effort, from now on. */
-  async resume(sessionId: string, known?: SessionInfo, choice?: { model?: string; effort?: string }): Promise<SessionInfo> {
+  /** choice: the owner's new model and effort, from now on. remote: Remote Control from now on (null: off; absent: as it was). */
+  async resume(sessionId: string, known?: SessionInfo, choice?: { model?: string; effort?: string }, remote?: RemoteControl | null): Promise<SessionInfo> {
     let adopted = false;
     if (!this.sessions.has(sessionId) && known?.id === sessionId) {
       if (this.sessions.size >= MAX_SESSIONS) throw new Error('This device keeps too many sessions to take another back.');
@@ -297,6 +299,10 @@ export class SessionManager {
     const live = this.require(sessionId);
     if (live.pty || live.starting) throw new Error('Session is already running');
     if (choice && !isTerminal(live.info.provider)) chooseModel(live.info, choice);
+    if (remote !== undefined && !isTerminal(live.info.provider)) {
+      const on = remote ? remoteControlOf(remote) : undefined;
+      if (on) live.info.remoteControl = on; else delete live.info.remoteControl;
+    }
     live.starting = true;
     try {
       return await this.restart(live);

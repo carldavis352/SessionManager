@@ -76,12 +76,14 @@ export class Move {
     // Its role goes with it (its instructions first in the hand-over); tools are not carried, as before.
     const roleId = this.ctx.roles.get(sessionId);
     const role = roleId ? this.ctx.store.roles.get(roleId) : undefined;
+    // Remote Control goes with it where the new one can have it; else as that device starts its sessions.
+    const remote = !!source.remoteControl && !this.ctx.remote.whyNot(target.id, provider);
     const session = await this.sessions.start(target.id, {
       provider, cwd, ...(dirs.length ? { dirs } : {}), prompt, startedBy: caller.by,
       ...(Number(f.cols) > 1 && Number(f.rows) > 1 ? { cols: Math.min(Number(f.cols), 500), rows: Math.min(Number(f.rows), 200) } : {}),
       ...(sameModel ? { model: source.model, ...(source.effort ? { effort: source.effort } : {}) } : {}),
       ...(docs.carried.length ? { docs: docs.carried } : {}),
-    }, { taskIds: tasks, ...(skills.length ? { skills, had: skills } : {}), name: this.ctx.names.get(sessionId), ...(role ? { role } : {}) }, caller);
+    }, { taskIds: tasks, ...(skills.length ? { skills, had: skills } : {}), name: this.ctx.names.get(sessionId), ...(role ? { role } : {}), ...(remote ? { remoteControl: true } : {}) }, caller);
 
     this.groups.takePlace(place, sessionId, session.id);
     // A found session belongs to its own window: only sessions the app runs are stopped.

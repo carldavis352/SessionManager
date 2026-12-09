@@ -40,6 +40,8 @@ export function readingRoutes(router: Router): void {
   });
 
   // Where pictures and files go: only the owner chooses, and only inside what the device reported.
+  // Whether the device's Claude sessions start with Remote Control unless their starter says otherwise.
+  router.put('/api/devices/:id/remote-control', async r => ({ on: r.hub.ctx.remote.setDevice(r.params[0]!, (await r.body()).on) }), { scope: 'owner' });
   router.put('/api/devices/:id/uploads', async r => ({ folder: r.hub.uploads.setDeviceFolder(r.params[0]!, (await r.body()).folder) ?? null }), { scope: 'owner' });
   router.put('/api/sessions/:id/uploads', async r => r.hub.uploads.setSessionFolder(r.params[0]!, (await r.body()).folder), { scope: 'owner' });
   router.post('/api/sessions/:id/files', async r => ({ path: await r.hub.uploads.add(r.params[0]!, await r.body()) }), { status: 201, limit: UPLOAD_LIMIT });

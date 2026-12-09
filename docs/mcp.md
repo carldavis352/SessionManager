@@ -29,7 +29,7 @@ and is described under each app.
 | Repositories | `list_repos` (each copy's branch, uncommitted files, unpushed commits) |
 | Companies and projects | `list_companies`, `file_repos`, `add_company`, `add_project` |
 | Tasks | `list_tasks`, `read_task`, `add_task`, `update_task` (status and notes), `continue_task` |
-| Sessions | `list_sessions`, `read_session` (summary, latest messages, the screen; or `whole_chat` a part at a time), `start_session`, `send_prompt` (waits for the reply), `stop_session`, `restart_session`, `resume_session`, `move_session` |
+| Sessions | `list_sessions`, `read_session` (summary, latest messages, the screen; or `whole_chat` a part at a time), `start_session` (with a `name`, and for Claude `remote_control` to choose [Remote Control](user-guide.md#remote-control) instead of the device's default), `send_prompt` (waits for the reply), `stop_session`, `restart_session`, `resume_session`, `move_session` |
 | Skills | `list_skills`, `read_skill`, `give_skills`, `save_skill` |
 
 A session can be named by its ID, its CLI's own conversation ID (Copy ID in the dashboard), or

@@ -62,12 +62,14 @@ export class Prompts {
 
   /** Resumes a session the app runs (not a found one, not an id the worker did not make). */
   /** choice: a model and effort the owner chose, from now on (checked by sessions.chosenModel). */
-  async resume(sessionId: string, choice?: ModelChoice): Promise<void> {
+  /** remote: Remote Control on or off from now on (absent: as it was, under its name now). */
+  async resume(sessionId: string, choice?: ModelChoice, remote?: boolean): Promise<void> {
     const s = this.ctx.session(sessionId);
     if (s.external || !resumable(s.id)) throw new HubError('That session cannot be resumed here', 409);
     // Its CLI starts afresh: what its screen shows is not known until it draws.
+    const remoteControl = this.ctx.remote.forResume(s, remote);
     this.ctx.terminal(s.id).known = false;
-    await this.ctx.request(s.deviceId, { type: 'resume', sessionId: s.id, session: s, ...(choice ? { choice } : {}) });
+    await this.ctx.request(s.deviceId, { type: 'resume', sessionId: s.id, session: s, ...(choice ? { choice } : {}), ...remoteControl });
   }
 
   private enqueue(sessionId: string, text: string, caller: Caller, waitsFor?: string): QueuedPrompt {

@@ -240,7 +240,7 @@ export class Workers {
       if (s.deviceId !== deviceId || s.status === 'running' || s.external || !resumable(s.id)) continue;
       // Work moved elsewhere stays down here unless a prompt is waiting for it.
       const cutOff = this.ctx.options.autoResume !== false && s.status === 'interrupted' && !s.movedTo;
-      if (cutOff || waiting.has(s.id)) this.ctx.ask(deviceId, { type: 'resume', sessionId: s.id, session: s }).catch(() => {});
+      if (cutOff || waiting.has(s.id)) this.ctx.ask(deviceId, { type: 'resume', sessionId: s.id, session: s, ...this.ctx.remote.forResume(s) }).catch(() => {});
     }
     for (const s of [...this.ctx.sessions.values()]) {
       const moved = s.movedTo;

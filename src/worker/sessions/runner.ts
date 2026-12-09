@@ -6,6 +6,7 @@ import { isTerminal } from '../../shared/protocol/index.ts';
 import type { Provider, SessionTools } from '../cli/types.ts';
 import { runningChoice, sessionEnv, withTools } from './launch.ts';
 import type { Live } from './live.ts';
+import { RemoteUrlWatch } from './remote.ts';
 import type { SpawnPty } from './pty.ts';
 import { resolveCommand } from './shim.ts';
 
@@ -59,6 +60,9 @@ export class Runner {
     const maxTimer = setTimeout(() => markReady(), this.options.readyMaxMs ?? 15_000);
     // The start of what this run says, for a CLI that quits over the folders it was given.
     let said = '';
+    // Where it can be followed with Remote Control: a new address each run, read as it starts.
+    delete live.info.remoteUrl;
+    const remote = live.info.remoteControl && !isTerminal(live.info.provider) ? new RemoteUrlWatch() : undefined;
 
     pty.onData(data => {
       if (live.pty !== pty) return;
@@ -68,6 +72,11 @@ export class Runner {
       clearTimeout(quietTimer);
       quietTimer = setTimeout(() => { clearTimeout(maxTimer); markReady(); }, quietMs);
       live.out.write(data);
+      const url = remote?.feed(data);
+      if (url) {
+        live.info.remoteUrl = url;
+        this.options.changed(live);
+      }
       if (now - live.activitySent >= activityMs && now >= live.repaintUntil) {
         live.activitySent = now;
         live.info.lastActivityAt = new Date(now).toISOString();

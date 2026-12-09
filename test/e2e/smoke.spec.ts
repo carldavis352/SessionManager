@@ -74,3 +74,32 @@ test('sign in, start a session, type, see output, answer Needs you', async ({ pa
   await page.locator('#ask-dialog button[value=go]').click();
   await expect(page.locator('#ask-dialog .ask-answer')).toContainText('Demo AI:');
 });
+
+test('a Claude session with Remote Control: chosen when starting it, its link shown, and turned off from its page', async ({ page }) => {
+  await page.goto(`${base}/`);
+  await page.locator('#password').fill(token);
+  await page.locator('#password').press('Enter');
+  await expect(page.locator('#summary')).toContainText('1 of 1 devices connected');
+
+  await page.locator('#new-session').click();
+  const remote = page.locator('#new-dialog label.check', { hasText: 'Remote Control' });
+  await expect(remote).toBeVisible();
+  // Off until the owner turns it on for the computer.
+  await expect(remote.locator('input')).not.toBeChecked();
+  await remote.locator('input').check();
+  await page.locator('#new-dialog input[placeholder^="Otherwise it is named"]').fill('release notes');
+  await page.locator('#new-dialog button[value=go]').click();
+  await expect(page).toHaveURL(/\/sessions\/[\w-]+$/);
+
+  // The address its CLI gave: a link to follow it in Claude.
+  const link = page.locator('#s-badges a', { hasText: 'Remote Control: open in Claude' });
+  await expect(link).toHaveAttribute('href', 'https://claude.ai/code/session_01DemoRemoteControl0001', { timeout: 15_000 });
+  await expect(link).toHaveAttribute('rel', /noopener/);
+  await expect(page.locator('#s-remote')).toHaveText('Remote Control: on');
+
+  // Off: it starts again without it.
+  await page.locator('#s-remote').click();
+  await page.locator('#menu-sheet button', { hasText: 'Restart it without' }).click();
+  await expect(page.locator('#s-remote')).toHaveText('Remote Control', { timeout: 15_000 });
+  await expect(link).toHaveCount(0);
+});

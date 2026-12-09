@@ -107,7 +107,10 @@ What the coloured word beside a session means:
    (shown under the box). **Browse** lets you pick one. **+ Another folder** lets a session work in
    several repositories at once.
 5. Optionally give it a **Name**, add **Skills**, and type a **First prompt**.
-6. Click **Start**. The session opens, with its terminal.
+6. For Claude, tick **Remote Control** to also follow and answer it at claude.ai/code and in the
+   Claude app (see [Remote Control](#remote-control)). It starts ticked on a computer where you
+   chose that under [CLIs](#clis).
+7. Click **Start**. The session opens, with its terminal.
 
 ![The New session dialog](images/new-session.png)
 
@@ -185,6 +188,7 @@ The buttons in a session's header, left to right:
 | **Stop** | Ends it (after asking). What it was doing is cut off. |
 | **Restart** | Stops it and starts it again on the same conversation (for a new CLI version, or new tools). |
 | **Model** | Chooses the model and effort it goes on with, and restarts (or resumes) it on the same conversation with them. See below. |
+| **Remote Control** | Claude only: turns [Remote Control](#remote-control) on or off, and restarts (or resumes) it on the same conversation. |
 | **Move** | Continues its work on another computer, or with another CLI (Claude to Codex or Grok). See below. |
 | **Session tools** | Gives this one session the [session tools](mcp.md#session-tools-for-one-session). |
 | **Skills** | Gives it [skills](#skills). |
@@ -212,6 +216,26 @@ goes on with that rather than what it was started with. To choose others, click 
    where it was.
 
 ![Moving a session to another device](images/move-session.png)
+
+### Remote Control
+
+Claude Code's Remote Control lets you follow a session and answer it at claude.ai/code and in the
+Claude app on your phone, as well as here. A session started with it:
+
+- is listed there under the **Name** you gave it here (or a name Claude picks when it has none);
+  after **Rename**, the new name shows there from its next restart or resume;
+- gets it again on every restart and resume, including the ones after its computer restarts;
+- shows **Remote Control: open in Claude** under its name while it runs, a link to it there.
+
+Whether a computer's Claude sessions start with it is set on Claude's line under [CLIs](#clis)
+(**New sessions start with Remote Control**). Whoever starts a session can still choose: the
+**Remote Control** box in New session, `remote_control` in the session tools' `start_session`, or
+your choice passed to the overseer. A moved or forked session keeps it where the new one can have
+it.
+
+It needs Claude Code signed in with a claude.ai plan, and a Claude Code and app on that computer new
+enough to have it. Where they are not new enough, the box is not offered, and the Remote Control
+button says why.
 
 **Take over** (for a session you started outside the app, in its own window): click **Take over** to
 close it there and reopen the same conversation here, where you can type into it.
@@ -393,7 +417,9 @@ turn on summaries made on their own and replacing old messages by the summary.
 whether it is signed in (and as whom). Under them, whether git can reach GitHub with a login, and
 the GitHub CLI. A red count on the button means something needs attention (a CLI signed out, or an
 update waiting). The workers check at start and every hour; **Check now** asks again. To sign in or
-update, run what it says on that computer, in a terminal.
+update, run what it says on that computer, in a terminal. On Claude's line, **New sessions start
+with Remote Control** sets whether that computer's Claude sessions start with
+[Remote Control](#remote-control).
 
 ![The AI programs on each computer](images/clis.png)
 
