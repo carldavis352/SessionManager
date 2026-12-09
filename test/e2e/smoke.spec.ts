@@ -1,6 +1,7 @@
 // Sign in, start a session on the pretend device, type into it, see its output and its
 // conversation, and answer the question it asks from the Needs you box.
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -24,6 +25,18 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(() => { demo?.kill(); });
+
+/**
+ * A button of the top bar or of a session's row, wherever it is: on its line, or in the line's ⋯
+ * when the window is too narrow for all of them (the top bar's `more-open`, the session's `s-overflow`).
+ */
+async function press(page: Page, id: string, more: 'more-open' | 's-overflow'): Promise<void> {
+  const button = page.locator(`#${id}`);
+  if (await button.isVisible()) return button.click();
+  const label = (await button.textContent())?.trim() ?? '';
+  await page.locator(`#${more}`).click();
+  await page.locator('#menu-sheet button', { hasText: label }).first().click();
+}
 
 test('sign in, start a session, type, see output, answer Needs you', async ({ page }) => {
   await page.goto(`${base}/`);
@@ -69,7 +82,7 @@ test('sign in, start a session, type, see output, answer Needs you', async ({ pa
   await expect(page.locator('#s-status')).not.toHaveText('Needs you', { timeout: 15_000 });
 
   // Ask, about everything: the demo's pretend AI answers.
-  await page.locator('#ask-open').click();
+  await press(page, 'ask-open', 'more-open');
   await page.locator('#ask-dialog textarea').fill('is anything waiting on me?');
   await page.locator('#ask-dialog button[value=go]').click();
   await expect(page.locator('#ask-dialog .ask-answer')).toContainText('Demo AI:');
@@ -98,7 +111,7 @@ test('a Claude session with Remote Control: chosen when starting it, its link sh
   await expect(page.locator('#s-remote')).toHaveText('Remote Control: on');
 
   // Off: it starts again without it.
-  await page.locator('#s-remote').click();
+  await press(page, 's-remote', 's-overflow');
   await page.locator('#menu-sheet button', { hasText: 'Restart it without' }).click();
   await expect(page.locator('#s-remote')).toHaveText('Remote Control', { timeout: 15_000 });
   await expect(link).toHaveCount(0);

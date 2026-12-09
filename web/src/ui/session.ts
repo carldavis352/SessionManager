@@ -1,13 +1,16 @@
 // A session's header: its name, device, CLI and folder, its status, its pin, and what can be done
 // with it (a row of buttons; on a phone, its ⋯ menu). Buttons that cut work off ask once more.
+// The row stays on one line: where its buttons do not all fit, the ones used least go into a ⋯ at
+// its end, one by one, until the rest fit.
 import type { SessionInfo } from '../../../src/shared/protocol/index.ts';
 import { remoteUrlPattern } from '../../../src/shared/protocol/index.ts';
 import { $, h, pinIcon, setClass, setText, show } from '../lib/dom.ts';
+import { foldTopbar } from '../logic/fold.ts';
 import { api, path } from '../lib/api.ts';
 import { copyText } from '../lib/copy.ts';
 import { aiNames, modelText, remoteBlocked } from '../logic/models.ts';
 import { folderName, isTerminal, sessionName } from '../logic/sessions.ts';
-import { adoptSession, app, current, deviceOf, online, status } from '../app/state.ts';
+import { adoptSession, app, current, deviceOf, narrow, online, status } from '../app/state.ts';
 import { nav } from '../app/nav.ts';
 import { sureButton } from './dialog.ts';
 import type { MenuItem } from './menu.ts';
@@ -66,7 +69,15 @@ const files = button('s-files', 'Files', () => { const s = current(); if (s) nav
 const end = button('s-end', 'End', () => { const s = current(); if (s) openEnd(s); });
 const remove = sureButton('Remove', 'Confirm remove', () => act('DELETE', path`/api/sessions/${sel()}`), 'subtle');
 remove.id = 's-forget';
-$('s-actions').replaceChildren(takeover, resume, stop, restart, modelButton, move, remote, tools, skills, role, rename, copyId, groups, files, end, remove);
+const overflow = h('button', { type: 'button', id: 's-overflow', className: 'more-button subtle', textContent: '⋯', title: 'More', hidden: true,
+  attrs: { 'aria-label': 'More of what can be done with this session' }, on: { click: () => overflowMenu() } });
+const actions = [takeover, resume, stop, restart, modelButton, move, remote, tools, skills, role, rename, copyId, groups, files, end, remove];
+$('s-actions').replaceChildren(...actions, overflow);
+/** Which go into ⋯ first where they do not all fit: lower first (the ones used least). */
+const KEEP = new Map<HTMLElement, number>([
+  [takeover, 100], [resume, 95], [end, 90], [stop, 90], [restart, 85], [remote, 60], [tools, 55], [skills, 50], [role, 45],
+  [modelButton, 40], [move, 35], [rename, 25], [groups, 20], [files, 15], [copyId, 10], [remove, 5],
+]);
 
 /** The ID Copy ID gives: the AI's own for the conversation (what --resume takes), or the app's. */
 const copiedIdOf = (s: SessionInfo) => (aiNames[s.provider] && s.providerSessionId ? s.providerSessionId : s.id);
@@ -221,21 +232,64 @@ export function renderSession(): void {
   setText($('tab-docs'), s.docs?.length ? `Docs (${s.docs.length})` : 'Docs');
   show($('tab-terminal'), !viewOnly);
   show($('keys'), !viewOnly && app.tab === 'terminal');
+  fitActions();
 }
+
+/** One of the session's buttons as a menu item: those that cut work off ask in the menu first. */
+function itemFor(button: HTMLButtonElement, s: SessionInfo): MenuItem | null {
+  if (button === remove) return asItem(button, { danger: true, label: 'Remove…', act: () => openMenu('Remove this session?', [{ label: 'Remove it', danger: true, act: () => void act('DELETE', path`/api/sessions/${s.id}`) }]) });
+  if (button === stop) return asItem(button, { label: 'Stop…', act: () => openMenu('Stop it?', [{ label: 'Stop it', hint: 'Whatever it is doing is cut off.', danger: true, act: () => void act('POST', path`/api/sessions/${s.id}/stop`) }]) });
+  if (button === restart) return asItem(button, { label: 'Restart…', act: () => openMenu('Restart it?', [{ label: 'Restart it', hint: restart.title, danger: true, act: () => void act('POST', path`/api/sessions/${s.id}/restart`) }]) });
+  if (button === tools) return asItem(button, { label: s.tools ? 'Session tools…' : 'Give it the session tools…' });
+  return asItem(button);
+}
+
+/** The buttons that did not fit on the row, in its ⋯. */
+function overflowMenu(): void {
+  const s = current();
+  if (!s) return;
+  openMenu(sessionName(s), actions.filter(b => b.classList.contains('folded')).map(b => itemFor(b, s)));
+}
+
+const row = $('s-actions');
+let fitKey = '';
+
+/**
+ * The row on one line: measured with every button it shows, then the ones used least folded into
+ * ⋯ until the rest fit. Done again only when the room or what the buttons say changes.
+ */
+function fitActions(): void {
+  const width = row.clientWidth;
+  const shown = actions.filter(b => !b.hidden);
+  const key = [narrow.matches, width, ...shown.map(b => `${b.id}:${b.textContent}`)].join('|');
+  if (key === fitKey) return;
+  fitKey = key;
+  for (const b of actions) b.classList.remove('folded');
+  // On a phone the whole row is in the session's own ⋯; nothing to fit while it is not shown.
+  if (narrow.matches || !width) return show(overflow, false);
+  const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+  show(overflow, true);
+  const more = overflow.getBoundingClientRect().width + gap;
+  show(overflow, false);
+  const { folded } = foldTopbar({
+    available: width, fixed: 0, brand: 0, more,
+    buttons: shown.map(b => ({ id: b.id, width: b.getBoundingClientRect().width + gap, order: KEEP.get(b) ?? 0 })),
+  });
+  for (const b of actions) if (folded.includes(b.id)) b.classList.add('folded');
+  show(overflow, folded.length > 0);
+  overflow.title = folded.length ? `More: ${actions.filter(b => folded.includes(b.id)).map(b => b.textContent).join(', ')}` : 'More';
+}
+new ResizeObserver(() => fitActions()).observe(row);
+// A button that says something else (Confirm stop, Copied, Skills (2)) is measured again.
+new MutationObserver(() => requestAnimationFrame(fitActions)).observe(row, { subtree: true, characterData: true, childList: true });
+narrow.addEventListener('change', () => fitActions());
 
 /** The session's buttons in one menu (a phone's ⋯). */
 function sessionMenu(): void {
   const s = current();
   if (!s) return;
   const chat = app.tab === 'chat' && !$('chat-bar').hidden;
-  const items: (MenuItem | null)[] = [...$('s-actions').children].map(b => {
-    const button = b as HTMLButtonElement;
-    if (button === remove) return asItem(button, { danger: true, label: 'Remove…', act: () => openMenu('Remove this session?', [{ label: 'Remove it', danger: true, act: () => void act('DELETE', path`/api/sessions/${s.id}`) }]) });
-    if (button === stop) return asItem(button, { label: 'Stop…', act: () => openMenu('Stop it?', [{ label: 'Stop it', hint: 'Whatever it is doing is cut off.', danger: true, act: () => void act('POST', path`/api/sessions/${s.id}/stop`) }]) });
-    if (button === restart) return asItem(button, { label: 'Restart…', act: () => openMenu('Restart it?', [{ label: 'Restart it', hint: restart.title, danger: true, act: () => void act('POST', path`/api/sessions/${s.id}/restart`) }]) });
-    if (button === tools) return asItem(button, { label: s.tools ? 'Session tools…' : 'Give it the session tools…' });
-    return asItem(button);
-  });
+  const items: (MenuItem | null)[] = actions.map(b => itemFor(b, s));
   openMenu(sessionName(s), [
     ...items,
     { label: isPinned(s.id) ? 'Unpin' : 'Pin to the top of the list', act: () => pin.click() },

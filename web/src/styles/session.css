@@ -5,6 +5,11 @@
 .session-meta h1 { font-size: 17px; margin: 0; overflow-wrap: anywhere; }
 .session-meta p { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A session's buttons: a line of their own, never wrapping; what does not fit is in its ⋯ (session.ts). */
+#s-actions { flex: 1 0 100%; flex-wrap: nowrap; min-width: 0; overflow: hidden; gap: 4px; }
+#s-actions > button { flex: none; padding: 3px 9px; font-size: 13px; white-space: nowrap; }
+#s-actions > .folded { display: none; }
+#s-actions > .more-button { min-width: 30px; padding: 0 8px; font-size: 16px; line-height: 22px; }
 .back { display: none; }
 #session .session-head > .more-button { display: none; }
 .pin-toggle { display: inline-flex; align-items: center; padding: 5px 7px; color: var(--muted); border-color: transparent; }
