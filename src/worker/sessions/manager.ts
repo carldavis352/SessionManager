@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChatMessage, CliInfo, DocFile, PromptSource, ProviderName, RemoteControl, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
+import type { ChatMessage, CliInfo, DocFile, SkillFile, PromptSource, ProviderName, RemoteControl, SessionHead, SessionInfo, StartRequest, WorkerMessage } from '../../shared/protocol/index.ts';
 import { isAppSessionId, isTerminal } from '../../shared/protocol/index.ts';
 import { promptTitle } from '../../shared/transcripts/index.ts';
 import { wholeChat } from '../chat.ts';
@@ -11,6 +11,7 @@ import { providers as defaultProviders } from '../cli/index.ts';
 import type { Provider, SessionTools } from '../cli/types.ts';
 import { approvedFolder, isLocalPath } from '../files/roots.ts';
 import { docsPath, readDoc, removeDocs } from '../files/docs.ts';
+import { dropSkillFiles, placeSkillFiles } from '../files/skillfiles.ts';
 import { saveUpload } from '../files/uploads.ts';
 import type { UploadKind } from '../files/uploads.ts';
 import { MAX_SESSIONS, adoptable } from './adopt.ts';
@@ -202,6 +203,23 @@ export class SessionManager {
     }
     if (!promptViaArgs && firstPrompt) void this.prompt(id, firstPrompt, { whenFree: true, source: request.source }).catch(() => {});
     return { ...info };
+  }
+
+  /**
+   * A skill's files for a session (skillfiles.ts): one this worker runs (an AI session), or one the
+   * manager is about to start with this id.
+   */
+  async skillFiles(sessionId: string, skillId: string, hash: string, files?: SkillFile[]): Promise<{ folder?: string; missing?: true }> {
+    const live = this.sessions.get(sessionId);
+    if (live && isTerminal(live.info.provider)) throw new Error('A terminal has no skills');
+    if (!this.options.docsRoot) throw new Error('This device keeps no folders for its sessions');
+    return placeSkillFiles(this.options.docsRoot, sessionId, skillId, hash, files);
+  }
+
+  /** The skills' files put for a session that then did not start: removed (and its folder, if nothing else is in it). */
+  async dropUnstarted(sessionId: string): Promise<void> {
+    if (this.sessions.has(sessionId) || !this.options.docsRoot) return;
+    await dropSkillFiles(this.options.docsRoot, sessionId);
   }
 
   /** One of a session's documents, read for the page. */

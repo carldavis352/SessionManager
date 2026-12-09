@@ -5,7 +5,7 @@
 // A skill can have a version written for one CLI, which that CLI's sessions get
 // in place of the one for any CLI.
 import type { ProviderName, Skill, SkillCli } from '../../shared/protocol/index.ts';
-import { skillText } from '../../shared/protocol/index.ts';
+import { readSkillFile, skillText } from '../../shared/protocol/index.ts';
 
 /** A skill's instructions; more is for a file in the repository, not a prompt. */
 export const MAX_SKILL_CHARS = 30_000;
@@ -15,26 +15,8 @@ export const MAX_SKILLS = 12;
 /** The names the owner knows the CLIs by. */
 export const SKILL_CLI_NAMES: Record<SkillCli, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok', agy: 'Antigravity', hermes: 'Hermes' };
 
-/**
- * A skill as written for Claude Code (SKILL.md) starts with a header between two `---` lines
- * naming it and saying when to use it. Pasted in, those fill the name and description.
- */
-export function readSkillFile(text: string): { name?: string; description?: string; body: string } {
-  const header = text.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
-  if (!header) return { body: text };
-  const field = (key: string) => {
-    const m = header[1]!.match(new RegExp(`^${key}[ \\t]*:[ \\t]*(.*)$`, 'im'));
-    // A folded value (description: >) runs on in the indented lines after it.
-    let value = m?.[1]?.trim() ?? '';
-    if (m && /^[>|][-+]?$/.test(value)) {
-      const rest = header[1]!.slice(m.index! + m[0].length).split(/\r?\n/).slice(1);
-      const end = rest.findIndex(l => l.trim() && !/^\s/.test(l));
-      value = (end === -1 ? rest : rest.slice(0, end)).map(l => l.trim()).filter(Boolean).join(' ');
-    }
-    return value.replace(/^(["'])(.*)\1$/, '$2').trim() || undefined;
-  };
-  return { name: field('name'), description: field('description'), body: text.slice(header[0].length) };
-}
+/** Read from the shared protocol: pages read SKILL.md headers too. */
+export { readSkillFile };
 
 /** Which of the skills have nothing for a session of this CLI. */
 export function skillsWithout(skills: Skill[], provider: ProviderName): Skill[] {
@@ -43,11 +25,33 @@ export function skillsWithout(skills: Skill[], provider: ProviderName): Skill[] 
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+/** Where the files of the skills that bring some were put for a session (by skill id), or why they were not. */
+export type PlacedFiles = ReadonlyMap<string, { folder: string } | { problem: string }>;
+
+/** The most of a skill's files named to a session; the rest are in the folder all the same. */
+const NAMED_FILES = 40;
+
+/** What a session is told about a skill's files: where they are, or that they could not be put there. */
+export function filesNote(skill: Skill, placed: PlacedFiles | undefined): string {
+  if (!skill.files) return '';
+  const where = placed?.get(skill.id);
+  if (!where || 'problem' in where) {
+    return `This skill comes with files (${skill.files.paths.length}), but they could not be put on this computer${where ? `: ${flat(where.problem)}` : ''}. ` +
+      'Follow the instructions as far as they go without them, and say so where they would be needed.';
+  }
+  const shown = skill.files.paths.slice(0, NAMED_FILES).map(p => `- ${p}`).join('\n');
+  const more = skill.files.paths.length > NAMED_FILES ? `\n- and ${skill.files.paths.length - NAMED_FILES} more` : '';
+  return `This skill comes with files, which the owner gave with it, in this folder on this computer: ${flat(where.folder)}\n` +
+    'Where its instructions name a file, script or folder, it is one in that folder: read it there, and run its scripts from there when the instructions say to. ' +
+    'Leave the files as they are. Where the instructions here differ from its SKILL.md there, follow these.\n' +
+    `Its files:\n${shown}${more}`;
+}
+
 /** A skill as a session gets it; one the owner did not write says who did. */
-function one(skill: Skill, provider: ProviderName): string {
+function one(skill: Skill, provider: ProviderName, placed?: PlacedFiles): string {
   return [
     `### Skill: ${flat(skill.name)}${skill.createdBy ? ` (written by ${flat(skill.createdBy)}, not the owner)` : ''}`,
-    skill.description ? `Use it for: ${flat(skill.description)}` : '', skillText(skill, provider) ?? '',
+    skill.description ? `Use it for: ${flat(skill.description)}` : '', skillText(skill, provider) ?? '', filesNote(skill, placed),
   ].filter(Boolean).join('\n\n');
 }
 
@@ -55,30 +59,30 @@ function one(skill: Skill, provider: ProviderName): string {
 const giver = (skills: Skill[], from?: string) => (from ? flat(from) : skills.some(s => s.createdBy) ? 'The manager' : 'The owner');
 
 /** The skills section added to the first prompt of a session of this CLI. */
-export function skillsSection(skills: Skill[], provider: ProviderName): string {
+export function skillsSection(skills: Skill[], provider: ProviderName, placed?: PlacedFiles): string {
   if (!skills.length) return '';
   return [
     `## Skills\n${giver(skills)} gives you ${skills.length === 1 ? 'this skill' : 'these skills'} for this session: instructions for this kind of work. ` +
       'Whenever the work is what a skill is for, follow it; where it and the task disagree, the task wins.',
-    ...skills.map(s => one(s, provider)),
+    ...skills.map(s => one(s, provider, placed)),
   ].join('\n\n');
 }
 
 /** A session's prompt with its skills (as written for its CLI) after what it is asked to do. */
-export function withSkills(prompt: string | undefined, skills: Skill[], provider: ProviderName): string | undefined {
-  const section = skillsSection(skills, provider);
+export function withSkills(prompt: string | undefined, skills: Skill[], provider: ProviderName, placed?: PlacedFiles): string | undefined {
+  const section = skillsSection(skills, provider, placed);
   if (!section) return prompt;
   return prompt?.trim() ? `${prompt.trimEnd()}\n\n${section}` : section;
 }
 
 /** What a running session of this CLI is told when the owner gives it skills, or takes them away. */
-export function skillsMessage(added: Skill[], removed: Skill[], provider: ProviderName, from?: string): string {
+export function skillsMessage(added: Skill[], removed: Skill[], provider: ProviderName, from?: string, placed?: PlacedFiles): string {
   return [
     added.length
       ? `${giver(added, from)} gives you ${added.length === 1 ? 'a skill' : 'skills'} for the rest of this session. Whenever the work is what a skill is for, follow it. ` +
         'Nothing else changes: carry on with what you were doing.'
       : '',
-    ...added.map(s => one(s, provider)),
+    ...added.map(s => one(s, provider, placed)),
     removed.length ? `${from ? flat(from) : 'The owner'} takes away ${removed.length === 1 ? 'the skill' : 'the skills'} ${removed.map(s => `"${flat(s.name)}"`).join(', ')}: do not follow ${removed.length === 1 ? 'it' : 'them'} any more.` : '',
   ].filter(Boolean).join('\n\n');
 }

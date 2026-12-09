@@ -8,6 +8,7 @@ import type { Asking } from './asking.ts';
 import type { HubContext } from './context.ts';
 import { HubError, fields, line, words } from './errors.ts';
 import type { Prompts } from './prompts.ts';
+import { SkillFilesStore } from './skillfiles.ts';
 import { MAX_PROMPT } from './prompts.ts';
 import type { Caller } from './types.ts';
 import { BY_DASHBOARD, OWNER, callerOf, isOwnerScope } from './types.ts';
@@ -19,9 +20,12 @@ export class Skills {
   private asking: Asking;
   /** Told the id of each skill deleted (roles drop it). */
   readonly onDelete: ((id: string) => void)[] = [];
+  /** The files skills bring: imported, kept, and put where sessions given them are. */
+  readonly files: SkillFilesStore;
 
   constructor(ctx: HubContext, prompts: Prompts, asking: Asking) {
     this.ctx = ctx;
+    this.files = new SkillFilesStore(ctx);
     this.prompts = prompts;
     this.asking = asking;
   }
@@ -112,9 +116,14 @@ export class Skills {
   add(body: unknown, who: Caller | string = 'dashboard'): Skill {
     const caller = callerOf(who);
     const at = new Date().toISOString();
+    const given = fields(body).files;
+    // Files are things a session may open and run: only the owner gives a skill some.
+    if (given !== undefined && given !== null && !isOwnerScope(caller)) throw new HubError('Only the owner adds files to a skill.', 403);
     const skill: Skill = { id: randomUUID(), ...this.fieldsOf(body), ...(isOwnerScope(caller) ? {} : { createdBy: caller.by }), createdAt: at, updatedAt: at };
     if (!skill.versions) delete skill.versions;
-    this.ctx.store.skills.save(skill);
+    const files = given === undefined || given === null ? undefined : this.files.take(given);
+    if (files) skill.files = files.info;
+    this.ctx.store.skills.save(skill, files?.files);
     this.ctx.changes.workChanged();
     return skill;
   }
@@ -125,7 +134,12 @@ export class Skills {
     const skill: Skill = { ...before, ...this.fieldsOf(body, before), updatedAt: new Date().toISOString() };
     delete skill.createdBy;
     if (!skill.versions) delete skill.versions;
-    this.ctx.store.skills.save(skill);
+    // files: an import's id (these files from now on), null (none any more), absent (as they were).
+    const given = fields(body).files;
+    const files = given === undefined ? undefined : given === null ? null : this.files.take(given);
+    if (files) skill.files = files.info;
+    else if (files === null) delete skill.files;
+    this.ctx.store.skills.save(skill, files === undefined ? undefined : files?.files ?? null);
     this.ctx.changes.workChanged();
     return skill;
   }
@@ -185,7 +199,8 @@ export class Skills {
     if (without.length) throw new HubError(this.noVersion(without, session.provider));
     const now = [...has.filter(id => !remove.some(s => s.id === id)), ...add.map(s => s.id)];
     if (now.length > MAX_SKILLS) throw new HubError(`A session can have ${MAX_SKILLS} skills at most`);
-    const text = skillsMessage(add, remove, session.provider, caller.owner || caller.by === BY_DASHBOARD ? undefined : caller.by);
+    const placed = add.some(s => s.files) ? await this.files.forSession(session, add) : undefined;
+    const text = skillsMessage(add, remove, session.provider, caller.owner || caller.by === BY_DASHBOARD ? undefined : caller.by, placed);
     if (text.length > MAX_PROMPT) throw new HubError('Those skills are too long to give in one prompt; give them one at a time.');
     if (held) this.prompts.sendWhenFree(sessionId, text);
     else await this.prompts.send(sessionId, text, caller);

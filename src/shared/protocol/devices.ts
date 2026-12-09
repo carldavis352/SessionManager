@@ -77,6 +77,8 @@ export interface DeviceInfo {
    * `resume`'s remoteControl), and say where each can be followed (SessionInfo.remoteUrl).
    */
   remoteControl?: boolean;
+  /** It puts the files a skill brings in a session's folder (`skillFiles`). */
+  skillFiles?: boolean;
 }
 
 export interface TailnetDevice {

@@ -375,7 +375,8 @@ A skill is instructions you keep for a kind of work, given to a session in its p
 
 1. Click **Skills** (top bar), then **New skill**.
 2. Give it a **Name**, **What it is for**, and the **instructions**. **Write with AI** drafts or
-   improves them; **Import SKILL.md** fills them from a file.
+   improves them; **Import…** fills them from a SKILL.md file, or from a skill folder as a zip (see
+   below).
 3. If you like, choose a version just for one CLI in the list above the box (**Claude (its own)**,
    Codex and so on); a session gets the version for its CLI, else the general one.
 4. **Save**.
@@ -386,6 +387,26 @@ Give skills to a session when you start it, with **Skills** in its header, on a 
 for it gets them), or to the overseer ("Skills it always has"). Skills an AI app wrote through the
 tools are marked with its name; only you can change or delete a skill.
 
+### Skills with files
+
+A skill folder (as Claude Code writes them: `SKILL.md` beside scripts, references or templates) can
+be imported whole as a zip, with **Import…**. Its `SKILL.md` fills the name, what it is for and the
+instructions, and the other files are kept with the skill; the editor lists them, and **Remove the
+files** takes them off.
+
+When a session is given the skill, its worker puts the files in a hidden `.skills` folder inside
+that session's own documents folder (one the CLI already works in), before the session is told
+where they are. They do not show in its Docs tab, and they are removed with the session. This works
+for every CLI, on computers whose app is up to date; a session on an older one is told the files are
+missing.
+
+- A zip may hold up to 200 files and 8 MB (unpacked). Its `SKILL.md` must be at its top, or in the
+  one folder everything is in.
+- Only plain files are taken: no links, nothing encrypted, no paths leading outside the skill's
+  folder or that a system cannot use.
+- Only you can add files to a skill: they are things a session may open and run, so look at a
+  zip's scripts before you import it.
+
 ## Roles
 
 A role is how a session works: your standing instructions ("you lead the project: plan, split the
@@ -394,7 +415,9 @@ work into tasks, hand them to other sessions, review what comes back"), with the
 
 1. Click **Roles** (top bar, or **⋯** on a phone), then **New role**.
 2. Give it a **Name**, **What it is for** and the **Instructions**, and choose the **Skills it
-   gives**.
+   gives**. **Write with AI** drafts or improves the instructions from the name and what it is for;
+   **Import…** fills them from a Markdown file (an agent's `.md`, as Claude Code writes them, fills
+   the name and what it is for from its header too).
 3. Tick **Give it the session tools** to choose what they reach, or leave it unticked for
    instructions only.
 4. **Add role**.

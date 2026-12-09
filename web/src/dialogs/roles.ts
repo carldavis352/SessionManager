@@ -1,12 +1,15 @@
 // Roles (top bar): the owner's standing instructions for how a session works, saved with the skills
 // and the session tools that work needs. A list on the left; on the right the one chosen. Given to a
-// session when it starts (New session) or later (Role on its page). Changes not saved are asked about once.
+// session when it starts (New session) or later (Role on its page). Its instructions can be imported
+// from a Markdown file (an agent's .md fills the name and description from its header) or written by
+// the manager's AI. Changes not saved are asked about once.
 import type { Role } from '../../../src/shared/protocol/index.ts';
-import { MAX_ROLE_DESCRIPTION, MAX_ROLE_INSTRUCTIONS, MAX_ROLE_NAME } from '../../../src/shared/protocol/index.ts';
+import { MAX_ROLE_DESCRIPTION, MAX_ROLE_INSTRUCTIONS, MAX_ROLE_NAME, readSkillFile } from '../../../src/shared/protocol/index.ts';
 import { h, show } from '../lib/dom.ts';
 import { api, path } from '../lib/api.ts';
 import { accessSummary } from '../logic/access.ts';
 import { loadRoles } from '../app/roles.ts';
+import { app } from '../app/state.ts';
 import { work } from '../app/work.ts';
 import { accessPicker } from '../ui/accesspick.ts';
 import { check, field, hint, lazy, makeDialog, sureButton } from '../ui/dialog.ts';
@@ -29,7 +32,10 @@ const parts = lazy(() => {
   const add = h('button', { type: 'button', textContent: 'New role', on: { click: () => choose(null) } });
   const name = h('input', { maxLength: MAX_ROLE_NAME, autocomplete: 'off', required: true, placeholder: 'Project lead' });
   const description = h('input', { maxLength: MAX_ROLE_DESCRIPTION, autocomplete: 'off', placeholder: 'What it is for, in a sentence' });
-  const instructions = h('textarea', { rows: 12, maxLength: MAX_ROLE_INSTRUCTIONS, spellcheck: true, placeholder: PLACEHOLDER });
+  const instructions = h('textarea', { rows: 12, maxLength: MAX_ROLE_INSTRUCTIONS, spellcheck: true, placeholder: PLACEHOLDER, attrs: { 'aria-label': 'Instructions' } });
+  const draft = h('button', { type: 'button', className: 'subtle', textContent: 'Write with AI', title: 'Have the manager\'s AI write (or improve) the instructions, from the name and what it is for' });
+  const file = h('input', { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain', hidden: true });
+  const load = h('button', { type: 'button', className: 'subtle', textContent: 'Import…', title: 'Fill the instructions from a Markdown file (an agent\'s .md fills the name and what it is for from its header)' });
   const skills = skillPicker(undefined, { label: 'Add a skill to the role' });
   const give = check('Give it the session tools');
   const access = accessPicker({ onChange: () => { /* read on save */ } });
@@ -37,13 +43,26 @@ const parts = lazy(() => {
   const remove = sureButton('Delete', 'Delete it for good?', () => removeRole(), 'subtle');
   const form = h('div', { className: 'skill-form' },
     field('Name', name), field('What it is for', description),
-    h('label', {}, 'Instructions (Markdown)', instructions),
+    h('div', { className: 'skill-version-row' }, h('span', { className: 'field-name role-instructions-label', textContent: 'Instructions (Markdown)' }), draft, load, file),
+    instructions,
     h('div', { className: 'skills-row' }, h('span', { className: 'field-name', textContent: 'Skills it gives' }), skills.element),
     give.label, access.element, about);
   const dialog = makeDialog({ id: 'roles-dialog', title: 'Roles', className: 'wide-dialog', submit: 'Save', cancel: 'Close', onSubmit: () => save() },
     h('div', { className: 'skills-layout' }, h('div', { className: 'skill-side' }, add, items), form));
   dialog.extra.append(remove);
   give.box.addEventListener('change', () => show(access.element, give.box.checked));
+  draft.addEventListener('click', () => void writeWithAi());
+  load.addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const chosen = file.files?.[0];
+    file.value = '';
+    if (!chosen) return;
+    dialog.error();
+    if (chosen.size > MAX_ROLE_INSTRUCTIONS * 4) return dialog.error('That file is too big for a role.');
+    fillFrom(await chosen.text());
+  });
+  // A whole agent or role file pasted in: its header names it.
+  instructions.addEventListener('paste', () => setTimeout(() => { if (/^\uFEFF?---\s*\r?\n/.test(instructions.value)) fillFrom(instructions.value); }));
   for (const input of [name, description, instructions]) input.addEventListener('input', () => { if (note) { note = ''; renderHint(); } });
   const unsaved = (event: Event) => {
     if (!changed() || Date.now() < leaving) return;
@@ -53,8 +72,37 @@ const parts = lazy(() => {
   };
   dialog.dialog.addEventListener('cancel', unsaved);
   dialog.form.addEventListener('submit', event => { if ((event.submitter as HTMLButtonElement | null)?.value === 'cancel') unsaved(event); });
-  return { dialog, items, name, description, instructions, skills, give, access, about, remove };
+  return { dialog, items, name, description, instructions, draft, skills, give, access, about, remove };
 });
+
+/** A Markdown file's instructions in the form; a header (name, description) fills those where they are empty. */
+function fillFrom(text: string): void {
+  const p = parts();
+  const read = readSkillFile(text);
+  if (!p.name.value.trim() && read.name) p.name.value = read.name.slice(0, MAX_ROLE_NAME);
+  if (!p.description.value.trim() && read.description) p.description.value = read.description.slice(0, MAX_ROLE_DESCRIPTION);
+  const body = read.body.trim();
+  if (body.length > MAX_ROLE_INSTRUCTIONS) p.dialog.error(`Only the first ${MAX_ROLE_INSTRUCTIONS.toLocaleString('en')} characters fit in a role.`);
+  p.instructions.value = body.slice(0, MAX_ROLE_INSTRUCTIONS);
+}
+
+async function writeWithAi(): Promise<void> {
+  const p = parts();
+  p.draft.disabled = true;
+  p.draft.textContent = 'Writing…';
+  p.dialog.error();
+  try {
+    const { instructions } = await api<{ instructions: string }>('POST', '/api/roles/draft', {
+      name: p.name.value.trim(), description: p.description.value.trim(), instructions: p.instructions.value,
+    });
+    p.instructions.value = instructions;
+  } catch (e) {
+    p.dialog.error((e as Error).message);
+  } finally {
+    p.draft.disabled = false;
+    p.draft.textContent = 'Write with AI';
+  }
+}
 
 /** The form as the manager takes it. */
 function formValue(): Omit<Role, 'id' | 'createdAt' | 'updatedAt'> {
@@ -85,6 +133,7 @@ function renderHint(): void {
     tools && editing?.id ? `Saved with session tools: ${accessSummary(tools, companyName)}.` : '',
   ].filter(Boolean).join(' ');
   show(p.remove, !!editing?.id);
+  show(p.draft, !!app.state.assistant?.available);
   if (p.dialog.submit) p.dialog.submit.textContent = editing?.id ? 'Save' : 'Add role';
 }
 

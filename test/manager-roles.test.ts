@@ -62,6 +62,11 @@ test('roles are the owner\'s: made, listed, changed and deleted, each checked', 
     assert.equal((await s.send('DELETE', `/api/roles/${writer.json.id}`, 'master')).status, 403);
     assert.equal((await s.send('DELETE', `/api/roles/${writer.json.id}`, 'page')).status, 200);
     assert.equal((await s.send('DELETE', `/api/roles/${writer.json.id}`, 'page')).status, 404);
+
+    // Drafting instructions with AI: the owner's, and only where the manager has an AI.
+    assert.equal((await s.send('POST', '/api/roles/draft', s.as(app), { name: 'Lead' })).status, 403);
+    assert.equal((await s.send('POST', '/api/roles/draft', 'page', {})).status, 400);
+    assert.equal((await s.send('POST', '/api/roles/draft', 'page', { name: 'Lead', description: 'Runs a project' })).status, 503);
   } finally { await s.close(); }
 });
 

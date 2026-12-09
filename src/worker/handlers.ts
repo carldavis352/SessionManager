@@ -92,6 +92,8 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
             return { session: await sessions.start(request, id) };
           } catch (e) {
             if (given) await ctx.tools.remove(given).catch(() => {});
+            // A skill's files put in its folder before it started: not left behind.
+            if (id && !sessions.has(id)) await sessions.dropUnstarted(id).catch(() => {});
             throw e;
           } finally {
             if (given) starting.delete(given);
@@ -178,6 +180,15 @@ export function createHandler(ctx: WorkerContext): (message: ManagerMessage) => 
         return { repo: await ctx.repos.ask(message.path, message.ask) };
       });
       case 'enrolled': return ctx.enrolled?.(message.token, message.deviceId);
+      case 'skillFiles': return answer(message.requestId, async () => {
+        own(message.sessionId);
+        if (message.drop) {
+          await sessions.dropUnstarted(message.sessionId);
+          return {};
+        }
+        const placed = await sessions.skillFiles(message.sessionId, message.skillId, message.hash, message.files);
+        return placed.folder ? { skillFolder: placed.folder } : { missing: true };
+      });
       case 'sessionTools':
         if (!ctx.sessionTools) return;
         return void ctx.tools.set({ ...message.tokens, ...Object.fromEntries(starting) }, id => sessions.has(id) || starting.has(id))

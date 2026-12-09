@@ -54,7 +54,7 @@ export class Db {
   }
 
   /** Runs a write; returns the rows it changed and the id of a row it added. */
-  run(sql: string, ...params: (string | number | null)[]): { changes: number; lastId: number } {
+  run(sql: string, ...params: (string | number | null | Uint8Array)[]): { changes: number; lastId: number } {
     const r = this.stmt(sql).run(...params);
     return { changes: Number(r.changes), lastId: Number(r.lastInsertRowid) };
   }
