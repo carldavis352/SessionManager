@@ -1,6 +1,7 @@
 // Work is organised as companies, each with projects, each with tasks; skills are instructions the
 // owner keeps for a kind of work. Which repositories belong where is the owner's list (or one an AI
 // suggested and the owner accepted), never worked out from folders.
+import type { SkillFiles } from './skillfiles.ts';
 import type { RepoChangeKind } from './repos.ts';
 import type { ProviderName } from './sessions.ts';
 
@@ -115,6 +116,8 @@ export interface Skill {
   versions?: Partial<Record<SkillCli, string>>;
   /** An AI app or a session's tools that wrote it; absent: the owner's own (or saved by the owner since). */
   createdBy?: string;
+  /** The files it brings (imported as a zip), put in each session's folder when it is given; only the owner adds them. */
+  files?: SkillFiles;
   createdAt: string;
   updatedAt: string;
 }
@@ -129,7 +132,7 @@ export function skillText(skill: Pick<Skill, 'body' | 'versions'>, provider: Pro
 }
 
 /** A skill as lists show it, without its instructions. `clis`: those it has a version for; `anyCli`: it has one for the rest. */
-export type SkillInfo = Pick<Skill, 'id' | 'name' | 'description' | 'updatedAt' | 'createdBy'> & { size: number; clis?: SkillCli[]; anyCli: boolean };
+export type SkillInfo = Pick<Skill, 'id' | 'name' | 'description' | 'updatedAt' | 'createdBy'> & { size: number; clis?: SkillCli[]; anyCli: boolean; /** How many files it brings. */ files?: number };
 
 export interface Work {
   companies: Company[];

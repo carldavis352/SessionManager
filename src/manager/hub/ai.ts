@@ -6,14 +6,14 @@ import type { AssistantInfo, SessionSummary } from '../../shared/protocol/index.
 import { Ask, MAX_QUESTION_CHARS } from '../ai/ask.ts';
 import type { Assistant, AssistantBackend } from '../ai/assistant.ts';
 import { assistantInfo } from '../ai/assistant.ts';
-import { draftSkill } from '../ai/drafts.ts';
+import { draftRole, draftSkill } from '../ai/drafts.ts';
 import { DEFAULT_LIMITS, LimitError, Limiter, SYSTEM } from '../ai/limits.ts';
 import type { Limits, Who } from '../ai/limits.ts';
 import { SummaryService } from '../ai/summaries.ts';
 import type { SummaryEvent, SummaryOptions } from '../ai/summaries.ts';
 import type { World } from '../ai/world.ts';
 import { MAX_SKILL_CHARS } from '../text/skilltext.ts';
-import { isTerminal, skillClis } from '../../shared/protocol/index.ts';
+import { MAX_ROLE_DESCRIPTION, MAX_ROLE_INSTRUCTIONS, MAX_ROLE_NAME, isTerminal, skillClis } from '../../shared/protocol/index.ts';
 import type { SkillCli } from '../../shared/protocol/index.ts';
 import type { Dashboards } from './dashboards.ts';
 import type { HubContext } from './context.ts';
@@ -199,5 +199,15 @@ export class AI {
     if (f.cli !== undefined && f.cli !== null && !cli) throw new HubError(`cli is one of ${skillClis.join(', ')}`);
     if (!description && !text) throw new HubError('Say what the skill is for first');
     return this.call(who, backend => draftSkill(backend, { name, description, body: text, cli }));
+  }
+
+  /** The AI writes (or improves) a role's instructions from its name and what it is for. Nothing is saved. */
+  async draftRole(who: Who, body: unknown): Promise<{ instructions: string }> {
+    const f = fields(body);
+    const name = words(f.name, 'A name', MAX_ROLE_NAME, false);
+    const description = words(f.description, 'The description', MAX_ROLE_DESCRIPTION, false);
+    const instructions = words(f.instructions, 'The instructions', MAX_ROLE_INSTRUCTIONS, false);
+    if (!name && !description && !instructions) throw new HubError('Give the role a name or say what it is for first');
+    return this.call(who, backend => draftRole(backend, { name, description, instructions }));
   }
 }

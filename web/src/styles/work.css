@@ -104,6 +104,11 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .skill-form textarea { font: 13px/1.5 var(--mono); }
 .skill-version-row { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; }
 .skill-version-row label { flex: 1; min-width: 160px; }
+.role-instructions-label { flex: 1; align-self: center; }
+.skill-files-row { display: flex; align-items: flex-start; gap: 8px; }
+.skill-files-row .skill-files { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.skill-files-row:not(:has(:not([hidden]))) { display: none; }
+.skill-file-list ul { margin: 4px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; font: 12px/1.5 var(--mono); }
 
 /* A phone: the list or the board; the columns one above another, each folding to its heading. */
 @media (max-width: 760px) {

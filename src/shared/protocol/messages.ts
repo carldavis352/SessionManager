@@ -7,6 +7,7 @@ import type { DeviceInfo } from './devices.ts';
 import type { BrowseListing, DocFile, FolderListing } from './files.ts';
 import type { RepoAnswer, RepoAsk, RepoInfo } from './repos.ts';
 import type { PromptSource, ProviderName, RemoteControl, SessionInfo, SessionSummary, StartRequest, TmuxSession } from './sessions.ts';
+import type { SkillFile } from './skillfiles.ts';
 import type { BoardWork, Work } from './work.ts';
 
 /** A worker's answer to a manager request that carries a requestId. */
@@ -35,6 +36,10 @@ export interface WorkerReply {
   subagents?: SubagentInfo[];
   /** Only the latest of a long sub-agent's messages were sent. */
   cut?: boolean;
+  /** Where a skill's files are for a session (`skillFiles`). */
+  skillFolder?: string;
+  /** They are not there yet: send them (`skillFiles` without files). */
+  missing?: boolean;
 }
 
 /**
@@ -142,6 +147,12 @@ export type ManagerMessage =
    * longer lets anything connect as this device.
    */
   | { type: 'enrolled'; deviceId: string; token: string }
+  /**
+   * A skill's files, for a session (one it runs, or one about to start with this id): written in a
+   * hidden folder in its documents folder unless the same ones (hash) are there. Without files only
+   * asks whether they are; the reply has the folder, or `missing`.
+   */
+  | { type: 'skillFiles'; requestId: string; sessionId: string; skillId: string; hash: string; files?: SkillFile[]; /** Take away the skills' files put for a session that did not start (skillId and hash are not used). */ drop?: boolean }
   /** Make a new Claude conversation holding `from` up to and including message `at`; the reply's `forked` is its ID. */
   | { type: 'fork'; requestId: string; provider: ProviderName; cwd: string; from: string; at: string; model?: string };
 

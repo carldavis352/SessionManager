@@ -66,6 +66,7 @@ export function deviceInfoBuilder(source: DeviceSource): () => Promise<DeviceInf
       fullChat: true,
       subagents: true,
       remoteControl: true,
+      skillFiles: true,
       cliHealth: true,
       // The Repos view: what git here lets the page do.
       ...(source.git?.() ? REPOS : {}),

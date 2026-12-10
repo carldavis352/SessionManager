@@ -99,4 +99,9 @@ export const MIGRATIONS: string[] = [
   CREATE TABLE session_roles (session_id TEXT PRIMARY KEY, role_id TEXT NOT NULL, given_at TEXT NOT NULL);
   CREATE INDEX session_roles_role ON session_roles (role_id);
   `,
+  // 5: the files a skill brings (imported as a zip): what they are (JSON SkillFiles) and their contents.
+  `
+  ALTER TABLE skills ADD COLUMN files TEXT;
+  CREATE TABLE skill_files (skill_id TEXT NOT NULL, path TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (skill_id, path));
+  `,
 ];

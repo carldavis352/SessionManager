@@ -201,7 +201,7 @@ const sessions = new SessionManager({
 const device: DeviceInfo = {
   id: 'demo-workstation', name: 'workstation', hostname: 'workstation', platform: world ? process.platform : 'linux', arch: 'x64', clis, roots: [root],
   ...(world ? { tailscaleIp: '100.64.0.12', chooseModel: true, forks: true } : {}),
-  remoteControl: true, browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true, docs: true,
+  remoteControl: true, skillFiles: true, browse: true, browseFiles: true, uploads: true, attachFiles: true, uploadFolders: true, addDirs: true, toolSteps: true, fullChat: true, docs: true,
   ...(repos ? { repos: true, commits: true, sync: true, findFiles: true, createFiles: true, discardChanges: true, switchBranches: true, discardLeft: true, compareBranches: true, commitEmail: true } : {}),
 };
 const url = `ws://127.0.0.1:${actualPort}/worker`;

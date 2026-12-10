@@ -55,7 +55,7 @@ const githubHealth = shape({ checkedAt: text, git: opt(anyObject), gh: opt(anyOb
 const capabilities = [
   'browse', 'uploads', 'repos', 'commits', 'sync', 'findFiles', 'addDirs', 'chooseModel', 'switchModel', 'carryDocs', 'createFiles', 'discardChanges',
   'switchBranches', 'discardLeft', 'compareBranches', 'attachFiles', 'uploadFolders', 'browseFiles', 'commitEmail', 'docs',
-  'toolSteps', 'forks', 'fullChat', 'cliHealth', 'githubHealth', 'sessionTools', 'subagents', 'remoteControl',
+  'toolSteps', 'forks', 'fullChat', 'cliHealth', 'githubHealth', 'sessionTools', 'subagents', 'remoteControl', 'skillFiles',
 ] as const;
 
 export const deviceInfo = shape({
@@ -84,4 +84,5 @@ export const replyFields: Record<string, Check> = {
   requestId: id, ok: bool, error: optText, session: opt(sessionInfo), folders: opt(folderListing), browse: opt(browseListing),
   terminals: opt(someOf(tmuxSession)), file: optText, text: optText, repos: opt(someOf(repoInfo)), repo: opt(anyObject),
   doc: opt(docFile), forked: optId, chat: opt(list(chatMessage)), subagents: opt(someOf(subagentInfo)), cut: optBool,
+  skillFolder: optText, missing: optBool,
 };

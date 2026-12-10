@@ -1,5 +1,5 @@
 // Settings, access tokens' listings, skills, and claude.ai artifacts the sessions mentioned.
-import type { AccessToken, AccessTokenKind, ArtifactLink, Skill, ToolAccess } from '../../shared/protocol/index.ts';
+import type { AccessToken, AccessTokenKind, ArtifactLink, Skill, SkillFiles, ToolAccess } from '../../shared/protocol/index.ts';
 import { checkToolAccess } from '../../shared/protocol/index.ts';
 import type { Db } from './db.ts';
 
@@ -107,10 +107,13 @@ export class SkillStore {
     return this.db.all('SELECT * FROM skills ORDER BY name COLLATE NOCASE, created_at').map(r => {
       let versions: Skill['versions'];
       try { versions = r.versions ? JSON.parse(String(r.versions)) : undefined; } catch { versions = undefined; }
+      let files: SkillFiles | undefined;
+      try { files = r.files ? JSON.parse(String(r.files)) : undefined; } catch { files = undefined; }
       return {
         id: String(r.id), name: String(r.name), description: String(r.description), body: String(r.body),
         createdAt: String(r.created_at), updatedAt: String(r.updated_at), ...(versions && Object.keys(versions).length ? { versions } : {}),
         ...(r.created_by ? { createdBy: String(r.created_by) } : {}),
+        ...(files?.paths?.length ? { files } : {}),
       };
     });
   }
@@ -119,12 +122,24 @@ export class SkillStore {
     return this.list().find(s => s.id === id);
   }
 
-  save(s: Skill): void {
+  /** files: its files' contents, replacing those it had (null: it has none now); absent: as they were. */
+  save(s: Skill, files?: Map<string, Buffer> | null): void {
     const versions = s.versions && Object.keys(s.versions).length ? JSON.stringify(s.versions) : null;
-    this.db.run(`INSERT INTO skills (id, name, description, body, created_at, updated_at, versions, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, body = excluded.body,
-      updated_at = excluded.updated_at, versions = excluded.versions, created_by = excluded.created_by`,
-    s.id, s.name, s.description, s.body, s.createdAt, s.updatedAt, versions, s.createdBy ?? null);
+    this.db.tx(() => {
+      this.db.run(`INSERT INTO skills (id, name, description, body, created_at, updated_at, versions, created_by, files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, body = excluded.body,
+        updated_at = excluded.updated_at, versions = excluded.versions, created_by = excluded.created_by, files = excluded.files`,
+      s.id, s.name, s.description, s.body, s.createdAt, s.updatedAt, versions, s.createdBy ?? null, s.files ? JSON.stringify(s.files) : null);
+      if (files === undefined) return;
+      this.db.run('DELETE FROM skill_files WHERE skill_id = ?', s.id);
+      for (const [path, data] of files ?? []) this.db.run('INSERT INTO skill_files (skill_id, path, data) VALUES (?, ?, ?)', s.id, path, data);
+    });
+  }
+
+  /** A skill's files' contents, by path. */
+  files(id: string): Map<string, Buffer> {
+    return new Map(this.db.all('SELECT path, data FROM skill_files WHERE skill_id = ? ORDER BY path', id)
+      .map(r => [String(r.path), Buffer.from(r.data as Uint8Array)]));
   }
 
   /** Off every task and session it was given to (what a session was told stays told). */
@@ -132,6 +147,7 @@ export class SkillStore {
     this.db.tx(() => {
       this.db.run('DELETE FROM task_skills WHERE skill_id = ?', id);
       this.db.run('DELETE FROM session_skills WHERE skill_id = ?', id);
+      this.db.run('DELETE FROM skill_files WHERE skill_id = ?', id);
       this.db.run('DELETE FROM skills WHERE id = ?', id);
     });
   }

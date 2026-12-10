@@ -11,6 +11,10 @@ import { COMMIT_EMAIL, GIT_EMAIL } from './repos.ts';
 import type { RepoAskKind } from './repos.ts';
 import { promptSources } from './sessions.ts';
 import { MAX_CARRIED_BYTES, MAX_CARRIED_DOCS } from './files.ts';
+import { MAX_SKILL_FILES, MAX_SKILL_FILES_BYTES, MAX_SKILL_PATH, skillFilesHashPattern } from './skillfiles.ts';
+
+/** The hash naming a skill's files (hex SHA-256). */
+const skillHash: Check = (v, at) => (typeof v === 'string' && skillFilesHashPattern.test(v) ? undefined : `${at} must be a hash (64 hex digits)`);
 import { chatMessage, deviceInfo, effort, model, provider, remoteControl, replyFields, sessionInfo, toolStep } from './shapes.ts';
 
 /** Terminal sizes a page or the manager may ask for. */
@@ -133,6 +137,7 @@ const managerShapes: Record<ManagerMessage['type'], Check> = {
   readerMaps: shape({ maps: shape({ agy: opt(anyObject) }) }),
   sessionTools: shape({ tokens: record(str(4096), 10_000, id) }),
   enrolled: shape({ deviceId: id, token: str(512) }),
+  skillFiles: request({ sessionId: id, skillId: id, hash: skillHash, drop: optBool, files: opt(list(shape({ path: str(MAX_SKILL_PATH), data: str(Math.ceil(MAX_SKILL_FILES_BYTES * 4 / 3) + 4) }), MAX_SKILL_FILES)) }),
   fork: request({ provider, cwd: text, from: id, at: id, model: opt(model) }),
 };
 

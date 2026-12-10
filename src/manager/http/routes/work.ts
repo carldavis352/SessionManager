@@ -1,8 +1,12 @@
 // The owner's work and settings: companies, projects, tasks and their notes, sessions asked for more
 // on a task, tasks given to the overseer, skills, the task instructions, and the model each CLI starts with.
 import type { Router } from '../router.ts';
+import { MAX_SKILL_ZIP_BYTES } from '../../../shared/protocol/index.ts';
 
 const ok = { ok: true };
+
+/** A zip of a skill folder, base64, in JSON. */
+const ZIP_LIMIT = Math.ceil(MAX_SKILL_ZIP_BYTES / 3) * 4 + 4096;
 
 export function workRoutes(router: Router): void {
   router.get('/api/work', r => r.hub.tasks.work());
@@ -38,6 +42,8 @@ export function workRoutes(router: Router): void {
   // An AI app or a session's tools may add a skill (written down under its name, as every change
   // they make is); changing or deleting one stays the owner's.
   router.post('/api/skills', async r => r.hub.skills.add(await r.body(), r.caller), { status: 201 });
+  // A skill folder as a zip: read and kept for the form until the skill is saved with it (files).
+  router.post('/api/skills/unpack', async r => r.hub.skills.files.unpack(await r.body(ZIP_LIMIT)), { scope: 'owner', limit: ZIP_LIMIT });
   router.patch('/api/skills/:id', async r => r.hub.skills.update(r.params[0]!, await r.body()), { scope: 'owner' });
   router.delete('/api/skills/:id', r => { r.hub.skills.delete(r.params[0]!); return ok; }, { scope: 'owner' });
   router.put('/api/overseer/skills', async r => ({ skills: await r.hub.skills.setOverseerSkills((await r.body()).skills) }), { scope: 'owner' });

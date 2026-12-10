@@ -52,6 +52,7 @@ export const skillTools: Tool[] = [
         own.length ? `Versions of its own for: ${own.join(', ')}${skill.body.trim() ? '; the rest get the one for any CLI' : ' (no others get it)'}. ` +
           `This is ${which && skill.versions?.[which as SkillCli] ? `the ${which} version` : 'the one for any CLI'}.` : '',
         body,
+        skill.files ? `It comes with ${skill.files.paths.length === 1 ? 'a file' : `${skill.files.paths.length} files`}, put in a folder of its own for each session given it (which is told where): ${skill.files.paths.slice(0, 40).join(', ')}${skill.files.paths.length > 40 ? ', …' : ''}.` : '',
       ].filter(Boolean).join('\n\n');
     },
   },
