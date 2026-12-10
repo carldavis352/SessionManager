@@ -9,6 +9,7 @@ export * from './work.ts';
 export * from './access.ts';
 export * from './remote.ts';
 export * from './roles.ts';
+export * from './skillfiles.ts';
 export * from './dashboard.ts';
 export * from './messages.ts';
 export { checkBrowserMessage, checkManagerMessage, checkWorkerMessage, isBrowserMessage, isManagerMessage, isWorkerMessage, parseMessage } from './validate.ts';

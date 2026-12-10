@@ -1,6 +1,7 @@
 // New files and folders in a copy, and files uploaded into it (chosen, or dropped, whole folders
 // too): sent to the device in base64, up to 20 MB a file. Nothing inside a .git folder is sent, and
 // a file that is there already is written over only when the owner ticks the box.
+import { base64Of } from '../../lib/base64.ts';
 import { MAX_UPLOAD_BYTES } from '../../../../src/shared/protocol/index.ts';
 import { h } from '../../lib/dom.ts';
 import { cleanPath, parentOf, plural, sizeText } from '../../logic/repoboard.ts';
@@ -140,13 +141,6 @@ function renderUploads(): void {
   submit.textContent = busy ? 'Uploading…' : left.length && done ? `Upload the other ${left.length}` : 'Upload';
   for (const control of [p.dir, p.replace.box, p.files, p.folder]) control.disabled = busy;
 }
-
-const base64Of = (file: File): Promise<string> => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
-  reader.onerror = () => reject(new Error('This browser could not read it'));
-  reader.readAsDataURL(file);
-});
 
 /** Uploads what waits; the dialog stays open to say how each went. */
 async function upload(): Promise<boolean> {

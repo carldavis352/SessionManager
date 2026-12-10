@@ -62,9 +62,10 @@ export class Tasks {
   }
 
   private skillInfos(): BoardWork['skills'] {
-    return this.skills.list().map(({ id, name, description, updatedAt, body, versions, createdBy }) => ({
+    return this.skills.list().map(({ id, name, description, updatedAt, body, versions, createdBy, files }) => ({
       id, name, description, updatedAt, size: Math.max(body.length, ...Object.values(versions ?? {}).map(v => v.length)),
       anyCli: !!body.trim(), ...(versions ? { clis: skillClis.filter(c => versions[c]) } : {}), ...(createdBy ? { createdBy } : {}),
+      ...(files ? { files: files.paths.length } : {}),
     }));
   }
 

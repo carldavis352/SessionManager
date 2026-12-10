@@ -1,4 +1,5 @@
 // Starting, stopping, resuming, restarting, forking and removing sessions.
+import { randomUUID } from 'node:crypto';
 import type { ModelChoice, Role, SessionInfo, StartRequest } from '../../shared/protocol/index.ts';
 import { effortPattern, isProviderName, isTerminal, modelPattern, skillText } from '../../shared/protocol/index.ts';
 import { normPath } from '../../shared/transcripts/paths.ts';
@@ -126,31 +127,7 @@ export class Sessions {
     // A role's skills too, those written for this CLI (the owner chose them for the role, not for it).
     if (options.role) skills = [...skills, ...this.skills.named(options.role.skills).filter(s => !skills.some(x => x.id === s.id) && skillText(s, request.provider))];
     if (tasks.length) request = { ...request, prompt: withContext(request.prompt, this.contextFor(ids)) };
-    if (skills.length) request = { ...request, prompt: withSkills(request.prompt, skills, request.provider) };
-    const role = options.role ? roleText(options.role) : '';
-    if (role) request = { ...request, prompt: request.prompt?.trim() ? `${role}
-
-${request.prompt.trimEnd()}` : role };
-    // The email to commit with where it works, when the company of a repository there has one.
-    if (!isTerminal(request.provider) && request.prompt?.trim() && typeof request.cwd === 'string' && request.cwd.trim()) {
-      const others = Array.isArray(request.dirs) ? request.dirs.filter((d): d is string => typeof d === 'string') : [];
-      request = { ...request, prompt: withCommitEmail(request.prompt, await this.emailsAt(deviceId, [request.cwd, ...others])) };
-    }
-    if (tasks.length) {
-      const instructions = this.tasks.instructions().text + (keepGoing ? `\n${KEEP_GOING_INSTRUCTION}` : '');
-      request = { ...request, prompt: taskBrief(request.prompt, instructions, ids, !!options.review) };
-    }
-    // The whole first prompt as composed (the caller's words, notes, skills, the task's brief) is
-    // text only. A tool's cannot start as a command, and nor can one the manager put together: a
-    // task's title or a skill an AI wrote is not the owner typing.
-    const composed = tasks.length > 0 || skills.length > 0 || !!role;
-    if (request.prompt !== undefined) {
-      const clean = promptText(request.prompt);
-      request = { ...request, prompt: !clean.trim() ? undefined : caller.owner && !composed ? clean : toolPromptText(clean) };
-    }
-    if ((request.prompt?.length ?? 0) > MAX_PROMPT) {
-      throw new HubError(`The prompt is too long with what the manager adds (${request.prompt!.length.toLocaleString('en')} characters; at most ${MAX_PROMPT.toLocaleString('en')}).`);
-    }
+    // What can be checked before anything is put on the device (a skill's files).
     if (isTerminal(request.provider)) request = { ...request, cwd: '' };
     else if (typeof request.cwd !== 'string' || !request.cwd.trim() || request.cwd.length > 4096) throw new HubError('Folder is required');
     const dirs = request.dirs ?? [];
@@ -160,14 +137,50 @@ ${request.prompt.trimEnd()}` : role };
     if (!this.ctx.online(deviceId)) throw new HubError('Device is offline', 409);
     const device = this.ctx.device(deviceId);
     if (dirs.length && !device?.addDirs) throw new HubError(`The app on ${device?.name ?? 'that device'} is too old to open several repositories in one session.`, 409);
-    const choice = this.models.for(request, device);
-    const remoteControl = isTerminal(request.provider) ? undefined : this.ctx.remote.forStart(deviceId, request.provider, remoteWanted, name);
-    const { dirs: _d, model: _m, effort: _e, remoteControl: _r, ...rest } = request;
-    request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, ...(remoteControl ? { remoteControl } : {}), startedBy: caller.by, ...(request.prompt ? { source: caller.owner && !composed ? 'owner' as const : 'tool' as const } : {}) };
-    const typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
-    if (typed) request = { ...request, prompt: undefined };
-    const planned = options.planned && !isTerminal(request.provider) ? { id: options.planned.id, tools: options.planned.token } : {};
-    const started = await this.ctx.request(deviceId, { type: 'start', ...request, ...planned });
+    // A skill's files go in the new session's folder before it starts (so it has an id already),
+    // once nothing else here can refuse it; taken away again if it does not start after all.
+    const newId = skills.some(s => s.files) ? options.planned?.id ?? randomUUID() : options.planned?.id;
+    const placed = newId && skills.some(s => s.files) ? await this.skills.files.place(deviceId, newId, skills) : undefined;
+    let typed: string | undefined;
+    let started: SessionInfo | undefined;
+    try {
+      if (skills.length) request = { ...request, prompt: withSkills(request.prompt, skills, request.provider, placed) };
+      const role = options.role ? roleText(options.role) : '';
+      if (role) request = { ...request, prompt: request.prompt?.trim() ? `${role}
+
+  ${request.prompt.trimEnd()}` : role };
+      // The email to commit with where it works, when the company of a repository there has one.
+      if (!isTerminal(request.provider) && request.prompt?.trim() && typeof request.cwd === 'string' && request.cwd.trim()) {
+        const others = Array.isArray(request.dirs) ? request.dirs.filter((d): d is string => typeof d === 'string') : [];
+        request = { ...request, prompt: withCommitEmail(request.prompt, await this.emailsAt(deviceId, [request.cwd, ...others])) };
+      }
+      if (tasks.length) {
+        const instructions = this.tasks.instructions().text + (keepGoing ? `\n${KEEP_GOING_INSTRUCTION}` : '');
+        request = { ...request, prompt: taskBrief(request.prompt, instructions, ids, !!options.review) };
+      }
+      // The whole first prompt as composed (the caller's words, notes, skills, the task's brief) is
+      // text only. A tool's cannot start as a command, and nor can one the manager put together: a
+      // task's title or a skill an AI wrote is not the owner typing.
+      const composed = tasks.length > 0 || skills.length > 0 || !!role;
+      if (request.prompt !== undefined) {
+        const clean = promptText(request.prompt);
+        request = { ...request, prompt: !clean.trim() ? undefined : caller.owner && !composed ? clean : toolPromptText(clean) };
+      }
+      if ((request.prompt?.length ?? 0) > MAX_PROMPT) {
+        throw new HubError(`The prompt is too long with what the manager adds (${request.prompt!.length.toLocaleString('en')} characters; at most ${MAX_PROMPT.toLocaleString('en')}).`);
+      }
+      const choice = this.models.for(request, device);
+      const remoteControl = isTerminal(request.provider) ? undefined : this.ctx.remote.forStart(deviceId, request.provider, remoteWanted, name);
+      const { dirs: _d, model: _m, effort: _e, remoteControl: _r, ...rest } = request;
+      request = { ...rest, ...(dirs.length ? { dirs } : {}), ...choice, ...(remoteControl ? { remoteControl } : {}), startedBy: caller.by, ...(request.prompt ? { source: caller.owner && !composed ? 'owner' as const : 'tool' as const } : {}) };
+      typed = device?.platform === 'win32' && !isTerminal(request.provider) && (request.prompt?.length ?? 0) > WINDOWS_PROMPT_ARG ? request.prompt : undefined;
+      if (typed) request = { ...request, prompt: undefined };
+      const planned = options.planned && !isTerminal(request.provider) ? { id: options.planned.id, tools: options.planned.token } : newId ? { id: newId } : {};
+      started = await this.ctx.request(deviceId, { type: 'start', ...request, ...planned });
+    } catch (e) {
+      if (placed && newId) this.skills.files.drop(deviceId, newId);
+      throw e;
+    }
     if (!started) throw new HubError('Worker did not return a session', 502);
     const asked = (request.cols ?? 0) > 1 && (request.rows ?? 0) > 1;
     this.ctx.terminal(started.id).size = asked ? { cols: request.cols!, rows: request.rows! } : DEFAULT_SIZE;

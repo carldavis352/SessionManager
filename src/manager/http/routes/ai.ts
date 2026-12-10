@@ -19,6 +19,7 @@ export function aiRoutes(router: Router): void {
   router.post('/api/sessions/:id/ask', async r => r.hub.ai.askSession(whoIs(r), r.params[0]!, await r.body()));
   router.post('/api/ask', async r => r.hub.ai.askAll(whoIs(r), await r.body()));
 
+  router.post('/api/roles/draft', async r => r.hub.ai.draftRole(whoIs(r), await r.body(128 * 1024)), { scope: 'owner' });
   router.post('/api/skills/draft', async r => r.hub.ai.draftSkill(whoIs(r), await r.body(256 * 1024)), { scope: 'owner' });
   router.post('/api/tasks/suggest-repos', async r => r.hub.filing.suggestForTask(whoIs(r), await r.body(64 * 1024)));
   router.post('/api/repos/suggest', async r => r.hub.filing.suggest(whoIs(r), await r.body()));
