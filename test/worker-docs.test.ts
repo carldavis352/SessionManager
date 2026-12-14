@@ -39,6 +39,7 @@ test('a session\'s documents are listed newest first, without hidden ones, and r
     await assert.rejects(readDoc(root, ID, 'out/secret.txt'), /Which document/);
     // What it is told: its folder, in words cmd.exe passes through as they are.
     assert.ok(docsNote(folder).includes(folder));
+    assert.match(docsNote(folder), /not a scratchpad/);
     assert.doesNotMatch(docsNote('X'), /["&|<>^%!`]/);
     // Removed with the session, and nothing else.
     await removeDocs(root, '..');

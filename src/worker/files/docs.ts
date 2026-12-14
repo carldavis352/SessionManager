@@ -23,6 +23,8 @@ export function docsNote(folder: string): string {
     `and is not a change to the project, such as a report, findings, notes, a plan, a draft, a checklist or a list, ` +
     `write it as a file in ${folder}, as Markdown for text, and name the file in your reply. ` +
     `Files there show on their page for this session with Copy and Download, so they do not have to look for them. ` +
+    `This folder, not a scratchpad or temporary folder, is where such documents go: a scratchpad is only for your own working files ` +
+    `that the owner will not read, and they cannot see it. ` +
     `Keep such documents out of the project and other folders, unless they ask for that.`;
 }
 
