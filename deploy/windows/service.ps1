@@ -81,6 +81,32 @@ function Stop-Part {
   Get-Part | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
+# Takes out what an install made: the service, its program and the task.
+function Remove-Part {
+  Stop-Part
+  if (Get-Service $Name -ErrorAction SilentlyContinue) { Invoke-Sc delete $Name | Out-Null }
+  try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop } catch {}
+  Remove-Item $exe -Force -ErrorAction SilentlyContinue
+}
+
+# Whether the service got the part running: Windows may refuse to run a task for an account before it
+# signs in (S4U; the task then never runs, result 0x41303). Waits up to $Seconds for the part's
+# process, or for the task to have run at all.
+function Wait-Started([int]$Seconds) {
+  for ($i = 0; $i -lt $Seconds; $i++) {
+    if (@(Get-Part).Count) { return $null }
+    Start-Sleep -Seconds 1
+  }
+  $info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+  if (-not $info) { return 'no task' }
+  $code = [int64]$info.LastTaskResult
+  if ($code -lt 0) { $code += 4294967296 }
+  # Never run (0x41303), or Windows could not start it (an error code, like a logon refused: 0x8...).
+  # Any other result is the part's own exit: it ran and stopped already, which its log explains.
+  if ($code -eq 0x41303 -or $code -ge 2147483648) { return ('0x{0:X}' -f $code) }
+  return $null
+}
+
 # The command the task runs. With -Loop it starts node again whenever it exits (Task Scheduler's own
 # restart does not cover a process that crashes); the service does that itself otherwise. Windows
 # PowerShell writes UTF-16 unless told otherwise; the log rolls over once at 5 MB.
@@ -134,10 +160,7 @@ try {
     }
     'uninstall' {
       if ($DryRun) { Say "Would stop the $Role, remove the service '$Name' (if there is one) and the task '$TaskName', and keep $DataDir."; break }
-      Stop-Part
-      if (Get-Service $Name -ErrorAction SilentlyContinue) { Invoke-Sc delete $Name | Out-Null }
-      try { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop } catch {}
-      Remove-Item $exe -Force -ErrorAction SilentlyContinue
+      Remove-Part
       Say "Removed '$TaskName'$(if ($Mode -eq 'service') { " and the service '$Name'" }). Settings and data are kept in $DataDir."
     }
     'install' {
@@ -197,6 +220,12 @@ try {
         Invoke-Sc sdset $Name $access | Out-Null
       }
       Start-Service $Name
+      $refused = Wait-Started 45
+      if ($refused) {
+        # Not left installed and never running: taken out again, and the reason said.
+        Remove-Part
+        throw "The service started, but Windows did not run the $Role for $User before sign-in (task result $refused), so nothing was left installed. Some accounts cannot run tasks that way. Start it when you sign in instead: session-manager service install --role $Role --mode task"
+      }
       Say "The service '$Name' is installed and running, and starts with Windows. It runs the $Role as $User. Log: $log"
     }
   }
