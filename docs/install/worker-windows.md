@@ -24,12 +24,13 @@ Run `session-manager-setup-<version>.exe` from the project's Releases page.
 
 1. Choose **Worker** (keep **Session tools for AI apps** to get the `session-manager` command).
 2. Leave **Start at boot** on to run it as a small Windows service that starts before anyone signs
-   in; turn it off to start it when you sign in instead.
+   in; turn it off to start it when you sign in instead. If Windows will not run it for your
+   account before sign-in, the installer says so and starts it when you sign in instead.
 3. Enter the manager's address as the dashboard is opened (`https://manager.example.ts.net:7443`).
    The folders sessions may run in default to `%USERPROFILE%\github` when it exists.
 4. A window asks for the pairing code (so it is never on a command line or in the setup log), then
    shows the computer joining and the service starting. If something fails, it stays open to say
-   why. When updating, answer no to joining again to keep the computer as it is.
+   why.
 
 It always installs into Program Files, which only administrators can change: the folder is on the
 machine's PATH and run by a service.
@@ -76,8 +77,22 @@ installing it asks for administrator approval once. `--dry-run` prints what woul
 
 ## Upgrading
 
-Run the newer installer: it stops the worker, replaces the app, keeps your settings (answer no to
-joining again) and starts it again. For a git copy: `git pull --ff-only`, `npm ci --omit=dev`, then
+Run the newer installer. It sees that the computer is joined, so it skips the manager's address
+and the pairing code, replaces the app, keeps your settings, and starts the worker again the way
+it started before (at boot or at sign-in, even if you changed that with `service install --mode`).
+Change **Start at boot** on the tasks page only to switch.
+
+It can run unattended too:
+
+```powershell
+# An upgrade: nothing else is needed.
+session-manager-setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES
+# Switch how it starts while upgrading: /MERGETASKS="atboot" (at boot) or /MERGETASKS="!atboot" (at sign-in).
+# A first install: the address and folders as parameters; a window still asks for the pairing code.
+session-manager-setup-<version>.exe /SILENT /TYPE=worker /URL=https://manager.example.ts.net:7443 /ROOTS=C:\src
+```
+
+For a git copy: `git pull --ff-only`, `npm ci --omit=dev`, then
 `session-manager service restart` (no administrator rights needed).
 
 ## Uninstalling
