@@ -7,6 +7,9 @@
 ; worker joins, or the manager is set up, in a window that shows what happens (it asks for the
 ; pairing code itself, so the code is never on a command line or in the setup log), and either is
 ; started as a scheduled task (at sign-in) or a service (at boot).
+; An upgrade (the part has its settings already) only replaces the files and starts the part again
+; the way it was started before, with no questions, so /SILENT and /VERYSILENT need nothing else.
+; A first install can be unattended too: /URL=, /ROOTS= and /PORT= fill in the pages.
 ; It always installs into Program Files: the folder is put on the machine's PATH and run by a
 ; service, so it must not be one an ordinary account can change.
 ; Uninstalling stops and removes them and the app; settings and data are kept unless asked.
@@ -33,6 +36,9 @@ AppPublisher=Session Manager contributors
 DefaultDirName={autopf}\Session Manager
 DisableDirPage=yes
 UsePreviousAppDir=no
+; How each part starts is read from what is installed (see PresetMode), not from the last run of Setup:
+; it may have been changed since with `session-manager service install --mode`.
+UsePreviousTasks=no
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename=session-manager-setup-{#AppVersion}
@@ -98,6 +104,51 @@ const
 var
   WorkerPage: TInputQueryWizardPage;
   ManagerPage: TInputQueryWizardPage;
+  { What is set up already, found before PrepareToInstall takes the old copy out of Task Scheduler. }
+  WorkerJoined, ManagerSetUp: Boolean;
+  { How each part starts now: 'service', 'task', or '' (not installed as either). }
+  WorkerWas, ManagerWas: String;
+  { The tasks page was given the mode found; whether "Start at boot" was ticked then. }
+  Preset, PresetBoot: Boolean;
+
+{ The settings folder of the person installing: the one the last install noted, else this account's. }
+function DataDir: String;
+var
+  Profile: String;
+begin
+  Result := GetEnv('SM_DATA_DIR');
+  if Result <> '' then exit;
+  if not RegQueryStringValue(HKLM, ProfileKey, 'Profile', Profile) or not DirExists(Profile) then
+    Profile := ExpandConstant('{%USERPROFILE}');
+  Result := Profile + '\.session-manager';
+end;
+
+{ How a part starts now: its service (which starts its task at boot), only its task (at sign-in), or neither. }
+function StartedAs(const Role: String): String;
+var
+  Service, Task: String;
+  Code: Integer;
+begin
+  Result := '';
+  if Role = 'manager' then Service := 'session-manager' else Service := 'session-manager-worker';
+  Task := 'Session Manager (' + Role + ')';
+  if RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\' + Service) then
+    Result := 'service'
+  else if Exec(ExpandConstant('{sys}\schtasks.exe'), '/Query /TN "' + Task + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Result := 'task';
+  Log(Role + ' starts now as: ' + Result);
+end;
+
+{ /TASKS= or /MERGETASKS= on the command line: the person running Setup chose the start mode. }
+function TasksGiven: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if (Pos('/TASKS=', Uppercase(ParamStr(I))) = 1) or (Pos('/MERGETASKS=', Uppercase(ParamStr(I))) = 1) then
+      Result := True;
+end;
 
 procedure InitializeWizard;
 begin
@@ -110,13 +161,42 @@ begin
     'The port the dashboard listens on.',
     'Keep 7400 unless something else uses it (another copy of Session Manager, say). An existing manager keeps its tokens.');
   ManagerPage.Add('Port:', False);
-  ManagerPage.Values[0] := '7400';
+  { For an unattended first install; the pages check them as if they were typed. }
+  WorkerPage.Values[0] := ExpandConstant('{param:URL|}');
+  WorkerPage.Values[1] := ExpandConstant('{param:ROOTS|}');
+  ManagerPage.Values[0] := ExpandConstant('{param:PORT|7400}');
+
+  WorkerJoined := FileExists(DataDir + '\worker.json');
+  ManagerSetUp := FileExists(DataDir + '\manager.json');
+  WorkerWas := StartedAs('worker');
+  ManagerWas := StartedAs('manager');
+  Log('Settings in ' + DataDir + ': worker joined ' + IntToStr(Ord(WorkerJoined)) + ', manager set up ' + IntToStr(Ord(ManagerSetUp)));
 end;
 
+{ A part set up already keeps its settings: its page (and the check of what is typed there) is skipped. }
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := ((PageID = WorkerPage.ID) and not WizardIsComponentSelected('worker'))
-    or ((PageID = ManagerPage.ID) and not WizardIsComponentSelected('manager'));
+  Result := ((PageID = WorkerPage.ID) and (not WizardIsComponentSelected('worker') or WorkerJoined))
+    or ((PageID = ManagerPage.ID) and (not WizardIsComponentSelected('manager') or ManagerSetUp));
+end;
+
+{ The first time the tasks page comes up (it does on a silent install too, after the command line's
+  tasks are applied), "Start at boot" is set to how the part starts now, unless the command line chose. }
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Was: String;
+begin
+  if (CurPageID <> wpSelectTasks) or Preset then exit;
+  Preset := True;
+  if not TasksGiven then
+  begin
+    Was := '';
+    if WizardIsComponentSelected('worker') then Was := WorkerWas;
+    if (Was = '') and WizardIsComponentSelected('manager') then Was := ManagerWas;
+    if Was = 'service' then WizardSelectTasks('atboot')
+    else if Was = 'task' then WizardSelectTasks('!atboot');
+  end;
+  PresetBoot := WizardIsTaskSelected('atboot');
 end;
 
 { Only characters an address may have, and never a quote. }
@@ -145,12 +225,12 @@ begin
     if ((Pos('http://', Lowercase(Url)) <> 1) and (Pos('https://', Lowercase(Url)) <> 1))
       or not SafeText(Url, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/-_[]%') then
     begin
-      MsgBox('Give the manager''s address as the dashboard is opened, starting with http:// or https://.', mbError, MB_OK);
+      SuppressibleMsgBox('Give the manager''s address as the dashboard is opened, starting with http:// or https:// (unattended: /URL=).', mbError, MB_OK, IDOK);
       Result := False;
     end
     else if Pos('"', WorkerPage.Values[1]) > 0 then
     begin
-      MsgBox('A folder cannot have a " in it.', mbError, MB_OK);
+      SuppressibleMsgBox('A folder cannot have a " in it.', mbError, MB_OK, IDOK);
       Result := False;
     end;
   end;
@@ -159,15 +239,30 @@ begin
     Port := StrToIntDef(Trim(ManagerPage.Values[0]), 0);
     if (Port < 1) or (Port > 65535) then
     begin
-      MsgBox('The port is a number from 1 to 65535.', mbError, MB_OK);
+      SuppressibleMsgBox('The port is a number from 1 to 65535 (unattended: /PORT=).', mbError, MB_OK, IDOK);
       Result := False;
     end;
   end;
 end;
 
-function Mode: String;
+{ How a part is started after copying: as it was, unless the start mode was chosen (on the command
+  line, or by changing "Start at boot" on the tasks page); a new part as "Start at boot" says. }
+function Mode(const Was: String): String;
 begin
-  if WizardIsTaskSelected('atboot') then Result := 'service' else Result := 'task';
+  if (Was <> '') and not TasksGiven and (not Preset or (WizardIsTaskSelected('atboot') = PresetBoot)) then
+    Result := Was
+  else if WizardIsTaskSelected('atboot') then
+    Result := 'service'
+  else
+    Result := 'task';
+end;
+
+{ What the steps window is told besides its role: an upgrade asks nothing, and a silent Setup waits for no key. }
+function StepsFlags(Upgrade: Boolean): String;
+begin
+  Result := '';
+  if Upgrade then Result := Result + ' -Upgrade';
+  if WizardSilent then Result := Result + ' -NoWait';
 end;
 
 function StepsScript: String;
@@ -177,14 +272,17 @@ end;
 
 function WorkerSteps(Param: String): String;
 begin
-  Result := StepsScript + ' -Role worker -Mode ' + Mode + ' -Url "' + Trim(WorkerPage.Values[0]) + '"';
+  Result := StepsScript + ' -Role worker -Mode ' + Mode(WorkerWas) + StepsFlags(WorkerJoined);
+  if WorkerJoined then exit;
+  Result := Result + ' -Url "' + Trim(WorkerPage.Values[0]) + '"';
   if Trim(WorkerPage.Values[1]) <> '' then
     Result := Result + ' -Roots "' + Trim(WorkerPage.Values[1]) + '"';
 end;
 
 function ManagerSteps(Param: String): String;
 begin
-  Result := StepsScript + ' -Role manager -Mode ' + Mode + ' -Port ' + IntToStr(StrToIntDef(Trim(ManagerPage.Values[0]), 7400));
+  Result := StepsScript + ' -Role manager -Mode ' + Mode(ManagerWas) + StepsFlags(ManagerSetUp);
+  if not ManagerSetUp then Result := Result + ' -Port ' + IntToStr(StrToIntDef(Trim(ManagerPage.Values[0]), 7400));
 end;
 
 function NeedsAddPath(Dir: String): Boolean;
