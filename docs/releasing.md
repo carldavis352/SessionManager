@@ -39,7 +39,7 @@ bundled tools never reach `npm audit` or an install.
 
 On the release page and as the tag `vX.Y.Z`:
 
-- `session-manager-setup-X.Y.Z.exe`: the Windows installer (Node.js 24 included).
+- `session-manager-setup-X.Y.Z.exe`: the Windows installer (Node.js 26 included).
 - `session-manager-vX.Y.Z.tar.gz`: the source, with the version in `package.json`. This is what
   `SM_TARBALL` for `deploy/install.sh` takes.
 - `session-manager-docs-vX.Y.Z.pdf`: the documentation, from `npm run docs:pdf` (printed with the

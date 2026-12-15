@@ -3,7 +3,7 @@
 The worker runs as you, so the AI CLIs use your logins and keychain, and it only connects out to the
 manager. Have [Tailscale](tailscale.md) on this Mac and the [manager](manager.md) running first.
 
-It needs Node.js 24 or newer (`brew install node@24`, or `nvm install 24`) and git (comes with the
+It needs Node.js 24 or newer (`brew install node`, or `nvm install 26`) and git (comes with the
 Xcode command line tools: `xcode-select --install`). The terminal library ships ready-built for
 macOS.
 

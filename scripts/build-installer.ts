@@ -38,7 +38,7 @@ const exists = (path: string) => stat(path).then(() => true, () => false);
 /** installer/node.json, checked: a version, an https address on nodejs.org for it, and a SHA-256. */
 export function readPin(text: string): NodePin {
   const pin = JSON.parse(text) as Partial<NodePin>;
-  if (typeof pin.version !== 'string' || !/^24\.\d+\.\d+$/.test(pin.version)) throw new Error('installer/node.json: "version" must be a Node.js 24 version, like 24.23.0');
+  if (typeof pin.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(pin.version) || Number(pin.version.split('.')[0]) < 24) throw new Error('installer/node.json: "version" must be a Node.js 24 or later version, like 26.15.0');
   if (pin.url !== `https://nodejs.org/dist/v${pin.version}/node-v${pin.version}-win-x64.zip`) throw new Error('installer/node.json: "url" must be the nodejs.org win-x64 zip of that version');
   if (typeof pin.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error('installer/node.json: "sha256" must be 64 hex digits');
   return pin as NodePin;

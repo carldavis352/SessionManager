@@ -45,14 +45,14 @@ a build provenance attestation for it.
 gh attestation verify .\session-manager-setup-1.2.3.exe --repo carldavis352/SessionManager
 ```
 
-The installer bundles Node.js 24, so nothing else is needed. The computer appears in the dashboard
+The installer bundles Node.js 26, so nothing else is needed. The computer appears in the dashboard
 within seconds: look for it in the session list, and under **Access → Computers**.
 
 ![The computers that joined, listed under Access](../images/access-computers.png)
 
 ## By hand
 
-With Node.js 24 and git installed:
+With Node.js 24 or newer (26 recommended) and git installed:
 
 ```powershell
 git clone https://github.com/carldavis352/SessionManager.git $HOME\.session-manager\app
