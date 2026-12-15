@@ -34,6 +34,7 @@ interface CardView {
 }
 
 interface ColumnView {
+  caption: Text;
   status: TaskStatus;
   section: HTMLElement;
   count: HTMLSpanElement;
@@ -71,12 +72,21 @@ export class Board {
     this.element = h('div', { className: 'board' }, ...this.columns.map(c => c.section));
   }
 
+  setLabels(labels?: Partial<Record<TaskStatus, string>>): void {
+    for (const [i, column] of this.columns.entries()) {
+      const standard = COLUMNS[i]![1];
+      const custom = labels?.[column.status];
+      column.caption.data = custom ? custom + ' / ' + standard : standard;
+    }
+  }
+
   private makeColumn(status: TaskStatus, label: string): ColumnView {
     const count = h('span', { className: 'count' });
     const done = status === 'done';
     const shelve = done ? h('button', { type: 'button', className: 'subtle column-action', textContent: 'Archive all' }) : null;
     const toggle = done ? h('button', { type: 'button', className: 'subtle show-archived' }) : null;
-    const head = h('h2', {}, h('span', { className: 'column-fold', attrs: { 'aria-hidden': 'true' } }), label, count, shelve);
+    const caption = document.createTextNode(label);
+    const head = h('h2', {}, h('span', { className: 'column-fold', attrs: { 'aria-hidden': 'true' } }), caption, count, shelve);
     const cards = h('div', { className: 'cards' });
     const section = h('section', { className: `column${this.folded.has(status) ? ' folded' : ''}`, data: { status } }, head, cards);
     shelve?.addEventListener('click', () => {
@@ -105,7 +115,7 @@ export class Board {
       const change = dropChange(task, status);
       if (task && change) void this.hooks.change('PATCH', `/api/tasks/${task.id}`, change);
     });
-    return { status, section, count, cards, shelve, toggle };
+    return { caption, status, section, count, cards, shelve, toggle };
   }
 
   private makeCard(task: BoardTask): CardView {

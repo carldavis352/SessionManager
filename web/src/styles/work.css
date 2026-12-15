@@ -147,3 +147,32 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .s-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .s-badges .badge { text-transform: none; }
 .badge { font-size: 12px; padding: 1px 9px; border-radius: 999px; border-color: var(--accent); color: var(--accent); background: none; text-align: left; }
+
+/* Only a selected Companies theme sets data-shape. Keep the original board rules intact. */
+.board-appearance summary { cursor: pointer; }
+.board-appearance label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.work-view[data-shape] { color: var(--text); background: var(--bg); --curve: 0px; }
+.work-view[data-shape="rounded"] { --curve: 10px; }
+.work-view[data-shape="pill"] { --curve: 24px; }
+.work-view[data-font="mono"] { font-family: ui-monospace, monospace; }
+.work-view[data-font="condensed"] { font-family: "Arial Narrow", "Liberation Sans Narrow", sans-serif; font-stretch: condensed; }
+.work-view[data-shape] .board-banner:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  font-size: clamp(18px, 2vw, 32px); font-weight: bold; letter-spacing: .08em;
+  overflow-wrap: anywhere; padding: 10px 18px; background: var(--surface);
+  border-left: 12px solid var(--accent); border-radius: var(--curve) 0 0 var(--curve);
+}
+.board-banner img { width: 64px; height: 64px; object-fit: contain; }
+.work-view[data-shape] .column[data-status="todo"] { --stripe: var(--todo); }
+.work-view[data-shape] .column[data-status="doing"] { --stripe: var(--doing); }
+.work-view[data-shape] .column[data-status="review"] { --stripe: var(--review); }
+.work-view[data-shape] .column[data-status="done"] { --stripe: var(--done); }
+.work-view[data-shape] .column { border-radius: var(--curve); }
+.work-view[data-shape] .column h2 {
+  padding: 6px 12px; border-radius: var(--curve); flex-wrap: wrap; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--stripe) 22%, var(--surface)); border-top: 4px solid var(--stripe);
+}
+.work-view[data-shape] .card { border-radius: var(--curve) 4px 4px var(--curve); border-left: 6px solid var(--stripe); }
+.work-view[data-shape="pill"] .card { padding-left: 14px; }
+.work-view[data-compact="true"] .card { padding-block: 4px; gap: 2px; font-size: 13px; }
+.work-view[data-compact="true"] .cards { gap: 4px; }
