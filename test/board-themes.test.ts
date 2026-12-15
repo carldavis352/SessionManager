@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { boardStyle } from '../src/shared/protocol/board-style.ts';
 import { boardThemes } from '../src/manager/board-themes.ts';
 import { isBoardTheme, palette } from '../src/shared/protocol/board-theme.ts';
 
@@ -34,4 +35,30 @@ test('optional private packages are isolated from broken and linked directories'
   await add('example', JSON.stringify({ ...valid, id: 'override', script: 'unused' }));
   await symlink(join(folder, 'example'), join(folder, 'linked'), 'junction');
   assert.deepEqual(JSON.parse(JSON.stringify(await boardThemes(root))), [{ ...valid, id: 'example' }]);
+});
+
+test('private board styles stay scoped and cannot request external assets', () => {
+  assert.equal(boardStyle('.card { color: var(--text); }'), '.work-view[data-shape][data-custom] .card{color: var(--text);}');
+  assert.match(boardStyle('desktop root { padding: 4px; }')!, /^@media/);
+  for (const style of [
+    'body { color: red; }', '.card, body { color: red; }', '.card { position: fixed; }',
+    '.card { background-image: url(remote); }', '.card { color: var(--secret); }',
+    '.card { color: red; } @import "remote";', '.card { color: red; } .other {',
+    '.card { background-image: linear-gradient(red,blue),url(remote); }',
+  ]) assert.equal(boardStyle(style), null);
+});
+
+test('only opted-in packages load private styles and overview settings', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'board-style-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'themes', 'example');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'theme.json'), JSON.stringify({ ...valid, overview: true, stylesheet: true }));
+  assert.deepEqual(await boardThemes(root), []);
+  await writeFile(join(dir, 'styles.css'), '.card { color: red; }');
+  const [theme] = await boardThemes(root);
+  assert.equal(theme?.overview, true);
+  assert.equal(theme?.stylesheet, '.card { color: red; }');
+  await writeFile(join(dir, 'styles.css'), 'body { color: red; }');
+  assert.deepEqual(await boardThemes(root), []);
 });

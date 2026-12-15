@@ -21,6 +21,10 @@ export async function boardThemes(root: string): Promise<BoardTheme[]> {
         const manifest = JSON.parse((await smallFile(join(dir, 'theme.json'), 8192)).toString('utf8'));
         const { name, colors, shape, font, compact, heading, labels } = manifest;
         const theme: Record<string, unknown> = { id: entry.name, name, colors, shape, font, compact, heading, labels };
+        if (manifest.overview !== undefined) theme.overview = manifest.overview;
+        if (manifest.stylesheet === true) {
+          theme.stylesheet = (await smallFile(join(dir, 'styles.css'), 16384)).toString('utf8');
+        }
         if (manifest.logo !== undefined && typeof manifest.logo !== 'boolean') continue;
         if (manifest.logo === true) {
           const png = await smallFile(join(dir, 'logo.png'), 128 * 1024);

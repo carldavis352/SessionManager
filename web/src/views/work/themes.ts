@@ -1,4 +1,5 @@
 import { isBoardTheme, palette, type BoardTheme } from '../../../../src/shared/protocol/board-theme.ts';
+import { boardStyle } from '../../../../src/shared/protocol/board-style.ts';
 import { api } from '../../lib/api.ts';
 import { h } from '../../lib/dom.ts';
 import { load, save } from '../../lib/storage.ts';
@@ -7,6 +8,9 @@ import type { Board } from './board.ts';
 
 export function themePicker(view: HTMLElement, board: Board) {
   const control = h('details', { hidden: true, className: 'board-appearance' });
+  const overview = h('header', { className: 'board-overview', hidden: true });
+  view.prepend(overview);
+  let sheet: CSSStyleSheet | undefined;
   const banner = h('div', { className: 'board-banner', hidden: true });
   board.element.before(banner);
   let catalog: BoardTheme[] = [];
@@ -17,9 +21,30 @@ export function themePicker(view: HTMLElement, board: Board) {
   function apply(theme?: BoardTheme) {
     if (theme === current) return;
     current = theme;
-    board.setLabels(theme?.labels);
+    if (sheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet);
+      sheet = undefined;
+    }
+    delete view.dataset.custom;
+    const css = theme?.stylesheet && boardStyle(theme.stylesheet);
+    if (css) {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      view.dataset.custom = '';
+    }
+    overview.hidden = !theme?.overview;
+    overview.replaceChildren();
+    const stats = theme?.overview ? h('div', { className: 'board-stats' }) : undefined;
+    board.setLabels(theme?.labels, stats);
+    if (stats && theme) {
+      const line = h('div', { className: 'board-heading' }, stats,
+        h('strong', { className: 'board-name', textContent: theme.heading || theme.name }));
+      if (theme.logo) line.append(h('img', { src: theme.logo, alt: '', width: 48, height: 48 }));
+      overview.append(line, h('div', { className: 'board-rule' }), h('div', { className: 'board-rule' }));
+    }
     banner.replaceChildren();
-    banner.hidden = !theme?.heading && !theme?.logo;
+    banner.hidden = !!theme?.overview || !theme?.heading && !theme?.logo;
     for (const key of palette) {
       if (theme) view.style.setProperty('--' + key, theme.colors[key]);
       else view.style.removeProperty('--' + key);
@@ -33,6 +58,7 @@ export function themePicker(view: HTMLElement, board: Board) {
     view.dataset.shape = theme.shape;
     view.dataset.font = theme.font;
     view.dataset.compact = String(theme.compact);
+    if (theme.overview) return;
     if (theme.heading) banner.append(theme.heading);
     if (theme.logo) banner.append(h('img', { src: theme.logo, alt: '' }));
   }

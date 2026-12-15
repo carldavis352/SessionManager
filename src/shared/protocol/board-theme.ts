@@ -1,3 +1,5 @@
+import { boardStyle } from './board-style.ts';
+
 /** Private board packages are data. Only known palette keys can become CSS properties. */
 export const palette = ['bg', 'surface', 'surface-2', 'border', 'text', 'muted', 'accent', 'accent-text',
   'todo', 'doing', 'review', 'done'] as const;
@@ -11,6 +13,8 @@ export type BoardTheme = {
   heading?: string;
   labels?: Partial<Record<'todo' | 'doing' | 'review' | 'done', string>>;
   logo?: string;
+  stylesheet?: string;
+  overview?: boolean;
 };
 
 export const themeId = (id: unknown): id is string =>
@@ -32,5 +36,7 @@ export function isBoardTheme(x: unknown): x is BoardTheme {
     && (x.heading === undefined || label(x.heading))
     && (labels === undefined || (record(labels) && Object.entries(labels).every(([k, v]) =>
       ['todo', 'doing', 'review', 'done'].includes(k) && label(v))))
+    && (x.overview === undefined || typeof x.overview === 'boolean')
+    && (x.stylesheet === undefined || boardStyle(x.stylesheet) !== null)
     && (logo === undefined || (typeof logo === 'string' && logo.length < 180000 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(logo)));
 }

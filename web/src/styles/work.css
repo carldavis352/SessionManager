@@ -176,3 +176,24 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .work-view[data-shape="pill"] .card { padding-left: 14px; }
 .work-view[data-compact="true"] .card { padding-block: 4px; gap: 2px; font-size: 13px; }
 .work-view[data-compact="true"] .cards { gap: 4px; }
+.work-view:has(.board-overview:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
+.board-overview { grid-column: 1 / -1; min-width: 0; }
+.board-heading, .board-stats { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.board-heading { justify-content: space-between; padding: 8px 16px; }
+.board-name { overflow-wrap: anywhere; }
+.board-stat { display: flex; flex-direction: column; }
+.board-stat strong { font-size: 22px; }
+.work-view[data-custom] { contain: paint; }
+@media (max-width: 760px) {
+  .board-heading, .board-stats { gap: 6px; }
+  .board-heading { padding: 6px; }
+  .board-stats { justify-content: space-between; width: 100%; }
+}
+
+.work-view[data-custom] .work-side::after { content: ""; }
+.work-view[data-custom] .column.dropping { outline: 2px solid var(--accent); }
+.work-view[data-custom] .work-scope[aria-current="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
+.work-view[data-custom] .column-fold { white-space: nowrap; }
+.work-view[data-custom] .board-appearance { max-width: 100%; }
+.work-view[data-custom] .board-appearance select { min-width: 0; }
+.work-view[data-custom] .cards:empty::after { content: "No entries"; text-align: center; color: var(--muted); padding: 1em 0; }

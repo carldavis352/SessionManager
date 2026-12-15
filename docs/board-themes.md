@@ -36,7 +36,7 @@ Save a UTF-8 JSON file up to 8 KiB. For example, this is a complete manifest.
   Use the four status keys from the palette. The standard status remains visible.
 - To show local artwork, add `"logo": true` and place a small `logo.png` (up to 128 KiB)
   alongside the manifest. The banner displays it at 64 by 64 pixels.
-- The manager reads up to 24 valid packages. Links, scripts, custom CSS and remote
+- The manager reads up to 24 valid packages. Links, scripts, unrestricted CSS and remote
   assets are unsupported. Use ordinary directories and files.
 
 ## Select a theme
@@ -48,3 +48,31 @@ and are remembered in this browser. **Inherit** uses the broader setting.
 
 Reopen Companies or reload after changing files. A missing or invalid selection falls
 back to the original board. With no valid packages the appearance control is hidden.
+
+## Optional overview and private styles
+
+Add `"overview": true` for a full-width heading, live counts of unarchived tasks
+and two decorative rules above the sidebar and board. In this mode each custom
+label replaces the visible column name. The underlying task status stays the same.
+
+Add `"stylesheet": true` to load `styles.css` beside the manifest (UTF-8, up to
+16 KiB). The manager skips a package if a requested file is missing or fails
+validation. Only install packages you trust. Styles can affect readability.
+To recover, remove the package from the themes directory and reload.
+
+```css
+desktop root { grid-template-columns: 200px minmax(0, 1fr); }
+.board-name { font-size: 24px; }
+.board-rule { padding: 3px; background-color: var(--accent); }
+.card { border-left: 4px solid var(--stripe); }
+```
+
+Use one selector per flat rule. Start with `root` for the Companies container,
+or target descendants such as `.board-heading`, `.board-stat strong`, `.work-side`,
+`.work-scope`, `.column h2` and `.card-title`. The optional `desktop` prefix applies
+a rule above 760 pixels. The compiler scopes every rule to Companies. Use plain
+colors, system font names, spacing, borders, gradients and simple grid or flex
+settings. Comments, quoted strings, external URLs, at-rules, nesting and selector
+lists are unsupported. See `src/shared/protocol/board-style.ts` for the accepted
+properties and syntax. Test the board on a phone and desktop, including folding,
+dragging, switching projects and restoring Default.
