@@ -33,7 +33,7 @@ umask 077
 REPO=${SM_REPO:-https://github.com/carldavis352/SessionManager.git}
 REF=${SM_REF:-}
 APP_DIR=${SM_APP_DIR:-$HOME/.session-manager/app}
-NODESOURCE=https://deb.nodesource.com/setup_24.x
+NODESOURCE=https://deb.nodesource.com/setup_26.x
 SUMS_NAME=SHA256SUMS
 
 say() { printf '%s\n' "$*"; }
@@ -93,11 +93,11 @@ node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo
 if ! command -v node >/dev/null || [ "$(node_major)" -lt 24 ]; then
   say "Session Manager needs Node.js 24 or newer$(command -v node >/dev/null && echo " (this is $(node -v))")."
   if [ "$(uname -s)" = Darwin ]; then
-    say "Install it with Homebrew (brew install node@24) or nvm (nvm install 24), then run this again."
+    say "Install it with Homebrew (brew install node) or nvm (nvm install 26), then run this again."
     exit 1
   fi
   if command -v apt-get >/dev/null && command -v curl >/dev/null \
-     && ask "Download NodeSource's setup script for Node.js 24, show it to you, and then decide whether to run it with sudo?"; then
+     && ask "Download NodeSource's setup script for Node.js 26, show it to you, and then decide whether to run it with sudo?"; then
     setup=$(mktemp)
     curl -fsSL "$NODESOURCE" -o "$setup"
     "${PAGER:-less}" "$setup" || true
@@ -108,9 +108,9 @@ if ! command -v node >/dev/null || [ "$(node_major)" -lt 24 ]; then
     rm -f "$setup"
   fi
   if ! command -v node >/dev/null || [ "$(node_major)" -lt 24 ]; then
-    say "Get Node.js 24 one of these ways, then run this again:"
+    say "Get Node.js 26 (24 or newer works) one of these ways, then run this again:"
     say "  Debian, Ubuntu, Raspberry Pi OS: NodeSource ($NODESOURCE): download it, read it, run it with sudo, then sudo apt-get install -y nodejs"
-    say "  any Linux, no sudo: nvm (https://github.com/nvm-sh/nvm), then: nvm install 24"
+    say "  any Linux, no sudo: nvm (https://github.com/nvm-sh/nvm), then: nvm install 26"
     exit 1
   fi
 fi

@@ -35,7 +35,7 @@ function fakeRepo(zipHash = hash(ZIP)) {
   write('web/dist/monaco/editor.js', '');
   cpSync(new URL('installer/session-manager.iss', REPO), join(root, 'installer', 'session-manager.iss'));
   cpSync(new URL('installer/setup-steps.ps1', REPO), join(root, 'installer', 'setup-steps.ps1'));
-  write('installer/node.json', JSON.stringify({ version: '24.23.0', url: 'https://nodejs.org/dist/v24.23.0/node-v24.23.0-win-x64.zip', sha256: zipHash }));
+  write('installer/node.json', JSON.stringify({ version: '26.15.0', url: 'https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip', sha256: zipHash }));
   return root;
 }
 
@@ -46,9 +46,9 @@ function fakeTools(over: Partial<Tools> = {}) {
   const tools: Tools = {
     download: async (url, dest) => { downloads.push(url); writeFileSync(dest, ZIP); },
     unzip: async (_zip, dest) => {
-      mkdirSync(join(dest, 'node-v24.23.0-win-x64'), { recursive: true });
-      writeFileSync(join(dest, 'node-v24.23.0-win-x64', 'node.exe'), '');
-      writeFileSync(join(dest, 'node-v24.23.0-win-x64', 'LICENSE'), 'Node.js license');
+      mkdirSync(join(dest, 'node-v26.15.0-win-x64'), { recursive: true });
+      writeFileSync(join(dest, 'node-v26.15.0-win-x64', 'node.exe'), '');
+      writeFileSync(join(dest, 'node-v26.15.0-win-x64', 'LICENSE'), 'Node.js license');
     },
     npm: async (args, cwd) => {
       npm.push({ args, cwd });
@@ -63,10 +63,10 @@ function fakeTools(over: Partial<Tools> = {}) {
   return { tools, downloads, npm, lines };
 }
 
-test('the pin is a Node.js 24 zip on nodejs.org with a SHA-256; the real one is', () => {
+test('the pin is a Node.js 24-or-later zip on nodejs.org with a SHA-256; the real one is', () => {
   const real = readPin(readFileSync(new URL('installer/node.json', REPO), 'utf8'));
-  assert.match(real.version, /^24\./);
-  assert.throws(() => readPin(JSON.stringify({ version: '22.1.0', url: '', sha256: '' })), /Node\.js 24/);
+  assert.ok(Number(real.version.split('.')[0]) >= 24);
+  assert.throws(() => readPin(JSON.stringify({ version: '22.1.0', url: '', sha256: '' })), /Node\.js 24 or later/);
   assert.throws(() => readPin(JSON.stringify({ ...real, url: 'https://example.com/node.zip' })), /nodejs\.org/);
   assert.throws(() => readPin(JSON.stringify({ ...real, sha256: 'abc' })), /64 hex/);
   assert.deepEqual([versionOf('0.0.0-development', ''), versionOf('0.0.0-development', 'v1.4.0'), versionOf('1.0.0', '2.0.0-beta.1')], ['0.0.0-development', '1.4.0', '2.0.0-beta.1']);
@@ -112,7 +112,7 @@ test('a download that does not match the pinned SHA-256 is deleted and stops the
   try {
     const t = fakeTools();
     await assert.rejects(build(root, t.tools), /does not match installer\/node\.json/);
-    assert.ok(!existsSync(join(root, 'installer', 'output', 'cache', 'node-v24.23.0-win-x64.zip')));
+    assert.ok(!existsSync(join(root, 'installer', 'output', 'cache', 'node-v26.15.0-win-x64.zip')));
     assert.deepEqual(t.npm, []);
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -13,7 +13,7 @@ npm run typecheck
 npm test
 ```
 
-Requires Node.js 24 or later and git.
+Requires Node.js 24 or later (26 recommended) and git.
 
 ## Making a change
 
