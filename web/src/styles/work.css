@@ -155,7 +155,7 @@ dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
 .work-view[data-shape="rounded"] { --curve: 10px; }
 .work-view[data-shape="pill"] { --curve: 24px; }
 .work-view[data-font="mono"] { font-family: ui-monospace, monospace; }
-.work-view[data-font="condensed"] { font-family: "Arial Narrow", "Liberation Sans Narrow", sans-serif; font-stretch: condensed; }
+.work-view[data-font="condensed"] { font-family: "Bahnschrift Condensed", "Arial Narrow", "Liberation Sans Narrow", sans-serif-condensed, sans-serif; font-stretch: condensed; }
 .work-view[data-shape] .board-banner:not([hidden]) {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   font-size: clamp(18px, 2vw, 32px); font-weight: bold; letter-spacing: .08em;
