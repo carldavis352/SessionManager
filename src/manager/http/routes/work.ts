@@ -1,5 +1,7 @@
 // The owner's work and settings: companies, projects, tasks and their notes, sessions asked for more
 // on a task, tasks given to the overseer, skills, the task instructions, and the model each CLI starts with.
+import { dataDir } from '../../../shared/config.ts';
+import { boardThemes } from '../../board-themes.ts';
 import type { Router } from '../router.ts';
 import { MAX_SKILL_ZIP_BYTES } from '../../../shared/protocol/index.ts';
 
@@ -9,6 +11,7 @@ const ok = { ok: true };
 const ZIP_LIMIT = Math.ceil(MAX_SKILL_ZIP_BYTES / 3) * 4 + 4096;
 
 export function workRoutes(router: Router): void {
+  router.get('/api/board-themes', () => boardThemes(dataDir()), { scope: 'owner' });
   router.get('/api/work', r => r.hub.tasks.work());
   router.get('/api/models', r => r.hub.models.defaults());
   router.put('/api/models', async r => r.hub.models.setDefaults(await r.body()));

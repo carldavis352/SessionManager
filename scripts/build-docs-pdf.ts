@@ -29,6 +29,7 @@ interface Part {
 const parts: Part[] = [
   { file: 'README.md', title: 'Overview', group: 'Overview' },
   { file: 'docs/user-guide.md', group: 'Using Session Manager' },
+  { file: 'docs/board-themes.md', group: 'Using Session Manager' },
   { file: 'docs/install/README.md', title: 'Installing: the steps', group: 'Installing' },
   { file: 'docs/install/tailscale.md', group: 'Installing' },
   { file: 'docs/install/manager.md', group: 'Installing' },

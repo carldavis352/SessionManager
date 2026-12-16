@@ -34,6 +34,9 @@ interface CardView {
 }
 
 interface ColumnView {
+  caption: Text;
+  total: HTMLElement;
+  size: number;
   status: TaskStatus;
   section: HTMLElement;
   count: HTMLSpanElement;
@@ -58,6 +61,7 @@ export class Board {
   private columns: ColumnView[];
   private views: KeyedViews<BoardTask, CardView>;
   private tasks = new Map<number, BoardTask>();
+  private paddedCounts = false;
   private folded = new Set(loadJson<string[]>('work-folded-columns', ['done'], v => Array.isArray(v)));
   private showArchived = false;
   private showProject = false;
@@ -71,12 +75,35 @@ export class Board {
     this.element = h('div', { className: 'board' }, ...this.columns.map(c => c.section));
   }
 
+  setLabels(labels?: Partial<Record<TaskStatus, string>>, overview?: HTMLElement): void {
+    this.paddedCounts = !!overview;
+    for (const [i, column] of this.columns.entries()) {
+      this.updateCount(column, column.size);
+      const standard = COLUMNS[i]![1];
+      const custom = labels?.[column.status];
+      if (overview) {
+        const item = h('div', { className: 'board-stat' }, h('small', { textContent: custom || standard }), column.total);
+        item.style.color = 'var(--' + column.status + ')';
+        overview.append(item);
+      }
+      column.caption.data = overview ? custom || standard : custom ? custom + ' / ' + standard : standard;
+    }
+  }
+
+  private updateCount(column: ColumnView, size: number): void {
+    column.size = size;
+    const count = String(size);
+    setText(column.count, this.paddedCounts ? count.padStart(2, '0') : count);
+    if (this.paddedCounts) setText(column.total, count.padStart(2, '0'));
+  }
+
   private makeColumn(status: TaskStatus, label: string): ColumnView {
     const count = h('span', { className: 'count' });
     const done = status === 'done';
     const shelve = done ? h('button', { type: 'button', className: 'subtle column-action', textContent: 'Archive all' }) : null;
     const toggle = done ? h('button', { type: 'button', className: 'subtle show-archived' }) : null;
-    const head = h('h2', {}, h('span', { className: 'column-fold', attrs: { 'aria-hidden': 'true' } }), label, count, shelve);
+    const caption = document.createTextNode(label);
+    const head = h('h2', {}, h('span', { className: 'column-fold', attrs: { 'aria-hidden': 'true' } }), caption, count, shelve);
     const cards = h('div', { className: 'cards' });
     const section = h('section', { className: `column${this.folded.has(status) ? ' folded' : ''}`, data: { status } }, head, cards);
     shelve?.addEventListener('click', () => {
@@ -105,7 +132,7 @@ export class Board {
       const change = dropChange(task, status);
       if (task && change) void this.hooks.change('PATCH', `/api/tasks/${task.id}`, change);
     });
-    return { status, section, count, cards, shelve, toggle };
+    return { size: 0, total: h('strong', { textContent: '00' }), caption, status, section, count, cards, shelve, toggle };
   }
 
   private makeCard(task: BoardTask): CardView {
@@ -158,7 +185,7 @@ export class Board {
     const byId = new Map(all.map(v => [v.task.id, v]));
     for (const [i, column] of columns.entries()) {
       const view = this.columns[i]!;
-      setText(view.count, String(column.cards.length));
+      this.updateCount(view, column.cards.length);
       if (view.shelve) {
         show(view.shelve, column.cards.length > 0);
         view.shelve.title = `Put the ${plural(column.cards.length, 'done task')} here in the archive, off the board`;

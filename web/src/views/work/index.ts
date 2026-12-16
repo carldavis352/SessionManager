@@ -17,6 +17,7 @@ import { knownRepos, onWork, repoBoard, work } from '../../app/work.ts';
 import { lazy } from '../../ui/dialog.ts';
 import { openTask, openTaskId, taskChanged } from '../../dialogs/task.ts';
 import { openInstructions } from '../../dialogs/continue.ts';
+import { themePicker } from './themes.ts';
 import { Board, leads } from './board.ts';
 import { deleteCompany, deleteProject, editCompany, editProject, newCompany, newProject } from './manage.ts';
 import { runTasks } from './run.ts';
@@ -103,6 +104,8 @@ const parts = lazy(() => {
   const view = h('div', { className: 'work-view' },
     h('aside', { className: 'work-side' }, h('div', { className: 'work-side-head' }, h('h2', { textContent: 'Companies' }), addCompany), list, sortNote, sort, instructions),
     empty, main);
+  const themes = themePicker(view, board);
+  main.querySelector('.work-head')!.append(themes.control);
   $('work').replaceChildren(view);
   filter.addEventListener('change', () => scope && select({ companyId: scope.companyId, ...(filter.value ? { projectId: filter.value } : {}) }));
   addRepo.addEventListener('change', () => {
@@ -110,7 +113,7 @@ const parts = lazy(() => {
     const url = scope.projectId ? path`/api/projects/${scope.projectId}/repos` : path`/api/companies/${scope.companyId}/repos`;
     void change('POST', url, { add: [addRepo.value] });
   });
-  return { view, list, sortNote, sort, suggestProjects, title, sub, filter, addTask, addProject, runProject, edit, remove, error: errorLine, board, repos, addRepo, sessions, empty, main };
+  return { themes, view, list, sortNote, sort, suggestProjects, title, sub, filter, addTask, addProject, runProject, edit, remove, error: errorLine, board, repos, addRepo, sessions, empty, main };
 });
 
 function openScopedTask(task: BoardTask): void {
@@ -229,6 +232,7 @@ function render(): void {
   if (scope && work.loaded && (!company(scope.companyId) || (scope.projectId && !project(scope.projectId)))) {
     scope = company(scope.companyId) ? { companyId: scope.companyId } : null;
   }
+  p.themes.select(scope);
   p.view.classList.toggle('at-scope', !!scope);
   show(p.empty, !scope);
   show(p.main, !!scope);
@@ -264,6 +268,7 @@ onChange(changed => {
 export const workView = {
   show(params: URLSearchParams): void {
     visible = true;
+    void parts().themes.refresh();
     const place = readWorkPlace(params);
     if (place.scope) scope = place.scope;
     wantedTask = place.taskId;

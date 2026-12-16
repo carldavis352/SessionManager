@@ -350,6 +350,9 @@ context, which is given to every session for the task.
 **Sort them with AI…** suggests which company and project repositories in none belong to; nothing is
 filed until you accept. **Task instructions…** is the text every task session is told.
 
+The boards can wear a theme of your own (colors, shapes, column names, a logo), set under
+**Appearance** on a company's page: see [Board themes](board-themes.md).
+
 ## Give a task to the overseer
 
 The overseer is an AI session on the manager's computer that can see every computer and session,
