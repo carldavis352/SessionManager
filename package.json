@@ -46,5 +46,9 @@
   },
   "overrides": {
     "dompurify": "^3.5.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "node-pty": true
   }
 }

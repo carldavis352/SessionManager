@@ -125,7 +125,9 @@ session-manager service restart --role manager
 ```
 
 With the install script: `bash install-session-manager.sh update`. On Windows: run the newer
-installer; it keeps your settings. Settings and data stay in `~/.session-manager` throughout.
+installer; it keeps your settings and how the manager starts, and asks nothing (so
+`/VERYSILENT` works). An unattended first install takes `/TYPE=manager /PORT=7400`. Settings and
+data stay in `~/.session-manager` throughout.
 
 ## Uninstalling
 
