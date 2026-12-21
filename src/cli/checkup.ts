@@ -11,15 +11,17 @@ import type { Role } from './common.ts';
 import { dataFolder, envFor, exists, tailnet } from './common.ts';
 import type { CliContext } from './context.ts';
 import { tryToken } from './join.ts';
-import { defaultServiceName } from './service/index.ts';
+import { defaultServiceName, stoppedSince } from './service/index.ts';
 import { taskName } from './service/windows.ts';
 
 const CLIS = ['claude', 'codex', 'grok', 'agy', 'hermes'];
 
 type Mark = 'ok' | 'warn' | 'FAIL';
 
-async function serviceState(ctx: CliContext, role: Role): Promise<[Mark, string]> {
+async function serviceState(ctx: CliContext, role: Role, dataDir: string): Promise<[Mark, string]> {
   const name = defaultServiceName(role);
+  const since = await stoppedSince(dataDir, role, ctx.platform);
+  if (since) return ['warn', `the ${role}'s service was stopped on purpose (service stop, ${since}): session-manager service start --role ${role}`];
   if (ctx.platform === 'win32') {
     const task = taskName({ name } as Parameters<typeof taskName>[0]);
     const found = await ctx.capture('schtasks.exe', ['/Query', '/TN', task, '/FO', 'LIST']);
@@ -92,7 +94,7 @@ export async function systemDoctor(args: Args, ctx: CliContext): Promise<number>
       for (const cli of CLIS) if (await ctx.which(cli)) found.push(cli);
       say(found.length ? 'ok' : 'warn', found.length ? `AI CLIs found: ${found.join(', ')}` : 'No AI CLI found on PATH (claude, codex, grok, agy, hermes)');
     }
-    const [mark, text] = await serviceState(ctx, role);
+    const [mark, text] = await serviceState(ctx, role, dir);
     say(mark, text);
   }
 

@@ -149,6 +149,86 @@ test('install for real (fake systemctl), then status, restart and uninstall; no 
   }
 });
 
+test('stop pauses it until start: disabled too, said to be on purpose, and restart refused meanwhile', async () => {
+  const t = tempHome('linux');
+  try {
+    withConfig(t, 'worker');
+    const marker = join(t.home, '.session-manager', 'worker.stopped');
+    assert.equal(await t.run('service', 'stop'), 0);
+    assert.ok(existsSync(marker), 'it leaves a note that it was stopped on purpose');
+    let said = t.said();
+    assert.match(said, /nothing starts it again until: session-manager service start --role worker/);
+    assert.match(said, /show as Interrupted and resume when it is back/);
+    assert.match(said, /session-manager worker run/);
+    t.lines.length = 0;
+    assert.equal(await t.run('service', 'status'), 0);
+    assert.match(t.said(), /Stopped on purpose with session-manager service stop .*not a crash/);
+    t.lines.length = 0;
+    assert.equal(await t.run('service', 'restart'), 2, 'a restart would bring it back without turning it on again');
+    assert.match(t.said(), /stopped on purpose/);
+    t.lines.length = 0;
+    assert.equal(await t.run('doctor'), 1);
+    assert.match(t.said(), /^warn\s+the worker's service was stopped on purpose/m);
+    t.lines.length = 0;
+    assert.equal(await t.run('service', 'start'), 0);
+    assert.ok(!existsSync(marker));
+    assert.match(t.said(), /is started/);
+    assert.deepEqual(t.ran.map(([f, a]) => [f, ...a].join(' ')), [
+      'systemctl --user disable --now session-manager-worker',
+      'systemctl --user status --no-pager --lines=5 session-manager-worker',
+      'systemctl --user enable --now session-manager-worker',
+    ]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a stop that fails leaves no note; macOS and Windows stop and start their own way', async () => {
+  const t = tempHome('linux', { run: async () => 5 });
+  try {
+    withConfig(t, 'worker');
+    assert.equal(await t.run('service', 'stop'), 5);
+    assert.ok(!existsSync(join(t.home, '.session-manager', 'worker.stopped')));
+  } finally {
+    t.cleanup();
+  }
+  const mac = tempHome('darwin', { uid: 501 });
+  try {
+    withConfig(mac, 'worker');
+    assert.equal(await mac.run('service', 'stop', '--dry-run'), 0);
+    assert.match(mac.said(), /run: launchctl disable gui\/501\/session-manager-worker\n- run: launchctl bootout gui\/501\/session-manager-worker/);
+    mac.lines.length = 0;
+    assert.equal(await mac.run('service', 'start', '--dry-run'), 0);
+    assert.match(mac.said(), /launchctl enable gui\/501\/session-manager-worker\n- run: launchctl bootstrap gui\/501 .*\n- run: launchctl kickstart gui\/501\/session-manager-worker/);
+  } finally {
+    mac.cleanup();
+  }
+  const win = tempHome('win32');
+  try {
+    withConfig(win, 'worker');
+    assert.equal(await win.run('service', 'stop', '--dry-run'), 0);
+    assert.match(win.said(), /-Action stop -Role worker/);
+    assert.match(win.said(), /write .*worker\.stopped/);
+  } finally {
+    win.cleanup();
+  }
+});
+
+test('worker run: the part in this window with the service\'s settings, and a word about the service', async () => {
+  const t = tempHome('linux');
+  try {
+    assert.equal(await t.run('worker', 'run'), 2, 'not joined yet');
+    const other = join(t.home, 'second');
+    withConfig(t, 'worker', other);
+    assert.equal(await t.run('worker', 'run', '--data-dir', other), 0);
+    assert.deepEqual(t.ran.at(-1), [t.ctx.node, ['/opt/session-manager/app/src/worker/main.ts']]);
+    assert.equal(t.ranEnv.at(-1)?.SM_DATA_DIR, other);
+    assert.match(t.said(), /stop it first \(session-manager service stop --role worker\)/);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('doctor says what is wrong line by line; update says how, and changes nothing', async () => {
   const t = tempHome('linux');
   try {

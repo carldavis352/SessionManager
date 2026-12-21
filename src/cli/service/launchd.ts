@@ -72,5 +72,13 @@ export function launchdPlan(action: Action, spec: ServiceSpec, uid: number): Pla
       return { steps: [run('kickstart', '-k', target)], notes: [`Restarted. Its log: ${log}`] };
     case 'status':
       return { steps: [{ ...run('print', target), mayFail: true }], notes: [] };
+    // Disabled as well as unloaded, so signing in again does not load it while it is paused.
+    case 'stop':
+      return { steps: [run('disable', target), { ...run('bootout', target), mayFail: true }], notes: [] };
+    case 'start':
+      return {
+        steps: [run('enable', target), { ...run('bootstrap', domain, path), mayFail: true }, run('kickstart', target)],
+        notes: [`Its log: ${log}`],
+      };
   }
 }

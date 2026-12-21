@@ -15,6 +15,8 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
   mkdirSync(cwd, { recursive: true });
   const lines: string[] = [];
   const ran: [string, string[]][] = [];
+  /** The environment added to each program run (same order as `ran`). */
+  const ranEnv: Record<string, string>[] = [];
   const restricted: string[] = [];
   const programs: Record<string, string> = {};
   const input = { stdin: '' };
@@ -34,7 +36,7 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
     fetch,
     readStdin: async () => input.stdin,
     which: async name => programs[name],
-    run: async (file, args) => { ran.push([file, args]); return 0; },
+    run: async (file, args, env = {}) => { ran.push([file, args]); ranEnv.push(env); return 0; },
     restrict: async folder => { restricted.push(folder); },
     node: process.execPath,
     tools: MAIN,
@@ -48,7 +50,7 @@ export function tempHome(platform: NodeJS.Platform = 'linux', over: Partial<CliC
   };
   const run = (...argv: string[]) => main(argv, ctx);
   return {
-    base, home, cwd, ctx, lines, ran, restricted, programs, input, run, answers, asked, captured, outputs,
+    base, home, cwd, ctx, lines, ran, ranEnv, restricted, programs, input, run, answers, asked, captured, outputs,
     said: () => lines.join('\n'),
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };

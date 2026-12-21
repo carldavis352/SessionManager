@@ -8,6 +8,7 @@ import { systemDoctor, updateHint } from './checkup.ts';
 import type { CliContext } from './context.ts';
 import { defaultContext } from './context.ts';
 import { doctor } from './doctor.ts';
+import { RUN_USAGE, runInForeground } from './foreground.ts';
 import { INSTALL_USAGE, install } from './install.ts';
 import { JOIN_USAGE, workerJoin } from './join.ts';
 import { MANAGER_USAGE, managerInit, managerPair } from './manager.ts';
@@ -22,6 +23,8 @@ ${MANAGER_USAGE}
 ${JOIN_USAGE}
 
 ${SERVICE_USAGE}
+
+${RUN_USAGE}
 
 session-manager doctor [--data-dir <folder>]
   checks Node, the settings, the manager answering, Tailscale, the AI CLIs and the service
@@ -56,6 +59,7 @@ export async function main(argv: string[], ctx: CliContext): Promise<number> {
       const args = parseArgs(rest, ['roots', 'name', 'data-dir', 'code-file'], ['service', 'no-service', 'allow-insecure', 'dry-run', 'code-stdin']);
       return await workerJoin(args, ctx, (role, dataFlag) => service('install', parseArgs(['--role', role, ...dataFlag], SERVICE_VALUED, SERVICE_SWITCHES), ctx));
     }
+    if ((group === 'worker' || group === 'manager') && action === 'run') return await runInForeground(group, parseArgs(rest, ['data-dir'], []), ctx);
     if (group === 'service' && isAction(action)) return await service(action, parseArgs(rest, SERVICE_VALUED, SERVICE_SWITCHES), ctx);
     if (group === 'doctor') return await systemDoctor(parseArgs(action === undefined ? [] : [action, ...rest], ['data-dir'], []), ctx);
     if (group === 'update') return await updateHint(parseArgs(action === undefined ? [] : [action, ...rest], ['data-dir'], []), ctx);

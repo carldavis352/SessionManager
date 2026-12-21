@@ -1,6 +1,9 @@
-// `session-manager service install|uninstall|status|restart`: runs the manager or the worker as a
-// service of this computer (systemd, launchd, or a Windows scheduled task with an optional service).
+// `session-manager service install|uninstall|status|restart|stop|start`: runs the manager or the
+// worker as a service of this computer (systemd, launchd, or a Windows scheduled task with an optional
+// service). `stop` pauses it for maintenance (nothing starts it again, not even a reboot, until
+// `start`), and leaves <role>.stopped in the data folder so `status` and `doctor` say it was on purpose.
 // Every action can be a dry run, which prints each file in full and each command, and changes nothing.
+import { readFile } from 'node:fs/promises';
 import { posix, win32 } from 'node:path';
 import type { Args } from '../args.ts';
 import { UsageError } from '../args.ts';
@@ -9,13 +12,14 @@ import { dataFolder, exists, roleOf } from '../common.ts';
 import type { CliContext } from '../context.ts';
 import { launchdPlan } from './launchd.ts';
 import type { Plan, ServiceSpec } from './plan.ts';
-import { carryOut, checkSpec } from './plan.ts';
+import { carryOut, checkSpec, shown } from './plan.ts';
 import type { Action } from './systemd.ts';
 import { systemdPlan } from './systemd.ts';
 import type { WindowsMode } from './windows.ts';
 import { windowsPlan } from './windows.ts';
 
-export const SERVICE_USAGE = `session-manager service install|uninstall|status|restart [options]
+export const SERVICE_USAGE = `session-manager service install|uninstall|status|restart|stop|start [options]
+  stop: pause it for maintenance; nothing starts it again (not even a reboot) until start
   --role manager|worker  which part (default: the one this computer has a config for)
   --dry-run              say what would be done, every file in full; change nothing
   --data-dir <folder>    its data folder, when not ~/.session-manager
@@ -28,11 +32,26 @@ export const SERVICE_USAGE = `session-manager service install|uninstall|status|r
 export const SERVICE_VALUED = ['role', 'data-dir', 'name', 'user', 'mode'] as const;
 export const SERVICE_SWITCHES = ['dry-run'] as const;
 
-const ACTIONS: readonly Action[] = ['install', 'uninstall', 'status', 'restart'];
+const ACTIONS: readonly Action[] = ['install', 'uninstall', 'status', 'restart', 'stop', 'start'];
 const NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ACCOUNT = /^[a-z_][a-z0-9_.-]{0,31}$/i;
 
 export const defaultServiceName = (role: Role): string => (role === 'manager' ? 'session-manager' : 'session-manager-worker');
+
+/** Left in the data folder by `service stop`, and taken away by `start`, `install` and `uninstall`. */
+export const stoppedMarker = (dataDir: string, role: Role, platform: NodeJS.Platform): string =>
+  (platform === 'win32' ? win32 : posix).join(dataDir, `${role}.stopped`);
+
+/** When `service stop` paused it (its time, as written), or undefined when it is not paused. */
+export async function stoppedSince(dataDir: string, role: Role, platform: NodeJS.Platform): Promise<string | undefined> {
+  const text = await readFile(stoppedMarker(dataDir, role, platform), 'utf8').catch(() => undefined);
+  return text === undefined ? undefined : text.trim().slice(0, 40) || 'an unknown time';
+}
+
+/** What stopping does to what the part looks after. */
+const whatStops = (role: Role): string => role === 'worker'
+  ? 'The AI sessions it was running ended with it. They show as Interrupted and resume when it is back, as after any restart; prompts sent meanwhile wait for it.'
+  : 'The dashboard is down until it is back; workers and open dashboards keep trying and reconnect by themselves.';
 
 export const isAction = (word: string | undefined): word is Action => ACTIONS.includes(word as Action);
 
@@ -95,6 +114,17 @@ export async function service(action: Action, args: Args, ctx: CliContext): Prom
   if (args.words.length) throw new UsageError(`service ${action} takes no words (${args.words[0]}): see session-manager help.`);
   const dryRun = args.switches.has('dry-run');
   const { plan, spec } = await servicePlan(action, args, ctx);
+  const marker = stoppedMarker(spec.dataDir, spec.role, ctx.platform);
+  const since = await stoppedSince(spec.dataDir, spec.role, ctx.platform);
+  const again = `session-manager service start --role ${spec.role}${spec.customData ? ` --data-dir ${shown(spec.dataDir)}` : ''}${spec.name !== defaultServiceName(spec.role) ? ` --name ${spec.name}` : ''}`;
+  if (action === 'restart' && since) throw new UsageError(`The ${spec.role} was stopped on purpose (service stop, ${since}), so it is not restarted. To bring it back: ${again}`);
+  if (action === 'stop') {
+    plan.steps.push({ kind: 'write', path: marker, content: `${new Date().toISOString()}\n` });
+    plan.notes.push(`The ${spec.role} is stopped, and nothing starts it again until: ${again}`, whatStops(spec.role),
+      `To run it by hand meanwhile, in this window: session-manager ${spec.role} run${spec.customData ? ` --data-dir ${shown(spec.dataDir)}` : ''} (Ctrl+C stops it).`);
+  }
+  if ((action === 'start' || action === 'install' || action === 'uninstall') && since) plan.steps.push({ kind: 'remove', path: marker });
+  if (action === 'start') plan.notes.unshift(`The ${spec.role} is started, and starts by itself again as before.`);
   if (action === 'install') {
     const config = join(spec.dataDir, `${spec.role}.json`);
     if (!(await exists(config))) {
@@ -103,5 +133,7 @@ export async function service(action: Action, args: Args, ctx: CliContext): Prom
       plan.notes.push(`Note: there is no ${config} yet; run ${first} before installing for real.`);
     }
   }
-  return carryOut(plan, ctx, dryRun);
+  const code = await carryOut(plan, ctx, dryRun);
+  if (action === 'status' && since) ctx.out(`Stopped on purpose with session-manager service stop (${since}), not a crash. To bring it back: ${again}`);
+  return code;
 }
