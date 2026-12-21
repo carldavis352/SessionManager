@@ -4,7 +4,7 @@
 import { posix } from 'node:path';
 import type { Plan, ServiceSpec } from './plan.ts';
 
-export type Action = 'install' | 'uninstall' | 'status' | 'restart';
+export type Action = 'install' | 'uninstall' | 'status' | 'restart' | 'stop' | 'start';
 
 export interface SystemdTarget {
   /** A system service running as this account; undefined: a user service. */
@@ -81,5 +81,10 @@ export function systemdPlan(action: Action, spec: ServiceSpec, target: SystemdTa
       return { steps: [ctl('restart', spec.name)], notes: [`Restarted. Its log: ${journal}`] };
     case 'status':
       return { steps: [{ ...ctl('status', '--no-pager', '--lines=5', spec.name), mayFail: true }], notes: [] };
+    // Disabled as well as stopped, so a reboot does not start it while it is paused.
+    case 'stop':
+      return { steps: [ctl('disable', '--now', spec.name)], notes: [] };
+    case 'start':
+      return { steps: [ctl('enable', '--now', spec.name)], notes: [`Its log: ${journal}`] };
   }
 }

@@ -23,8 +23,8 @@ export interface CliContext {
   readStdin(): Promise<string>;
   /** Finds a program by name on PATH (and the usual install folders). */
   which(name: string): Promise<string | undefined>;
-  /** Runs a program with these arguments, its input and output the user's (it may ask questions). */
-  run(file: string, args: string[]): Promise<number>;
+  /** Runs a program with these arguments, its input and output the user's (it may ask questions); `env` is added to its environment. */
+  run(file: string, args: string[], env?: Record<string, string>): Promise<number>;
   /** Makes a folder this account's only (Windows: its ACL, as for the worker's token files; elsewhere its mode already does). */
   restrict(folder: string): Promise<void>;
   /** Node, by its full path (Claude Desktop does not search PATH), and the session tools' script. */
@@ -53,12 +53,12 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(parts).toString('utf8');
 }
 
-async function run(file: string, args: string[]): Promise<number> {
+async function run(file: string, args: string[], env: Record<string, string> = {}): Promise<number> {
   const launch = await resolveLaunch(file);
   // A .cmd that is not an npm shim runs through cmd.exe, which re-reads its arguments: refused.
   if (launch.viaCmd) throw new Error(`${file} is a batch file that cannot be started safely; run the command shown above yourself.`);
   return new Promise((resolve, reject) => {
-    const child = spawn(launch.command, [...launch.args, ...args], { stdio: 'inherit', env: childEnv(), windowsHide: true });
+    const child = spawn(launch.command, [...launch.args, ...args], { stdio: 'inherit', env: { ...childEnv(), ...env }, windowsHide: true });
     child.once('error', reject);
     child.once('exit', code => resolve(code ?? 1));
   });

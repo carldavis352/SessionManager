@@ -4,7 +4,8 @@
 // The worker has to run as the person, to use their AI CLIs' logins, and a Windows service can only
 // run as them by storing their password. So the worker (or manager) is run by a scheduled task that
 // needs no password, and this service looks after that task: it starts it when Windows starts,
-// starts it again if the part exits, and ends it when the service is stopped.
+// starts it again if the part exits, and ends it when the service is stopped. A task that is turned
+// off (`session-manager service stop`) is left alone: the part was paused on purpose.
 //
 // Its command line names what to look after:
 //   session-manager-service.exe --service <name> --task <task name> --script <full path of main.ts> --user-sid <SID>
@@ -107,12 +108,35 @@ public class SessionManagerService : ServiceBase
                     lastProblem = "";
                     return;
                 }
+                if (TaskTurnedOff())
+                {
+                    startedLastCheck = false;
+                    return;
+                }
                 if (startedLastCheck) Problem("It stops soon after it starts. Its log in the data folder says why.");
                 int code = RunSchtasks("/Run");
                 startedLastCheck = code == 0;
                 if (code != 0) Problem("Could not start the scheduled task '" + taskName + "' (schtasks exit code " + code + ").");
             }
             catch (Exception e) { Problem("Could not check on it: " + e.Message); }
+        }
+    }
+
+    // The task's own setting, from its XML (the same in every language): <Settings> holds
+    // <Enabled>false</Enabled> only when it is turned off.
+    static readonly Regex TurnedOff = new Regex(@"<Settings>(?:(?!</Settings>)[\s\S])*<Enabled>false</Enabled>", RegexOptions.IgnoreCase);
+
+    bool TaskTurnedOff()
+    {
+        var info = new ProcessStartInfo(Schtasks, "/Query /XML /TN \"" + taskName.Replace("\"", "") + "\"");
+        info.UseShellExecute = false;
+        info.CreateNoWindow = true;
+        info.RedirectStandardOutput = true;
+        using (var process = Process.Start(info))
+        {
+            string xml = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(30000);
+            return process.ExitCode == 0 && TurnedOff.IsMatch(xml);
         }
     }
 

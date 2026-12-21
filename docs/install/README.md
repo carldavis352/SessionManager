@@ -62,6 +62,27 @@ command, running the newer Windows installer, or `git pull` for a copy installed
 settings and data stay in `~/.session-manager` throughout (`%USERPROFILE%\.session-manager` on
 Windows). `session-manager update` says what to run for the copy you have.
 
+## Pausing it for maintenance
+
+To take the manager or a worker down for a while, for example to run it by hand and watch its
+output, pause its service rather than uninstalling it:
+
+```sh
+session-manager service stop          # stops it, and nothing starts it again (not even a reboot)
+session-manager worker run            # optional: run it in this window; Ctrl+C stops it
+session-manager service start         # turns it back on and starts it
+```
+
+Add `--role manager` or `--role worker` when a computer has both. On Linux a system service needs
+`sudo`, as when it was installed. `stop` makes sure the part's own process is gone, not just the
+service around it. On Windows that means the scheduled task is turned off and the service, if there
+is one, is stopped; neither needs administrator rights. `manager run` does the same for the manager.
+
+While a worker is stopped, the sessions it was running end with it. The dashboard shows them as
+**Interrupted**, and they resume when the worker is back, as after any restart. Prompts sent to them
+meanwhile wait. `session-manager service status` and `session-manager doctor` say that it was stopped
+on purpose, so it doesn't look like a crash, and `service restart` refuses until `service start`.
+
 ## If something does not work
 
 Start with `session-manager doctor` on the computer that has the problem. It checks Node.js, the

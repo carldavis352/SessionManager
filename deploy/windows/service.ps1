@@ -1,5 +1,5 @@
 # Runs Session Manager's manager or worker by itself on Windows. Called by
-# `session-manager service install|uninstall|status|restart` (which fills in every parameter); it
+# `session-manager service install|uninstall|status|restart|stop|start` (which fills in every parameter); it
 # can be run by hand the same way. -DryRun says what it would do and changes nothing.
 #
 # The part has to run as you, to use your AI CLIs' logins, and a Windows service can only run as
@@ -8,11 +8,13 @@
 #   -Mode service  the service <Name> (session-manager-service.cs, built here with the C# compiler
 #                  that comes with Windows) starts the task at boot, starts it again if it stops,
 #                  and ends it when the service is stopped. Installing it asks for administrator
-#                  approval once; afterwards you can restart it without.
+#                  approval once; afterwards you can restart, stop and start it without.
+# stop turns the task off (so neither sign-in nor the service starts it), stops the service if there
+# is one, and makes sure the part's own node process is gone; start turns it on and starts it.
 # Only processes of that account running this copy's own main.ts (its full path, as a whole
 # argument) are ever stopped, so another copy of Session Manager, or another account's, is left alone.
 param(
-  [ValidateSet('install', 'uninstall', 'status', 'restart')] [string]$Action = 'status',
+  [ValidateSet('install', 'uninstall', 'status', 'restart', 'stop', 'start')] [string]$Action = 'status',
   [ValidateSet('worker', 'manager')] [string]$Role = 'worker',
   [ValidateSet('task', 'service')] [string]$Mode = 'task',
   [ValidatePattern('^[a-z0-9][a-z0-9-]{0,40}$')] [string]$Name = 'session-manager-worker',
@@ -145,8 +147,31 @@ try {
       Say "Service '$Name': $(if ($service) { $service.Status } else { 'not installed' })"
       $running = @(Get-Part | Where-Object { $_.Name -eq 'node.exe' })
       Say "The $Role is $(if ($running.Count) { "running (process $($running.ProcessId -join ', '))" } else { 'not running' }). Log: $log"
+      if ($task -and $task.State -eq 'Disabled') { Say "The task is turned off: it was stopped on purpose, and nothing starts it until session-manager service start." }
+    }
+    'stop' {
+      $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+      if (-not $task) { throw "'$TaskName' is not installed, so there is nothing to stop (session-manager service install sets it up)." }
+      if ($DryRun) { Say "Would turn off the task '$TaskName', stop the service '$Name' (if there is one), and end the $Role's own processes."; break }
+      # Off first, so nothing starts it again while it is being stopped.
+      Disable-ScheduledTask -TaskName $TaskName | Out-Null
+      Stop-Part
+      for ($i = 0; $i -lt 15 -and @(Get-Part | Where-Object { $_.Name -eq 'node.exe' }).Count; $i++) { Start-Sleep -Seconds 1 }
+      $left = @(Get-Part | Where-Object { $_.Name -eq 'node.exe' })
+      if ($left.Count) { throw "The task is off, but the $Role is still running (process $($left.ProcessId -join ', ')). End it in Task Manager, or run this again from an administrator window." }
+      Say "Turned off '$TaskName'$(if (Get-Service $Name -ErrorAction SilentlyContinue) { " and stopped the service '$Name'" }); the $Role is not running."
+    }
+    'start' {
+      $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+      if (-not $task) { throw "'$TaskName' is not installed (session-manager service install sets it up)." }
+      if ($DryRun) { Say "Would turn on the task '$TaskName' and start $(if (Get-Service $Name -ErrorAction SilentlyContinue) { "the service '$Name'" } else { 'it' })."; break }
+      Enable-ScheduledTask -TaskName $TaskName | Out-Null
+      if (Get-Service $Name -ErrorAction SilentlyContinue) { Start-Service $Name } elseif (-not @(Get-Part).Count) { Start-ScheduledTask -TaskName $TaskName }
+      Say "Turned on '$TaskName'; the $Role is starting. Log: $log"
     }
     'restart' {
+      $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+      if ($task -and $task.State -eq 'Disabled') { throw "The task '$TaskName' is turned off (stopped on purpose): session-manager service start brings it back." }
       # The running part is asked to exit, and whatever looks after it starts the current code. A
       # normal window may not stop a process the service started, so this is a request, not a kill.
       $request = Join-Path $DataDir "$Role.restart"
