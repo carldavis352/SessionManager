@@ -15,7 +15,8 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'referrer-policy': 'same-origin',
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-resource-policy': 'same-origin',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  // The microphone for the dashboard's own voice (speaking a prompt); never for anything framed or elsewhere.
+  'permissions-policy': 'camera=(), microphone=(self), geolocation=()',
 };
 
 /** JSON bodies are at most this large unless a route says otherwise. */

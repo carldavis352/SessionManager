@@ -59,6 +59,9 @@ a separate token for each app, computer and session, each one revocable.
 
 **On your phone.** The same dashboard, laid out for a small screen; install it as an app.
 
+**By voice.** Speak a prompt, say "send it", and hear the reply read aloud when the session
+finishes, from any browser that can listen (Chrome, Edge or Safari).
+
 <p>
   <img src="docs/images/phone-sessions.png" alt="The session list on a phone" width="240">
   <img src="docs/images/phone-needs-you.png" alt="A question to answer on a phone" width="240">
