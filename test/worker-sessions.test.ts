@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { SessionInfo, WorkerMessage } from '../src/shared/protocol/index.ts';
 import { SessionManager } from '../src/worker/sessions/manager.ts';
 import type { SessionManagerOptions } from '../src/worker/sessions/manager.ts';
-import { CODEX_EDITS, CODEX_NO_UPDATE, fakeSpawner, grokEdits, until, wait } from './helpers.ts';
+import { CODEX_EDITS, CODEX_NO_UPDATE, SLACK, fakeSpawner, grokEdits, until, wait } from './helpers.ts';
 
 export function setup(saved: SessionInfo[] = [], extra: Partial<SessionManagerOptions> = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'sm-sessions-')));
@@ -130,7 +130,9 @@ test('the Enter after a typed prompt waits until the CLI has shown it and been q
 });
 
 test('Enter is pressed once more if a typed prompt reached nothing, unless the screen asks for a key', async () => {
-  const f = setup([], { readyQuietMs: 30, readyMaxMs: 100, typedMsPerChar: 0, enterAgainMs: 500 });
+  const f = setup([], { readyQuietMs: 30, readyMaxMs: 100, typedMsPerChar: 0, enterAgainMs: 500 * SLACK });
+  // The worker waits enterAgainMs for a sign the prompt went in; each check waits that and a half.
+  const settle = 750 * SLACK;
   try {
     const s = await f.manager.start({ provider: 'claude', cwd: f.project, startedBy: 't' });
     const pty = f.ptys[0]!;
@@ -138,12 +140,12 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     // Nothing reached its conversation: once more, and only once.
     await f.manager.prompt(s.id, 'go');
     await until(() => pty.written.length === 3);
-    await wait(750); // and no third
+    await wait(settle); // and no third
     assert.deepEqual(pty.written, ['go', '\r', '\r']);
     // Its screen asks for a key after the prompt went in: an Enter would answer it.
     await f.manager.prompt(s.id, 'next');
     pty.output('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\n');
-    await wait(750);
+    await wait(settle);
     assert.deepEqual(pty.written.slice(3), ['next', '\r']);
     // While it asks, a prompt is refused rather than typed into the question.
     await assert.rejects(f.manager.prompt(s.id, 'more'), /waits for a key/);
@@ -155,7 +157,7 @@ test('Enter is pressed once more if a typed prompt reached nothing, unless the s
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${s.providerSessionId}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'third' }, timestamp: new Date().toISOString() }) + '\n');
     await until(() => !!f.manager.list()[0]!.transcriptPath);
-    await wait(750);
+    await wait(settle);
     assert.deepEqual(pty.written.slice(5), ['third', '\r']);
   } finally { f.cleanup(); }
 });

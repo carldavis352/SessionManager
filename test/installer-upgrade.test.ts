@@ -88,7 +88,9 @@ function fakeInstall() {
     rmSync(calls, { force: true });
     return { status: run.status, out: run.stdout, calls: said };
   };
-  return { root, data, steps, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  // Windows can hold the folder a moment after PowerShell and node exit (a virus scan of node.exe, say).
+  const cleanup = () => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  return { root, data, steps, cleanup };
 }
 
 test('Windows: the steps window on an upgrade only starts the part again, as it was; a silent one never waits', { skip: process.platform !== 'win32' }, () => {
