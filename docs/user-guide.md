@@ -12,6 +12,7 @@ company called Acme Co, and a user called `alex`.
 - [Starting a session](#starting-a-session)
 - [Terminal or chat](#terminal-or-chat)
 - [Prompts and attachments](#prompts-and-attachments)
+- [Voice](#voice)
 - [Needs you](#needs-you)
 - [Held prompts](#held-prompts)
 - [Stopping, restarting, resuming, moving and forking](#stopping-restarting-resuming-moving-and-forking)
@@ -153,6 +154,56 @@ The prompt box is under every session. Type a prompt and press **Ctrl+Enter** (o
 - The prompt goes into the AI program's input as if you had typed it, then Enter.
 
 ![A prompt with a picture attached](images/prompt-attachment.png)
+
+## Voice
+
+You can speak to a session instead of typing, and hear its replies. This works for a session on any
+computer: the browser you are using does the listening and the speaking, and the session gets your
+words as an ordinary typed prompt.
+
+1. Open the session and press the **microphone** next to **Attach**. The first time, the browser asks
+   whether the page may use the microphone.
+2. Speak. Your words appear in the prompt box as you go, so you can see what will be sent.
+3. Say **"send it"** at the end. The phrase is not sent, only what came before it. A pause never
+   sends anything in this mode, so you can stop to think in the middle of a prompt.
+4. With **talk mode** on (the default), it waits while the session works. When the turn ends it reads
+   the reply aloud, then listens for your next prompt. Code, tables and web addresses are named, not
+   read out, and a long reply stops after a while and says the rest is in Chat.
+
+If the session asks a question (it **needs you**), the question and its choices are read aloud. Say
+the number ("one", "option two") or the choice's words, or "yes" or "no".
+
+Things you can say at any time:
+
+| Say | What happens |
+|---|---|
+| "send it" | Sends what you said (the phrase can be changed under **Options**). |
+| "scratch that" | Clears what you said for this prompt. |
+| "read that again" | Reads the last reply again. |
+| "stop listening" | Turns voice off. |
+
+The line under the prompt box shows what voice is doing, with **Options** and **Stop**. Press the
+microphone while a reply is being read to stop reading and talk at once.
+
+**Options** (kept by this browser only):
+
+- **Send what I said:** on the send phrase, when you stop talking for a number of seconds (a
+  countdown shows, and **Wait** holds it this once), or whichever comes first.
+- **Read each reply aloud** (talk mode). Turn this off to use voice only to type.
+- **Voice** and **Speed** for reading aloud, with **Try the voice**.
+
+What it needs:
+
+- **The dashboard opened over HTTPS**, such as your `tailscale serve` address
+  (`https://manager.example.ts.net`). Browsers only allow the microphone on secure pages, so a plain
+  `http://` address cannot use it.
+- **Chrome, Edge or Safari**, on a computer or a phone. Firefox cannot turn speech into text.
+- **The page kept open.** A phone's screen is kept on while voice is on; if the page is put in the
+  background, listening stops until you come back.
+
+Your speech is turned into text by the browser's own service: Google's for Chrome, Apple's for
+Safari, Microsoft's for Edge. It does not go through the manager. Replies are read aloud by the
+voices on your device.
 
 ## Needs you
 

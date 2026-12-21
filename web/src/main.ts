@@ -22,6 +22,7 @@ import { docsPane, hasDocs, renderDocs } from './ui/docs.ts';
 import './ui/chatbar.ts';
 import { forgetLive, renderLive, watchLive } from './ui/live.ts';
 import { addToPrompt, renderComposer, resetComposer, showNotice } from './ui/composer.ts';
+import { renderMic, resetVoice, voiceChanged } from './ui/voice.ts';
 import { typedInTerminal } from './ui/attachments.ts';
 import { renderSession, sessionTitle } from './ui/session.ts';
 import { renderSessionExtras, resetSessionExtras } from './ui/runs.ts';
@@ -101,6 +102,7 @@ function openSession(id: string, step = true, tab?: Tab): void {
     docsPane.reset();
     resetSessionExtras();
     resetComposer();
+    resetVoice();
     forgetLive();
     subscribe(id);
   }
@@ -113,6 +115,7 @@ function openSession(id: string, step = true, tab?: Tab): void {
 function closeSession(step = true): void {
   if (!app.selected) return;
   app.selected = null;
+  resetVoice();
   subscribe(null);
   $('layout').classList.remove('viewing');
   pageChanged('selected');
@@ -215,7 +218,9 @@ onChange(changed => {
     noteSeen();
     renderSession();
     renderComposer();
+    renderMic();
     renderLive(toTerminal);
+    voiceChanged();
     if (isTerminal(s.provider) && app.tab !== 'terminal') showTab('terminal');
     if (s.external && app.tab === 'terminal') showTab('chat');
     if (app.tab === 'docs' && !hasDocs(s)) showTab(tabFor(s.id));
@@ -320,7 +325,7 @@ window.addEventListener('popstate', () => goTo());
 startSocket({
   output: (_id, data) => writeOutput(data),
   snapshot: m => writeSnapshot(m.data, m.cols, m.rows),
-  messages: m => chat.take(m.messages, m.replace),
+  messages: m => { chat.take(m.messages, m.replace); voiceChanged(); },
   steps: m => chat.takeSteps(m.steps, m.replace),
   summary: m => summaryPane.message(m),
   repos: m => reposView.message(m),

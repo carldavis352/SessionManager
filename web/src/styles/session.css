@@ -49,6 +49,17 @@ html, body { overscroll-behavior-y: none; }
 .terminal-pane.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; }
 #attach { display: inline-flex; align-items: center; gap: 6px; }
 .clip-icon { flex: none; }
+.mic-icon { flex: none; display: block; }
+#mic { padding-inline: 10px; }
+#mic.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+#mic.listening { box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 35%, transparent); }
+#mic.unavailable { opacity: 0.55; }
+.voice-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--muted); }
+.voice-line[hidden] { display: none; }
+.voice-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); animation: voice-pulse 1.2s ease-in-out infinite; }
+@keyframes voice-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .voice-dot { animation: none; } }
+.voice-send { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px 8px; display: grid; gap: 4px; }
 .attachments { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .attachments li { display: flex; align-items: center; gap: 6px; font-size: 12px; background: var(--surface-2); border-radius: 6px; padding: 2px 4px 2px 8px; }
 .attachments li.failed { color: var(--warn); }
