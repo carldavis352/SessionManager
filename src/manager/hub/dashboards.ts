@@ -4,7 +4,8 @@
 import type { BoardWork, BrowserMessage, DashboardMessage, DashboardState, SessionInfo, SessionSummary } from '../../shared/protocol/index.ts';
 import type { HubContext } from './context.ts';
 import type { StateParts } from './state.ts';
-import { replayTail } from './terminal.ts';
+import { snapshotOf } from './terminal.ts';
+import type { Terminal } from './terminal.ts';
 import type { BrowserLink } from './types.ts';
 
 /** A page with more than this waiting on its socket is behind: its output is dropped until it catches up. */
@@ -13,6 +14,11 @@ export const LAG_HIGH = 512 * 1024;
 export const LAG_LOW = 64 * 1024;
 /** The messages a page is sent when it opens a session; older ones it fetches if it wants them. */
 const REPLAY_MESSAGES = 200;
+
+/** How long a CLI is left one column narrower before it gets its size back (it redraws for each). */
+export const REPAINT_BACK_MS = 150;
+/** A session's CLI is asked to draw its whole screen again at most this often. */
+export const REPAINT_EVERY_MS = 5_000;
 
 interface View {
   sessionId: string | null;
@@ -182,7 +188,26 @@ export class Dashboards {
       if (!s.external && s.status === 'running') this.ctx.send(s.deviceId, { type: 'redraw', sessionId: s.id });
       return;
     }
-    link.send({ type: 'snapshot', sessionId: s.id, data: replayTail(t.buffer), cols: t.size.cols, rows: t.size.rows });
+    const { data, whole } = snapshotOf(t);
+    link.send({ type: 'snapshot', sessionId: s.id, data, cols: t.size.cols, rows: t.size.rows });
+    if (!whole && t.modes.altScreen) this.repaint(s, t);
+  }
+
+  /**
+   * A full-screen CLI whose kept output is only small changes (a spinner, a counter) to a screen
+   * drawn long ago: it is asked to draw the whole screen again, the way resizing a window does,
+   * by a terminal one column narrower and back. At most every REPAINT_EVERY_MS for a session.
+   */
+  private repaint(s: SessionInfo, t: Terminal): void {
+    const now = Date.now();
+    if (s.external || s.status !== 'running' || !this.ctx.online(s.deviceId) || t.size.cols < 3 || now - t.repaintAt < REPAINT_EVERY_MS) return;
+    t.repaintAt = now;
+    this.ctx.send(s.deviceId, { type: 'resize', sessionId: s.id, cols: t.size.cols - 1, rows: t.size.rows });
+    const back = setTimeout(() => {
+      // The size it has by now: a page may have resized it meanwhile.
+      if (this.ctx.terminals.get(s.id) === t && this.ctx.online(s.deviceId)) this.ctx.send(s.deviceId, { type: 'resize', sessionId: s.id, ...t.size });
+    }, REPAINT_BACK_MS);
+    back.unref?.();
   }
 
   /** The session a page opens: its screen (a bounded tail), its latest messages and their steps. */

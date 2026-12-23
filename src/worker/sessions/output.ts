@@ -1,5 +1,6 @@
 // A session's terminal output: kept (bounded) for snapshots and screen checks, and handed on in
 // batches. Typing never waits for any of this: input goes straight to the terminal.
+import { TermModes } from '../../shared/termmodes.ts';
 import { withoutQueries } from '../../shared/termqueries.ts';
 
 /** How much of a terminal's output is kept: enough for screen checks and a redraw. */
@@ -22,9 +23,10 @@ const ALT_OFF = '\x1b[?1049l';
  * What a new viewer needs to draw the terminal as it is: the last `max` characters, starting where
  * the screen was last cleared when that is in them (what came before is gone from the screen), else
  * at a line or escape sequence near the cut. A full-screen CLI that is in its own screen gets that
- * switched on first, in case the cut left it out.
+ * switched on first, in case the cut left it out. modes: the modes the CLI has on (termmodes.ts),
+ * put in front so the new viewer has them too (mouse reports, paste mode, cursor keys).
  */
-export function screenTail(buffer: string, max = MAX_SNAPSHOT): string {
+export function screenTail(buffer: string, max = MAX_SNAPSHOT, modes?: TermModes): string {
   let tail = buffer.length > max ? buffer.slice(-max) : buffer;
   const from = buffer.length - tail.length;
   const clear = Math.max(...CLEARS.map(c => tail.lastIndexOf(c)));
@@ -38,6 +40,7 @@ export function screenTail(buffer: string, max = MAX_SNAPSHOT): string {
   // Queries the CLI asked its terminal are for the terminal that was there then: a page drawing
   // this again would answer them, into the session (termqueries.ts). The live stream keeps them.
   tail = withoutQueries(tail);
+  if (modes) return modes.prefix() + tail;
   return alt && !tail.startsWith(ALT_ON) && !tail.includes(ALT_ON) ? ALT_ON + tail : tail;
 }
 
@@ -46,6 +49,8 @@ export class TerminalOutput {
   buffer = '';
   /** Characters of output so far: the position a manager has reached (SessionHead.output). */
   end = 0;
+  /** The modes the CLI has switched on. */
+  readonly modes = new TermModes();
   private pending = '';
   /** Output was dropped since the last batch: the next one is a snapshot. */
   private skipped = false;
@@ -61,6 +66,7 @@ export class TerminalOutput {
 
   write(data: string): void {
     this.buffer += data;
+    this.modes.feed(data);
     if (this.buffer.length > MAX_BUFFER) {
       const cut = this.buffer.length - Math.floor(MAX_BUFFER * 0.75);
       const newline = this.buffer.indexOf('\n', cut);
@@ -94,7 +100,7 @@ export class TerminalOutput {
   }
 
   snapshot(): string {
-    return screenTail(this.buffer);
+    return screenTail(this.buffer, MAX_SNAPSHOT, this.modes);
   }
 
   /** A snapshot that stands in for the output still waiting, which is dropped (the snapshot has it). */
