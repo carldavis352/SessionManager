@@ -49,11 +49,13 @@ export class Workers {
         if (!this.ctx.ownedBy(m.sessionId, deviceId)) return;
         const t = this.ctx.terminal(m.sessionId);
         t.buffer.replace(m.data);
+        // Not from scratch: a worker before the modes came with snapshots sends them without its CLI's modes.
+        t.modes.feed(m.data);
         t.outputAt = Date.now();
         t.known = true;
         if (m.end !== undefined) t.head.output = m.end;
         this.asking.drew(m.sessionId);
-        return this.dashboards.toViewers(m.sessionId, { type: 'snapshot', sessionId: m.sessionId, data: m.data.slice(-64 * 1024), ...t.size });
+        return this.dashboards.toViewers(m.sessionId, { type: 'snapshot', sessionId: m.sessionId, data: t.modes.prefix() + m.data.slice(-64 * 1024), ...t.size });
       }
       case 'activity': {
         if (!this.ctx.ownedBy(m.sessionId, deviceId)) return;
@@ -93,6 +95,7 @@ export class Workers {
     if (!s || s.deviceId !== deviceId) return;
     const t = this.ctx.terminal(sessionId);
     t.buffer.append(data);
+    t.modes.feed(data);
     t.outputAt = Date.now();
     t.known = true;
     if (end !== undefined) t.head.output = end;

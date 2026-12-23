@@ -2,6 +2,7 @@
 // append never copies what is there), when it last drew, its size, and how far it has the
 // session's streams from its worker (for asking only for what it lacks after a reconnect).
 import type { SessionHead } from '../../shared/protocol/index.ts';
+import { TermModes } from '../../shared/termmodes.ts';
 import { withoutQueries } from '../../shared/termqueries.ts';
 
 /** The most kept of a session's output. */
@@ -63,23 +64,43 @@ export class TerminalBuffer {
  * that is in it, else from a line start near the cut (never inside an escape sequence).
  */
 export function replayTail(buffer: TerminalBuffer, max = REPLAY_MAX): string {
-  // Without the queries the CLI asked its terminal: a page drawing them again would answer them (termqueries.ts).
-  return withoutQueries(cutTail(buffer, max));
+  return replay(buffer, max).data;
 }
 
-function cutTail(buffer: TerminalBuffer, max: number): string {
+/**
+ * A page's snapshot of a session's terminal: the modes the CLI has switched on (termmodes.ts),
+ * then the tail. whole: the tail draws the screen from scratch (it starts where the screen was
+ * cleared, or has all the output there was); a full-screen CLI whose tail is not whole is only
+ * a heap of small changes to a screen the page never had.
+ */
+export function snapshotOf(t: Terminal, max = REPLAY_MAX): { data: string; whole: boolean } {
+  const { data, whole } = replay(t.buffer, max);
+  return { data: t.modes.prefix() + data, whole };
+}
+
+function replay(buffer: TerminalBuffer, max: number): { data: string; whole: boolean } {
+  const { text, whole } = cutTail(buffer, max);
+  // Without the queries the CLI asked its terminal: a page drawing them again would answer them (termqueries.ts).
+  return { data: withoutQueries(text), whole };
+}
+
+function cutTail(buffer: TerminalBuffer, max: number): { text: string; whole: boolean } {
   const text = buffer.tail(max);
   const cleared = Math.max(text.lastIndexOf('\x1b[2J'), text.lastIndexOf('\x1b[?1049h'), text.lastIndexOf('\x1bc'));
-  if (cleared > 0) return text.slice(cleared);
-  if (buffer.length <= max) return text;
+  if (cleared > 0) return { text: text.slice(cleared), whole: true };
+  if (buffer.length <= max) return { text, whole: true };
   const next = text.slice(0, 1024).search(/[\n\x1b]/);
-  if (next < 0) return text;
-  return text.slice(text[next] === '\n' ? next + 1 : next);
+  if (next < 0) return { text, whole: false };
+  return { text: text.slice(text[next] === '\n' ? next + 1 : next), whole: false };
 }
 
 /** A session's terminal as the manager follows it. */
 export class Terminal {
   readonly buffer = new TerminalBuffer();
+  /** The modes its CLI has switched on, for a page that opens it later. */
+  readonly modes = new TermModes();
+  /** When the CLI was last asked to draw its whole screen again (epoch ms). */
+  repaintAt = 0;
   /** When it last drew (epoch ms). */
   outputAt = 0;
   size = DEFAULT_SIZE;
