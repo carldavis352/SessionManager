@@ -78,6 +78,7 @@ test('a full-screen CLI with only small changes kept is asked to redraw when a p
   hub.flush();
   const resizes = () => w.received.filter(m => m.type === 'resize');
 
+  hub.ctx.terminal(S).size = { cols: 120, rows: 32 }; // a page has shown it before
   const a = browser();
   hub.addBrowser(a.link);
   hub.browserMessage(a.link, { type: 'subscribe', sessionId: S });
@@ -117,5 +118,38 @@ test('a CLI that prints into the normal terminal is never asked to redraw', asyn
   hub.browserMessage(a.link, { type: 'subscribe', sessionId: S });
   assert.ok(a.of('snapshot').at(-1)!.data.startsWith('\x1b[?25l\x1b[?2004h') || a.of('snapshot').at(-1)!.data.startsWith('\x1b[?2004h\x1b[?25l'));
   assert.equal(w.received.filter(m => m.type === 'resize').length, 0);
+  hub.close();
+});
+
+test('a session running since before the manager started is drawn afresh at the size of the first page', async () => {
+  const hub = makeHub();
+  const w = worker(hub);
+  const S = sid(3);
+  w.hello(device(), [session({ id: S })]);
+  await settled();
+  // Drawn 180 wide, its full-screen switch long gone from what the worker kept.
+  hub.workerMessage(w.link, { type: 'snapshot', sessionId: S, data: spinner(4000) });
+  const resizes = () => w.received.flatMap(m => (m.type === 'resize' ? [[m.cols, m.rows]] : []));
+
+  const a = browser();
+  hub.addBrowser(a.link);
+  hub.browserMessage(a.link, { type: 'subscribe', sessionId: S });
+  // No made-up size, and the CLI is not put at one.
+  const shot = a.of('snapshot').at(-1)!;
+  assert.ok(!('cols' in shot) && !('rows' in shot));
+  assert.deepEqual(resizes(), []);
+
+  // The page says its size, the very one the terminal has: a plain resize would draw nothing.
+  hub.browserMessage(a.link, { type: 'resize', sessionId: S, cols: 180, rows: 67 });
+  await until(() => resizes().length === 2, REPAINT_BACK_MS * 20);
+  assert.deepEqual(resizes(), [[179, 67], [180, 67]]);
+
+  // Known from now on: pages are told it, and a resize is only a resize.
+  const b = browser();
+  hub.addBrowser(b.link);
+  hub.browserMessage(b.link, { type: 'subscribe', sessionId: S });
+  assert.deepEqual([b.of('snapshot').at(-1)!.cols, b.of('snapshot').at(-1)!.rows], [180, 67]);
+  hub.browserMessage(b.link, { type: 'resize', sessionId: S, cols: 100, rows: 40 });
+  assert.deepEqual(resizes().slice(2), [[100, 40]]);
   hub.close();
 });

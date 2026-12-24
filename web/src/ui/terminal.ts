@@ -79,6 +79,8 @@ export function writeSnapshot(data: string, cols?: number, rows?: number): void 
   queued = [];
   term.reset();
   if (cols && rows && cols > 1 && rows > 1) term.resize(cols, rows);
+  // The manager does not know the size (it restarted): it is told again, though this page's is the same.
+  else sentSize = '';
   // What the terminal says while drawing it again (answers to old queries) is not typed anywhere.
   replaying++;
   term.write(data, () => {

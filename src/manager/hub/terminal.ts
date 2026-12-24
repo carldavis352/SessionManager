@@ -103,7 +103,8 @@ export class Terminal {
   repaintAt = 0;
   /** When it last drew (epoch ms). */
   outputAt = 0;
-  size = DEFAULT_SIZE;
+  /** Its size, once a page or its start said it; not known for one already running when the manager started. */
+  size?: { cols: number; rows: number };
   /** Its screen was seen (output or a snapshot) since the session or its worker's link last started. */
   known = false;
   /** SessionHead as far as the manager has it. */

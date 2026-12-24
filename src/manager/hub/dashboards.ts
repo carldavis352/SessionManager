@@ -189,7 +189,7 @@ export class Dashboards {
       return;
     }
     const { data, whole } = snapshotOf(t);
-    link.send({ type: 'snapshot', sessionId: s.id, data, cols: t.size.cols, rows: t.size.rows });
+    link.send({ type: 'snapshot', sessionId: s.id, data, ...t.size });
     if (!whole && t.modes.altScreen) this.repaint(s, t);
   }
 
@@ -197,15 +197,16 @@ export class Dashboards {
    * A full-screen CLI whose kept output is only small changes (a spinner, a counter) to a screen
    * drawn long ago: it is asked to draw the whole screen again, the way resizing a window does,
    * by a terminal one column narrower and back. At most every REPAINT_EVERY_MS for a session.
+   * Not while its size is not known: the page says its own (`resize`), which draws it afresh.
    */
   private repaint(s: SessionInfo, t: Terminal): void {
     const now = Date.now();
-    if (s.external || s.status !== 'running' || !this.ctx.online(s.deviceId) || t.size.cols < 3 || now - t.repaintAt < REPAINT_EVERY_MS) return;
+    if (s.external || s.status !== 'running' || !this.ctx.online(s.deviceId) || !t.size || t.size.cols < 3 || now - t.repaintAt < REPAINT_EVERY_MS) return;
     t.repaintAt = now;
     this.ctx.send(s.deviceId, { type: 'resize', sessionId: s.id, cols: t.size.cols - 1, rows: t.size.rows });
     const back = setTimeout(() => {
       // The size it has by now: a page may have resized it meanwhile.
-      if (this.ctx.terminals.get(s.id) === t && this.ctx.online(s.deviceId)) this.ctx.send(s.deviceId, { type: 'resize', sessionId: s.id, ...t.size });
+      if (t.size && this.ctx.terminals.get(s.id) === t && this.ctx.online(s.deviceId)) this.ctx.send(s.deviceId, { type: 'resize', sessionId: s.id, ...t.size });
     }, REPAINT_BACK_MS);
     back.unref?.();
   }
@@ -264,7 +265,15 @@ export class Dashboards {
         const s = this.ctx.sessions.get(message.sessionId);
         if (!s || s.external || !this.ctx.online(s.deviceId)) return;
         const size = { cols: Math.min(message.cols, 500), rows: Math.min(message.rows, 200) };
-        this.ctx.terminal(s.id).size = size;
+        const t = this.ctx.terminal(s.id);
+        const first = !t.size;
+        t.size = size;
+        // Running since before the manager started: it may have this very size already, and would
+        // draw nothing for it, while the page was shown a tail drawn for a size nobody knew.
+        if (first && s.status === 'running' && size.cols >= 3) {
+          t.repaintAt = 0;
+          return this.repaint(s, t);
+        }
         this.ctx.send(s.deviceId, { type: 'resize', sessionId: s.id, ...size });
         return;
       }
