@@ -176,7 +176,7 @@ export type DashboardMessage =
   /** The manager changed repositories on a device: pages with the list fetch it again. */
   | { type: 'reposChanged'; deviceId: string }
   | { type: 'output'; sessionId: string; data: string }
-  /** cols and rows: the size the terminal had when this was drawn, when the manager knows it. */
+  /** cols and rows: the size the terminal had when this was drawn, when the manager knows it. Without them the page says its own size (`resize`). */
   | { type: 'snapshot'; sessionId: string; data: string; cols?: number; rows?: number }
   | { type: 'messages'; sessionId: string; messages: ChatMessage[]; replace?: boolean }
   /** The steps its CLI took, as lines: new ones and ones whose result came in; replace: all of them. */
